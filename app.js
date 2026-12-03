@@ -436,4 +436,3 @@ window.addEventListener('hashchange', () => markSection(location.hash));
 byId('copy').addEventListener('input', event => {
   const field = event.target;
   byId('copy-count').textContent = field.value.length + ' / ' + field.maxLength + ' caracteres';
-});
