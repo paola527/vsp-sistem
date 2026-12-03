@@ -254,7 +254,7 @@ render();
 
 const managers = [
   ['Facebook e Instagram', 'https://adsmanager.facebook.com/'],
-  ['Google y YouTube', 'https://ads.google.com/'],
+  ['Google y YouTube', 'https://ads.google.com/ups/routing?source=206&subid=xs-ip-gemini-adlt'],
   ['TikTok', 'https://ads.tiktok.com/'],
   ['LinkedIn', 'https://www.linkedin.com/campaignmanager/'],
   ['X', 'https://ads.x.com/']
@@ -313,7 +313,9 @@ byId('adAccount').onsubmit = event => {
 };
 
 const art = byId('art'), ctx = art.getContext('2d'), brief = byId('brief');
+const RENDER_API_BASE = 'https://vsp-sistem.onrender.com';
 let assetUrl = '';
+let generatedImg = null;
 
 function invalidate() {
   byId('approve').checked = false;
@@ -323,6 +325,7 @@ function invalidate() {
   byId('clip').removeAttribute('src');
   byId('clip').hidden = true;
   art.hidden = true;
+  generatedImg = null;
   if (assetUrl) URL.revokeObjectURL(assetUrl);
   assetUrl = '';
   byId('hint').textContent = 'Genera una vista previa para revisar los cambios.';
@@ -330,31 +333,29 @@ function invalidate() {
 
 brief.oninput = invalidate;
 
-function paint(progress) {
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('No se pudo cargar la imagen generada.'));
+    img.src = src;
+  });
+}
+
+function paint(progress = 0) {
+  ctx.clearRect(0, 0, 1080, 1080);
+  if (generatedImg) {
+    const scale = 1 + 0.04 * progress;
+    const w = 1080 * scale;
+    const h = 1080 * scale;
+    const x = (1080 - w) / 2;
+    const y = (1080 - h) / 2;
+    ctx.drawImage(generatedImg, x, y, w, h);
+    return;
+  }
   ctx.fillStyle = byId('color').value;
   ctx.fillRect(0, 0, 1080, 1080);
-  ctx.fillStyle = '#ffffff19';
-  ctx.beginPath();
-  ctx.arc(920 + 60 * progress, 120, 290, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = 'white';
-  ctx.font = 'bold 35px sans-serif';
-  ctx.fillText(byId('filter').value || 'VSP SISTEM', 80, 125, 900);
-  ctx.font = 'bold 74px sans-serif';
-  let line = '', y = 320;
-  for (const word of byId('copy').value.trim().split(/\s+/)) {
-    const next = (line + ' ' + word).trim();
-    if (line && ctx.measureText(next).width > 900) {
-      ctx.fillText(line, 80, y, 900);
-      y += 88;
-      line = word;
-    } else {
-      line = next;
-    }
-  }
-  ctx.fillText(line, 80, y, 900);
-  ctx.font = 'bold 44px sans-serif';
-  ctx.fillText(byId('cta').value, 80, 944, 900);
 }
 
 async function makeVideo() {
@@ -388,11 +389,30 @@ async function makeVideo() {
 brief.onsubmit = async event => {
   event.preventDefault();
   invalidate();
-  if (!byId('copy').value.trim()) return;
+  const promptVal = byId('copy').value.trim();
+  if (!promptVal) return;
   const video = byId('kind').selectedIndex === 1;
   const controls = [...brief.elements, byId('filter')];
   controls.forEach(el => el.disabled = true);
   try {
+    byId('hint').textContent = 'Generando imagen con IA…';
+    const res = await fetch(`${RENDER_API_BASE}/api/generate-creative`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: promptVal,
+        brand: byId('filter').value || 'VSP SISTEM',
+        cta: byId('cta').value.trim(),
+        color: byId('color').value,
+        kind: video ? 'video' : 'image'
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data?.ok || !data?.imageUrl) {
+      throw new Error(data?.error || 'No se pudo generar el diseño en el servidor.');
+    }
+
+    generatedImg = await loadImage(data.imageUrl);
     paint(0);
     art.hidden = false;
     byId('hint').textContent = video ? 'Preparando el video…' : 'Preparando el flyer…';
@@ -436,3 +456,4 @@ window.addEventListener('hashchange', () => markSection(location.hash));
 byId('copy').addEventListener('input', event => {
   const field = event.target;
   byId('copy-count').textContent = field.value.length + ' / ' + field.maxLength + ' caracteres';
+});
