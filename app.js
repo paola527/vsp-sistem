@@ -293,7 +293,7 @@ byId('adAccount').onsubmit = event => {
   };
   const domains = account.provider === 'Facebook' ? ['facebook.com', 'instagram.com', 'meta.com'] : ['tiktok.com'];
   for (const field of ['profile', 'manager']) {
-    const url = new URL(byId(field).value);
+    const url = new URL(byId(field).value.trim());
     if (url.protocol !== 'https:' || url.username || url.password || !domains.some(d => url.hostname === d || url.hostname.endsWith('.' + d))) {
       alert('Usa el enlace HTTPS oficial de la plataforma seleccionada.');
       return;
@@ -333,10 +333,21 @@ function invalidate() {
 
 brief.oninput = invalidate;
 
+function dataUrlToBlob(dataUrl) {
+  const clean = String(dataUrl || '').replace(/\s+/g, '');
+  const parts = clean.split(',');
+  if (parts.length < 2) throw new Error('Formato de imagen inválido.');
+  const mimeMatch = parts[0].match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const binary = atob(parts[1]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
 function loadImage(src) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error('No se pudo cargar la imagen generada.'));
     img.src = src;
@@ -396,7 +407,8 @@ brief.onsubmit = async event => {
   controls.forEach(el => el.disabled = true);
   try {
     byId('hint').textContent = 'Generando imagen con IA…';
-    const res = await fetch(`${RENDER_API_BASE}/api/generate-creative`, {
+    const endpoint = new URL('/api/generate-creative', RENDER_API_BASE).href;
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -412,14 +424,32 @@ brief.onsubmit = async event => {
       throw new Error(data?.error || 'No se pudo generar el diseño en el servidor.');
     }
 
-    generatedImg = await loadImage(data.imageUrl);
-    paint(0);
-    art.hidden = false;
-    byId('hint').textContent = video ? 'Preparando el video…' : 'Preparando el flyer…';
-    const blob = video ? await makeVideo() : await new Promise(resolve => art.toBlob(resolve, 'image/png'));
-    if (!blob || !blob.size) throw Error('No se pudo exportar el diseño.');
-    assetUrl = URL.createObjectURL(blob);
+    let blob;
+    let displaySrc = data.imageUrl;
+    if (String(data.imageUrl).startsWith('data:')) {
+      blob = dataUrlToBlob(data.imageUrl);
+      displaySrc = URL.createObjectURL(blob);
+      generatedImg = await loadImage(displaySrc);
+      paint(0);
+      art.hidden = false;
+      if (video) {
+        URL.revokeObjectURL(displaySrc);
+        blob = await makeVideo();
+      } else {
+        assetUrl = displaySrc;
+      }
+    } else {
+      generatedImg = await loadImage(data.imageUrl);
+      paint(0);
+      art.hidden = false;
+      byId('hint').textContent = video ? 'Preparando el video…' : 'Preparando el flyer…';
+      blob = video ? await makeVideo() : await new Promise(resolve => art.toBlob(resolve, 'image/png'));
+      if (!blob || !blob.size) throw Error('No se pudo exportar el diseño.');
+      assetUrl = URL.createObjectURL(blob);
+    }
+
     if (video) {
+      assetUrl = URL.createObjectURL(blob);
       byId('clip').src = assetUrl;
       byId('clip').hidden = false;
       art.hidden = true;
