@@ -6,7 +6,6 @@ const path = require('path');
 const app = express();
 const PORT = Number(process.env.PORT || 4000);
 
-// Configuración desde variables de entorno (nunca colocar secretos en el código público)
 const META_APP_ID = String(process.env.META_APP_ID || '').trim();
 const META_APP_SECRET = String(process.env.META_APP_SECRET || '').trim();
 const META_REDIRECT_URI = String(
@@ -14,6 +13,7 @@ const META_REDIRECT_URI = String(
 ).trim();
 const GRAPH_VERSION = String(process.env.META_GRAPH_VERSION || 'v22.0').trim();
 const ALLOWED_ORIGIN = String(process.env.ALLOWED_ORIGIN || '*').trim();
+const OPENAI_API_KEY = String(process.env.OPENAI_API_KEY || '').trim();
 const STORE_PATH = process.env.VSP_STORE_PATH
   ? path.resolve(process.env.VSP_STORE_PATH)
   : path.join(__dirname, 'vsp-store.json');
@@ -432,6 +432,71 @@ app.get('/api/publish/schedule', (req, res) => {
     .map(({ pageAccessToken, ...safeEntry }) => safeEntry);
 
   return res.json({ ok: true, items });
+});
+
+app.post('/api/generate-creative', async (req, res) => {
+  try {
+    const promptText = String(req.body?.prompt || '').trim();
+    const brand = String(req.body?.brand || 'VSP SISTEM').trim();
+    const cta = String(req.body?.cta || '').trim();
+    const color = String(req.body?.color || '#1f4f3b').trim();
+    const kind = String(req.body?.kind || 'image').trim();
+
+    if (!promptText) {
+      return res.status(400).json({ ok: false, error: 'Escribe un prompt para generar el diseño.' });
+    }
+    if (!OPENAI_API_KEY) {
+      return res.status(400).json({ ok: false, error: 'Falta OPENAI_API_KEY en Render.' });
+    }
+
+    const fullPrompt = [
+      `Create a high-impact social media promotional visual for "${brand}".`,
+      `Scene/subject: ${promptText}.`,
+      `Accent color palette inspired by ${color}.`,
+      cta ? `Include clean call-to-action badge or text: "${cta}".` : '',
+      'Sharp lighting, appetizing/clean composition, ready for social media ad, no watermarks.'
+    ].filter(Boolean).join(' ');
+
+    const response = await fetch('https://api.openai.com/v1/images/generations', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${OPENAI_API_KEY}`
+      },
+      body: JSON.stringify({
+        model: 'gpt-image-1',
+        prompt: fullPrompt,
+        size: '1024x1024'
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok || data?.error) {
+      return res.status(400).json({
+        ok: false,
+        error: data?.error?.message || 'Error al generar imagen con OpenAI.'
+      });
+    }
+
+    const b64 = data?.data?.[0]?.b64_json || '';
+    const url = data?.data?.[0]?.url || '';
+    const imageSrc = b64 ? `data:image/png;base64,${b64}` : url;
+
+    if (!imageSrc) {
+      return res.status(500).json({ ok: false, error: 'OpenAI no devolvió imagen.' });
+    }
+
+    return res.json({
+      ok: true,
+      kind,
+      imageUrl: imageSrc
+    });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'Error interno al generar el creativo.'
+    });
+  }
 });
 
 async function processDueScheduledPosts() {
