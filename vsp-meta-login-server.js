@@ -257,7 +257,7 @@ if(bridgeEnabled){
   const url=new URL('https://graph.facebook.com/'+GRAPH_VERSION+'/'+route);
   for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
   const r=await fetch(url,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});
-  const j=await r.json();if(!r.ok||j.error)throw Error('Meta request failed');return j;
+  const j=await r.json();if(!r.ok||j.error){const err=new Error('Meta request failed');err.metaCode=Number(j.error?.code)||0;throw err;}return j;
  }});
 }
 app.get('/api/meta/callback', async (req, res) => {
