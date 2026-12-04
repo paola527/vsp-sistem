@@ -326,7 +326,7 @@ function invalidate() {
   byId('clip').hidden = true;
   art.hidden = true;
   generatedImg = null;
-  if (assetUrl) URL.revokeObjectURL(assetUrl);
+  if (assetUrl.startsWith('blob:')) URL.revokeObjectURL(assetUrl);
   assetUrl = '';
   byId('hint').textContent = 'Genera una vista previa para revisar los cambios.';
 }
@@ -354,19 +354,12 @@ function loadImage(src) {
   });
 }
 
-function paint(progress = 0) {
-  ctx.clearRect(0, 0, 1080, 1080);
-  if (generatedImg) {
-    const scale = 1 + 0.04 * progress;
-    const w = 1080 * scale;
-    const h = 1080 * scale;
-    const x = (1080 - w) / 2;
-    const y = (1080 - h) / 2;
-    ctx.drawImage(generatedImg, x, y, w, h);
-    return;
-  }
-  ctx.fillStyle = byId('color').value;
-  ctx.fillRect(0, 0, 1080, 1080);
+function paint() {
+  ctx.clearRect(0,0,art.width,art.height);
+  if (!generatedImg) return;
+  art.width=generatedImg.naturalWidth;
+  art.height=generatedImg.naturalHeight;
+  ctx.drawImage(generatedImg,0,0);
 }
 
 let creativeToken = '';
@@ -405,6 +398,7 @@ brief.onsubmit = async event => {
     return;
   }
   const video = byId('kind').selectedIndex === 1;
+  if (video) { byId('hint').textContent='Seedance temporalmente deshabilitado.'; return; }
   const controls = [...brief.elements, byId('filter')];
   controls.forEach(el => el.disabled = true);
   try {
@@ -415,40 +409,19 @@ brief.onsubmit = async event => {
         headers: {'Content-Type':'application/json', Authorization: 'Bearer ' + creativeToken},
         ...(body ? {body:JSON.stringify(body)} : {})
       });
-      const data = await res.json();
+      const data = await res.json().catch(()=>({error:'Servidor HTTP '+res.status}));
       if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor BytePlus.');
       return data;
     };
     const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
-    generatedImg = await loadImage(data.imageUrl);
+    const imageBlob = dataUrlToBlob(data.imageUrl);
+    assetUrl = URL.createObjectURL(imageBlob);
+    generatedImg = await loadImage(assetUrl);
     paint(0);
     art.hidden = false;
-    assetUrl = data.imageUrl;
-    if (video) {
-      if (!confirm('¿Animar este flyer con Seedance? Puede consumir créditos adicionales.')) {
-        byId('hint').textContent = 'Animación cancelada. Flyer disponible.';
-      } else {
-        await request('/api/byteplus/animate', {id:data.id});
-        for (let i=0;i<120;i++) {
-          byId('hint').textContent = 'Seedance está generando el video…';
-          await new Promise(resolve=>setTimeout(resolve,5000));
-          const job = await request('/api/byteplus/video/'+encodeURIComponent(data.id));
-          if (job.status === 'failed' || job.status === 'cancelled' || job.status === 'expired') throw Error('Seedance: '+job.status);
-          if (job.status === 'succeeded' && job.videoUrl) {
-            assetUrl = job.videoUrl;
-            byId('clip').src = assetUrl;
-            byId('clip').hidden = false;
-            art.hidden = true;
-            break;
-          }
-        }
-        if (art.hidden === false) throw Error('Video pendiente; no se reenvió la solicitud.');
-      }
-    }
     byId('export').href = assetUrl;
-    byId('export').target = '_blank';
-    byId('export').rel = 'noopener noreferrer';
-    byId('export').download = art.hidden ? 'anuncio.mp4' : 'anuncio.png';
+    byId('export').removeAttribute('target');
+    byId('export').download = 'anuncio.' + (imageBlob.type==='image/jpeg'?'jpg':imageBlob.type==='image/webp'?'webp':'png');
     byId('approve').disabled = false;
     byId('hint').textContent = 'Revisa el resultado y marca la casilla para descargarlo.';
   } catch (error) {
