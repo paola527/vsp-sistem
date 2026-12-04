@@ -13,7 +13,12 @@ const META_REDIRECT_URI = String(
 ).trim();
 const GRAPH_VERSION = String(process.env.META_GRAPH_VERSION || 'v22.0').trim();
 const ALLOWED_ORIGIN = String(process.env.ALLOWED_ORIGIN || '*').trim();
-const OPENAI_API_KEY = String(process.env.OPENAI_API_KEY || '').trim();
+const { OAuth2Client } = require('google-auth-library');
+const googleAuth = new OAuth2Client();
+const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const allowedSubjects = new Set((process.env.VSP_ALLOWED_GOOGLE_SUBS || '').split(',').map(s => s.trim()).filter(Boolean));
+const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+const imageModel = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
 const STORE_PATH = process.env.VSP_STORE_PATH
   ? path.resolve(process.env.VSP_STORE_PATH)
   : path.join(__dirname, 'vsp-store.json');
@@ -230,3 +235,323 @@ app.get('/api/meta/callback', async (req, res) => {
 
     if (!tokenRes.ok || !userAccessToken) {
       return res.status(400).send('No se pudo obtener el access_token de Meta.');
+    }
+
+    let pages = [];
+    try {
+      const pagesRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(userAccessToken)}`
+      );
+      const pagesData = await pagesRes.json();
+      if (Array.isArray(pagesData?.data)) {
+        pages = pagesData.data;
+      }
+    } catch {
+      pages = [];
+    }
+
+    let adAccountId = '';
+    try {
+      const adsRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/me/adaccounts?fields=id,name,account_id&access_token=${encodeURIComponent(userAccessToken)}`
+      );
+      const adsData = await adsRes.json();
+      if (Array.isArray(adsData?.data) && adsData.data.length > 0) {
+        adAccountId = String(adsData.data[0].id || (adsData.data[0].account_id ? `act_${adsData.data[0].account_id}` : ''));
+      }
+    } catch {
+      adAccountId = '';
+    }
+
+    const sessionId = crypto.randomBytes(16).toString('hex');
+    connectedSessions.set(sessionId, {
+      sessionId,
+      tenantId: stateInfo.tenantId,
+      brand: stateInfo.brand,
+      userAccessToken,
+      pages,
+      adAccountId,
+      connectedAt: new Date().toISOString()
+    });
+
+    const firstPage = pages[0] || null;
+    const safePayload = JSON.stringify({
+      type: 'VSP_META_LOGIN_SUCCESS',
+      sessionId,
+      tenantId: stateInfo.tenantId,
+      businessName: stateInfo.brand || (firstPage ? firstPage.name : 'Negocio Meta'),
+      page: firstPage ? { id: String(firstPage.id), name: String(firstPage.name || '') } : null,
+      adAccountId,
+      tokenTail: userAccessToken.slice(-4)
+    });
+
+    return res.send(`<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8"><title>Conexión completada</title></head>
+<body style="font-family:sans-serif;padding:24px;text-align:center;">
+  <h3>Conexión de Meta completada</h3>
+  <p>Ya puedes cerrar esta ventana y volver a VSP Congelada.</p>
+  <script>
+    (function() {
+      const payload = ${safePayload};
+      if (window.opener && !window.opener.closed) {
+        window.opener.postMessage(payload, '*');
+      }
+      setTimeout(function() { window.close(); }, 900);
+    })();
+  </script>
+</body>
+</html>`);
+  } catch (err) {
+    return res.status(500).send(`Error al completar Meta Login: ${err.message}`);
+  }
+});
+
+app.post('/api/publish/now', async (req, res) => {
+  try {
+    const message = String(req.body?.message || req.body?.copy || '').trim();
+    const link = String(req.body?.link || '').trim();
+    const brand = String(req.body?.brand || 'Negocio Meta').trim();
+    const { tenantId, pageId, pageAccessToken } = resolvePageCredentials(req.body);
+
+    const metaResult = await publishToFacebookPage({
+      pageId,
+      pageAccessToken,
+      message,
+      link
+    });
+
+    const publishedRecord = {
+      id: metaResult.id || `pub_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      tenantId,
+      brand,
+      platform: String(req.body?.platform || 'facebook_page').trim(),
+      title: String(req.body?.title || 'Publicación inmediata').trim(),
+      message,
+      link,
+      pageId,
+      pageAccessToken: '',
+      scheduledFor: null,
+      status: 'published',
+      createdAt: new Date().toISOString(),
+      publishedAt: new Date().toISOString(),
+      externalPostId: metaResult.id || null,
+      lastError: null
+    };
+
+    scheduledStore.unshift(publishedRecord);
+    saveScheduledStore();
+
+    return res.json({
+      ok: true,
+      tenantId,
+      brand,
+      pageId,
+      postId: metaResult.id || null,
+      liveMeta: metaResult.liveMeta,
+      publishedAt: publishedRecord.publishedAt
+    });
+  } catch (err) {
+    return res.status(400).json({
+      ok: false,
+      error: err.message || 'No se pudo publicar en este momento.'
+    });
+  }
+});
+
+app.post('/api/publish/schedule', (req, res) => {
+  try {
+    const message = String(req.body?.message || req.body?.copy || '').trim();
+    const title = String(req.body?.title || 'Publicación programada').trim();
+    const brand = String(req.body?.brand || 'Negocio Meta').trim();
+    const platform = String(req.body?.platform || 'facebook_page').trim();
+    const link = String(req.body?.link || '').trim();
+    const scheduledForRaw = String(req.body?.scheduledFor || '').trim();
+    const { tenantId, pageId, pageAccessToken } = resolvePageCredentials(req.body);
+
+    if (!message) {
+      return res.status(400).json({ ok: false, error: 'El texto de la publicación es obligatorio.' });
+    }
+
+    const scheduledMs = Date.parse(scheduledForRaw);
+    if (!scheduledForRaw || Number.isNaN(scheduledMs)) {
+      return res.status(400).json({ ok: false, error: 'Indica una fecha y hora válida para programar.' });
+    }
+
+    const item = {
+      id: `srv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      tenantId,
+      brand,
+      platform,
+      title,
+      message,
+      link,
+      pageId,
+      pageAccessToken,
+      scheduledFor: new Date(scheduledMs).toISOString(),
+      status: 'scheduled',
+      createdAt: new Date().toISOString(),
+      publishedAt: null,
+      externalPostId: null,
+      lastError: null
+    };
+
+    scheduledStore.unshift(item);
+    saveScheduledStore();
+
+    return res.status(201).json({
+      ok: true,
+      item: {
+        id: item.id,
+        tenantId: item.tenantId,
+        brand: item.brand,
+        platform: item.platform,
+        title: item.title,
+        scheduledFor: item.scheduledFor,
+        status: item.status
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'No se pudo guardar la programación.'
+    });
+  }
+});
+
+app.get('/api/publish/schedule', (req, res) => {
+  const brand = typeof req.query.brand === 'string' ? req.query.brand.trim().toLowerCase() : '';
+  const tenantIdParam = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : '';
+  const normalizedTenant = tenantIdParam ? normalizeTenantId(tenantIdParam, '') : '';
+
+  const items = scheduledStore
+    .filter(entry => {
+      if (normalizedTenant && normalizedTenant !== 'default_tenant' && entry.tenantId && entry.tenantId !== normalizedTenant) {
+        return false;
+      }
+      if (brand && String(entry.brand || '').toLowerCase() !== brand) {
+        return false;
+      }
+      return true;
+    })
+    .map(({ pageAccessToken, ...safeEntry }) => safeEntry);
+
+  return res.json({ ok: true, items });
+});
+
+app.get('/api/creative-login', (req, res) => {
+  res.json({ clientId: googleClientId });
+});
+
+async function authorizeCreative(req, res, next) {
+  const token = /^Bearer ([^ ]+)$/i.exec(req.get('Authorization') || '')?.[1];
+  if (!token) return res.status(401).json({ error: 'Inicia sesión con Google.' });
+  if (!googleClientId || !allowedSubjects.size) return res.status(503).json({ error: 'Falta configurar el acceso a creación.' });
+  try {
+    const ticket = await googleAuth.verifyIdToken({ idToken: token, audience: googleClientId });
+    if (!allowedSubjects.has(ticket.getPayload().sub)) {
+      return res.status(403).json({ error: 'Esta cuenta no tiene acceso a generación.' });
+    }
+  } catch {
+    return res.status(401).json({ error: 'Vuelve a iniciar sesión con Google.' });
+  }
+  return next();
+}
+
+app.post('/api/generate-creative', authorizeCreative, async (req, res) => {
+  try {
+    const promptText = String(req.body?.prompt || '').trim();
+    const brand = String(req.body?.brand || 'VSP SISTEM').trim();
+    const cta = String(req.body?.cta || '').trim();
+    const color = String(req.body?.color || '#1f4f3b').trim();
+    const kind = String(req.body?.kind || 'image').trim();
+
+    if (!promptText) {
+      return res.status(400).json({ ok: false, error: 'Escribe un prompt para generar el diseño.' });
+    }
+    if (!geminiKey) {
+      return res.status(400).json({ ok: false, error: 'Falta GEMINI_API_KEY en Render.' });
+    }
+
+    const fullPrompt = [
+      `Create a high-impact social media promotional visual for "${brand}".`,
+      `Scene/subject: ${promptText}.`,
+      `Accent color palette inspired by ${color}.`,
+      cta ? `Include clean call-to-action badge or text: "${cta}".` : '',
+      'Sharp lighting, appetizing/clean composition, ready for social media ad, no watermarks.'
+    ].filter(Boolean).join(' ');
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(imageModel)}:generateContent`;
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: fullPrompt }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
+      })
+    });
+    if (!response.ok) return res.status(502).json({ error: `Google respondió con el código ${response.status}.` });
+    const data = await response.json();
+    const image = data.candidates?.[0]?.content?.parts?.map(part => part.inlineData)
+      .find(part => part?.data && ['image/png', 'image/jpeg', 'image/webp'].includes(part.mimeType));
+    if (!image) return res.status(502).json({ error: 'Google no devolvió una imagen.' });
+    const imageSrc = `data:${image.mimeType};base64,${image.data}`;
+
+    return res.json({
+      ok: true,
+      kind,
+      imageUrl: imageSrc
+    });
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'Error interno al generar el creativo.'
+    });
+  }
+});
+
+async function processDueScheduledPosts() {
+  const now = Date.now();
+  let changed = false;
+
+  for (const item of scheduledStore) {
+    if (item.status !== 'scheduled') continue;
+    const dueMs = Date.parse(item.scheduledFor);
+    if (Number.isNaN(dueMs) || dueMs > now) continue;
+
+    item.status = 'processing';
+    changed = true;
+
+    try {
+      const result = await publishToFacebookPage({
+        pageId: item.pageId,
+        pageAccessToken: item.pageAccessToken,
+        message: item.message,
+        link: item.link
+      });
+      item.status = 'published';
+      item.publishedAt = new Date().toISOString();
+      item.externalPostId = result.id || null;
+      item.lastError = null;
+    } catch (err) {
+      item.status = 'failed';
+      item.lastError = err.message || 'Error al enviar publicación programada.';
+    }
+  }
+
+  if (changed) {
+    saveScheduledStore();
+  }
+}
+
+loadScheduledStore();
+
+setInterval(() => {
+  processDueScheduledPosts().catch(err => {
+    console.warn('Error en ciclo de publicaciones programadas:', err.message);
+  });
+}, 25000);
+
+app.listen(PORT, () => {
+  console.log(`Servidor VSP Congelada escuchando en http://localhost:${PORT}`);
+});

@@ -397,11 +397,41 @@ async function makeVideo() {
   }
 }
 
+let creativeToken = '';
+async function loadCreativeLogin() {
+  const status = byId('creative-access');
+  try {
+    const res = await fetch(new URL('/api/creative-login', RENDER_API_BASE));
+    const { clientId } = await res.json();
+    if (!clientId) throw Error();
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    await new Promise((resolve, reject) => {
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+    google.accounts.id.initialize({ client_id: clientId, callback: result => {
+      creativeToken = result.credential;
+      status.textContent = 'Sesión iniciada.';
+    } });
+    google.accounts.id.renderButton(byId('creative-login'), { type: 'standard' });
+    status.textContent = 'Inicia sesión con tu cuenta autorizada para generar.';
+  } catch {
+    status.textContent = 'Acceso de Google no disponible. Revisa la configuración del servidor.';
+  }
+}
+loadCreativeLogin();
+
 brief.onsubmit = async event => {
   event.preventDefault();
   invalidate();
   const promptVal = byId('copy').value.trim();
   if (!promptVal) return;
+  if (!creativeToken) {
+    byId('hint').textContent = 'Inicia sesión con Google antes de generar.';
+    return;
+  }
   const video = byId('kind').selectedIndex === 1;
   const controls = [...brief.elements, byId('filter')];
   controls.forEach(el => el.disabled = true);
@@ -410,7 +440,7 @@ brief.onsubmit = async event => {
     const endpoint = new URL('/api/generate-creative', RENDER_API_BASE).href;
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${creativeToken}` },
       body: JSON.stringify({
         prompt: promptVal,
         brand: byId('filter').value || 'VSP SISTEM',
@@ -486,3 +516,4 @@ window.addEventListener('hashchange', () => markSection(location.hash));
 byId('copy').addEventListener('input', event => {
   const field = event.target;
   byId('copy-count').textContent = field.value.length + ' / ' + field.maxLength + ' caracteres';
+});
