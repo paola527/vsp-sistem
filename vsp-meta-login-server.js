@@ -245,6 +245,8 @@ if(bridgeEnabled){
   res.set('Cache-Control','no-store');
   const subject=await bridgeIdentity(req.body?.identityToken);
   if(!subject)return res.sendStatus(401);
+  if(!META_APP_ID||!META_APP_SECRET||!META_REDIRECT_URI)return res.status(503).json({connected:false,reason:'META_NOT_CONFIGURED'});
+  for(const [key,value] of pendingStates)if(Date.now()-value.createdAt>600000)pendingStates.delete(key);
   const state=crypto.randomBytes(32).toString('hex');
   pendingStates.set(state,{subject,tenantId:'google_'+subject,brand:'VSP SOCIAL',createdAt:Date.now()});
   const url=new URL('https://www.facebook.com/'+GRAPH_VERSION+'/dialog/oauth');
@@ -290,6 +292,10 @@ app.get('/api/meta/callback', async (req, res) => {
       return res.status(400).send('No se pudo obtener el access_token de Meta.');
     }
 
+    if(stateInfo.subject&&bridgeEnabled){
+      await bridgeVault.set(stateInfo.subject,{token:userAccessToken,connectedAt:new Date().toISOString(),expiresAt:tokenData.expires_in?Date.now()+Number(tokenData.expires_in)*1000:null});
+      return res.send('Conexión guardada en VSP SISTEM. Regresa a VSP SOCIAL.');
+    }
     let pages = [];
     try {
       const pagesRes = await fetch(
@@ -327,10 +333,6 @@ app.get('/api/meta/callback', async (req, res) => {
       connectedAt: new Date().toISOString()
     });
 
-    if(stateInfo.subject&&bridgeEnabled){
-      await bridgeVault.set(stateInfo.subject,{token:userAccessToken,connectedAt:new Date().toISOString(),expiresAt:tokenData.expires_in?Date.now()+Number(tokenData.expires_in)*1000:null});
-      return res.send('Conexión guardada en VSP SISTEM. Regresa a VSP SOCIAL.');
-    }
     const firstPage = pages[0] || null;
     const safePayload = JSON.stringify({
       type: 'VSP_META_LOGIN_SUCCESS',
