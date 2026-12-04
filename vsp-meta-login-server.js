@@ -241,6 +241,13 @@ if(bridgeEnabled){
    return res.sendStatus(400);
   }catch{return res.status(503).json({ok:false});}
  });
+ app.post('/api/social-bridge/identity',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!require('./social-bridge').equalSecret(req.get('Authorization'),'Bearer '+bridgeSecret))return res.sendStatus(401);
+  const subject=await bridgeIdentity(req.body?.identityToken);
+  if(!subject||subject==='0'||!/^\d{1,100}$/.test(subject))return res.sendStatus(401);
+  return res.json({subject});
+ });
  app.post('/api/social-bridge/link-url',async(req,res)=>{
   res.set('Cache-Control','no-store');
   const subject=await bridgeIdentity(req.body?.identityToken);
