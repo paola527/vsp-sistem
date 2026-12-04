@@ -369,34 +369,6 @@ function paint(progress = 0) {
   ctx.fillRect(0, 0, 1080, 1080);
 }
 
-async function makeVideo() {
-  if (!art.captureStream || !window.MediaRecorder) {
-    throw Error('Este navegador no admite exportar video. Elige Flyer PNG o abre el panel en Chrome.');
-  }
-  const stream = art.captureStream(24);
-  try {
-    const recorder = new MediaRecorder(stream), chunks = [];
-    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    return await new Promise((resolve, reject) => {
-      let frame;
-      recorder.onstop = () => { clearInterval(frame); resolve(new Blob(chunks, { type: recorder.mimeType })); };
-      recorder.onerror = () => { clearInterval(frame); reject(Error('No se pudo grabar el video.')); };
-      recorder.start();
-      const start = performance.now();
-      frame = setInterval(() => {
-        const elapsed = performance.now() - start;
-        paint(Math.min(1, elapsed / 5000));
-        if (elapsed >= 5000) {
-          clearInterval(frame);
-          recorder.stop();
-        }
-      }, 42);
-    });
-  } finally {
-    stream.getTracks().forEach(t => t.stop());
-  }
-}
-
 let creativeToken = '';
 async function loadCreativeLogin() {
   const status = byId('creative-access');
@@ -437,55 +409,46 @@ brief.onsubmit = async event => {
   controls.forEach(el => el.disabled = true);
   try {
     byId('hint').textContent = 'Generando imagen con IA…';
-    const endpoint = new URL('/api/generate-creative', RENDER_API_BASE).href;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${creativeToken}` },
-      body: JSON.stringify({
-        prompt: promptVal,
-        brand: byId('filter').value || 'VSP SISTEM',
-        cta: byId('cta').value.trim(),
-        color: byId('color').value,
-        kind: video ? 'video' : 'image'
-      })
-    });
-    const data = await res.json();
-    if (!res.ok || !data?.ok || !data?.imageUrl) {
-      throw new Error(data?.error || 'No se pudo generar el diseño en el servidor.');
-    }
-
-    let blob;
-    let displaySrc = data.imageUrl;
-    if (String(data.imageUrl).startsWith('data:')) {
-      blob = dataUrlToBlob(data.imageUrl);
-      displaySrc = URL.createObjectURL(blob);
-      generatedImg = await loadImage(displaySrc);
-      paint(0);
-      art.hidden = false;
-      if (video) {
-        URL.revokeObjectURL(displaySrc);
-        blob = await makeVideo();
-      } else {
-        assetUrl = displaySrc;
-      }
-    } else {
-      generatedImg = await loadImage(data.imageUrl);
-      paint(0);
-      art.hidden = false;
-      byId('hint').textContent = video ? 'Preparando el video…' : 'Preparando el flyer…';
-      blob = video ? await makeVideo() : await new Promise(resolve => art.toBlob(resolve, 'image/png'));
-      if (!blob || !blob.size) throw Error('No se pudo exportar el diseño.');
-      assetUrl = URL.createObjectURL(blob);
-    }
-
+    const request = async (path, body) => {
+      const res = await fetch(new URL(path, RENDER_API_BASE), {
+        method: body ? 'POST' : 'GET',
+        headers: {'Content-Type':'application/json', Authorization: 'Bearer ' + creativeToken},
+        ...(body ? {body:JSON.stringify(body)} : {})
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor BytePlus.');
+      return data;
+    };
+    const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
+    generatedImg = await loadImage(data.imageUrl);
+    paint(0);
+    art.hidden = false;
+    assetUrl = data.imageUrl;
     if (video) {
-      assetUrl = URL.createObjectURL(blob);
-      byId('clip').src = assetUrl;
-      byId('clip').hidden = false;
-      art.hidden = true;
+      if (!confirm('¿Animar este flyer con Seedance? Puede consumir créditos adicionales.')) {
+        byId('hint').textContent = 'Animación cancelada. Flyer disponible.';
+      } else {
+        await request('/api/byteplus/animate', {id:data.id});
+        for (let i=0;i<120;i++) {
+          byId('hint').textContent = 'Seedance está generando el video…';
+          await new Promise(resolve=>setTimeout(resolve,5000));
+          const job = await request('/api/byteplus/video/'+encodeURIComponent(data.id));
+          if (job.status === 'failed' || job.status === 'cancelled' || job.status === 'expired') throw Error('Seedance: '+job.status);
+          if (job.status === 'succeeded' && job.videoUrl) {
+            assetUrl = job.videoUrl;
+            byId('clip').src = assetUrl;
+            byId('clip').hidden = false;
+            art.hidden = true;
+            break;
+          }
+        }
+        if (art.hidden === false) throw Error('Video pendiente; no se reenvió la solicitud.');
+      }
     }
     byId('export').href = assetUrl;
-    byId('export').download = 'anuncio.' + (video ? (blob.type.includes('mp4') ? 'mp4' : 'webm') : 'png');
+    byId('export').target = '_blank';
+    byId('export').rel = 'noopener noreferrer';
+    byId('export').download = art.hidden ? 'anuncio.mp4' : 'anuncio.png';
     byId('approve').disabled = false;
     byId('hint').textContent = 'Revisa el resultado y marca la casilla para descargarlo.';
   } catch (error) {
