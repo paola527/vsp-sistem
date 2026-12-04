@@ -470,6 +470,15 @@ const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'seedream-5-0-260
 const byteplusVideoModel = process.env.BYTEPLUS_VIDEO_MODEL || 'seedance-1-5-pro-251215';
 const byteplusEnabled = () => process.env.BYTEPLUS_GENERATION_ENABLED === 'true';
 const creativeJobs = new Map();
+const videoEnabled = () => process.env.BYTEPLUS_VIDEO_ENABLED === 'true';
+function videoGuard(req,res,next) {
+  if (!videoEnabled()) return res.status(503).json({error:'Seedance no habilitado.'});
+  next();
+}
+function pruneJobs() {
+  for (const [id,job] of creativeJobs) if(job.expires <= Date.now()) creativeJobs.delete(id);
+}
+
 async function byteplusRequest(route, body) {
   const response = await fetch(byteplusBase + route, {
     method: body ? 'POST' : 'GET',
@@ -486,7 +495,7 @@ async function byteplusRequest(route, body) {
 }
 app.get('/api/byteplus/status', (req,res) => res.json({
   configured: Boolean(byteplusKey), enabled: byteplusEnabled(),
-  imageModel: byteplusImageModel, videoModel: byteplusVideoModel
+  imageModel: byteplusImageModel, videoModel: byteplusVideoModel, videoEnabled: videoEnabled()
 }));
 function byteplusGuard(req,res,next) {
   if (!byteplusKey || !byteplusEnabled()) return res.status(503).json({error:'Generación BytePlus deshabilitada hasta confirmar presupuesto y cuotas.'});
@@ -502,12 +511,18 @@ app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req,res
     });
     const url = data.data?.[0]?.url;
     if (!url || !url.startsWith('https://')) throw Error('Sin imagen válida');
+    const img = await fetch(url,{signal:AbortSignal.timeout(30000)});
+    const mime = (img.headers.get('content-type')||'').split(';')[0];
+    if (!img.ok || !['image/png','image/jpeg','image/webp'].includes(mime)) throw Error('Formato de imagen no admitido: '+mime);
+    const bytes = Buffer.from(await img.arrayBuffer());
+    if (!bytes.length || bytes.length > 20*1024*1024) throw Error('Tamaño de imagen inválido');
+    pruneJobs();
     const id = crypto.randomUUID();
     creativeJobs.set(id,{owner:req.creativeSubject,url,expires:Date.now()+3600000});
-    res.json({ok:true,id,imageUrl:url});
-  } catch(e) {res.status(502).json({error:e.message});}
+    res.json({ok:true,id,imageUrl:'data:'+mime+';base64,'+bytes.toString('base64')});
+  } catch(e) {console.warn('BytePlus flyer:',e.message);res.status(502).json({error:e.message});}
 });
-app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, async (req,res) => {
+app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, videoGuard, async (req,res) => {
   const job = creativeJobs.get(String(req.body?.id || ''));
   if (!job || job.owner !== req.creativeSubject || job.expires < Date.now() || job.task) return res.status(400).json({error:'Flyer no disponible o ya enviado a animación.'});
   job.task = 'pending';
@@ -521,7 +536,7 @@ app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, async (req,r
     res.json({ok:true,id:req.body.id});
   } catch(e){res.status(502).json({error:e.message});}
 });
-app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, async(req,res)=>{
+app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, videoGuard, async(req,res)=>{
   const job=creativeJobs.get(req.params.id);
   if(!job || job.owner!==req.creativeSubject || !job.task || job.task==='pending' || job.expires<Date.now()) return res.sendStatus(404);
   try {
@@ -530,57 +545,7 @@ app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, async(req,r
   } catch(e){res.status(502).json({error:e.message});}
 });
 
-app.post('/api/generate-creative', authorizeCreative, async (req, res) => {
-  try {
-    const promptText = String(req.body?.prompt || '').trim();
-    const brand = String(req.body?.brand || 'VSP SISTEM').trim();
-    const cta = String(req.body?.cta || '').trim();
-    const color = String(req.body?.color || '#1f4f3b').trim();
-    const kind = String(req.body?.kind || 'image').trim();
-
-    if (!promptText) {
-      return res.status(400).json({ ok: false, error: 'Escribe un prompt para generar el diseño.' });
-    }
-    if (!geminiKey) {
-      return res.status(400).json({ ok: false, error: 'Falta GEMINI_API_KEY en Render.' });
-    }
-
-    const fullPrompt = [
-      `Create a high-impact social media promotional visual for "${brand}".`,
-      `Scene/subject: ${promptText}.`,
-      `Accent color palette inspired by ${color}.`,
-      cta ? `Include clean call-to-action badge or text: "${cta}".` : '',
-      'Sharp lighting, appetizing/clean composition, ready for social media ad, no watermarks.'
-    ].filter(Boolean).join(' ');
-
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(imageModel)}:generateContent`;
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: fullPrompt }] }],
-        generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
-      })
-    });
-    if (!response.ok) return res.status(502).json({ error: `Google respondió con el código ${response.status}.` });
-    const data = await response.json();
-    const image = data.candidates?.[0]?.content?.parts?.map(part => part.inlineData)
-      .find(part => part?.data && ['image/png', 'image/jpeg', 'image/webp'].includes(part.mimeType));
-    if (!image) return res.status(502).json({ error: 'Google no devolvió una imagen.' });
-    const imageSrc = `data:${image.mimeType};base64,${image.data}`;
-
-    return res.json({
-      ok: true,
-      kind,
-      imageUrl: imageSrc
-    });
-  } catch (err) {
-    return res.status(500).json({
-      ok: false,
-      error: err.message || 'Error interno al generar el creativo.'
-    });
-  }
-});
+app.post('/api/generate-creative', authorizeCreative, (req,res)=>res.status(410).json({error:'Gemini deshabilitado. Usa Seedream.'}));
 
 async function processDueScheduledPosts() {
   const now = Date.now();
