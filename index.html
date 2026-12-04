@@ -60,7 +60,7 @@
           </label>
           <label>Llamada a la acción<input id="cta" maxlength="28" value="Conoce más"></label>
           <label>Color de fondo<input id="color" type="color" value="#234c46"></label>
-          <label>Formato<select id="kind"><option>Flyer PNG</option><option>Video de 5 segundos</option></select></label>
+          <label>Formato<select id="kind"><option>Flyer PNG</option><option disabled>Video de 5 segundos (no disponible)</option></select></label>
           <button type="submit">Generar vista previa</button>
         </form>
         <div>
@@ -74,8 +74,6 @@
       </div>
     </section>
 
-<section id="motor-local"><h2>Crear flyer gratis</h2><p>Diseño local sin llamadas a API.</p><form id="lf"><label>Negocio<input id="lb" required maxlength="60"></label><label>Promoción<textarea id="lt" required maxlength="130"></textarea></label><label>Precio<input id="lp" maxlength="30"></label><label>Llamada a la acción<input id="lc" value="Conoce más" maxlength="40"></label><label>Fotografía<input id="li" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Logotipo<input id="ll" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Color<input id="lk" type="color" value="#234c46"></label><label>Formato<select id="ls"><option value="1080">Cuadrado</option><option value="1350">Vertical</option><option value="1920">Historia</option></select></label><label>Archivo<select id="lm"><option value="image/png">PNG</option><option value="image/jpeg">JPG</option></select></label><button>Generar flyer local</button></form><p id="le" role="status"></p><canvas id="lv" hidden style="width:100%;max-width:540px;height:auto"></canvas><label><input type="checkbox" id="la" disabled> Apruebo este diseño</label><a id="ld" hidden>Descargar flyer</a></section>
-<script>(()=>{'use strict';const g=id=>document.getElementById(id),f=g('lf'),c=g('lv'),a=g('la'),d=g('ld'),e=g('le'),x=c.getContext('2d');let rev=0,url='';function reset(){rev++;a.checked=false;a.disabled=true;d.hidden=true;c.hidden=true;if(url)URL.revokeObjectURL(url);url='';d.removeAttribute('href');}f.addEventListener('input',reset);a.onchange=()=>{d.hidden=!a.checked||!url;};async function load(file){if(!file)return null;if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>12582912)throw Error('Imagen inválida o mayor a 12 MB');const u=URL.createObjectURL(file);try{return await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error('Imagen no legible'));i.src=u;});}finally{URL.revokeObjectURL(u);}}function fit(t,y,h,s){let lines;for(;s>=16;s-=2){x.font='bold '+s+'px Arial';lines=[];let l='';for(const ch of t){if(x.measureText(l+ch).width>952&&l){lines.push(l);l='';}l+=ch;}if(l)lines.push(l);if(lines.length*s*1.2<=h)break;}x.textBaseline='top';lines.forEach((l,i)=>x.fillText(l,64,y+i*s*1.2));}f.onsubmit=async ev=>{ev.preventDefault();reset();const n=rev;e.textContent='Preparando…';try{const [p,l]=await Promise.all([load(g('li').files[0]),load(g('ll').files[0])]);if(n!==rev)return;const h=Number(g('ls').value);c.width=1080;c.height=h;x.fillStyle=g('lk').value;x.fillRect(0,0,1080,h);if(p){const s=Math.max(1080/p.width,h*.52/p.height);x.save();x.beginPath();x.rect(0,0,1080,h*.52);x.clip();x.drawImage(p,(1080-p.width*s)/2,(h*.52-p.height*s)/2,p.width*s,p.height*s);x.restore();}x.fillStyle='#172b27';x.fillRect(0,h*.52,1080,h*.48);x.fillStyle='#fff';fit(g('lb').value,h*.55,h*.07,48);fit(g('lt').value,h*.63,h*.19,84);fit(g('lp').value,h*.83,h*.07,64);fit(g('lc').value,h*.92,h*.06,40);if(l){x.fillStyle='#fff';x.fillRect(48,48,180,180);const s=Math.min(156/l.width,156/l.height);x.drawImage(l,138-l.width*s/2,138-l.height*s/2,l.width*s,l.height*s);}const m=g('lm').value,b=await new Promise(ok=>c.toBlob(ok,m,.92));if(n!==rev)return;if(!b)throw Error('Exportación fallida');url=URL.createObjectURL(b);d.href=url;d.download='vsp-flyer.'+(m==='image/jpeg'?'jpg':'png');c.hidden=false;a.disabled=false;e.textContent='Diseño listo. Apruébalo para descargar.';}catch(err){if(n===rev)e.textContent=err.message;}};})();</script>
     <section id="pagos">
       <h2>Pagar publicidad</h2>
       <p>Elige tu cuenta en la plataforma antes de confirmar cualquier cargo.</p>
@@ -169,6 +167,6 @@
     </form>
   </dialog>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=739b5eb"></script>
 </body>
 </html>
