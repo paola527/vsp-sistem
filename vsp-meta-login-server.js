@@ -213,6 +213,15 @@ app.get('/api/meta/login-url', (req, res) => {
 });
 
 if(bridgeEnabled){
+ // Internal readiness check: no Meta token, no real customer data, no external write.
+ app.post('/api/social-bridge/readiness',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!require('./social-bridge').equalSecret(req.get('Authorization'),'Bearer '+bridgeSecret))return res.sendStatus(401);
+  try{
+   const probe=await bridgeVault.get('0');
+   return res.json({authenticated:true,vaultReachable:true,probePresent:probe!==null,metaConfigured:Boolean(META_APP_ID&&META_APP_SECRET)});
+  }catch{return res.status(503).json({authenticated:true,vaultReachable:false});}
+ });
  app.post('/api/social-bridge/link-url',async(req,res)=>{
   res.set('Cache-Control','no-store');
   const subject=await bridgeIdentity(req.body?.identityToken);
