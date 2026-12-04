@@ -23,9 +23,9 @@ const STORE_PATH = process.env.VSP_STORE_PATH
   ? path.resolve(process.env.VSP_STORE_PATH)
   : path.join(__dirname, 'vsp-store.json');
 
-const {createVault,mountBridge}=require('./social-bridge');
+const {createRemoteVault,mountBridge}=require('./social-bridge');
 const bridgeEnabled=process.env.VSP_SOCIAL_BRIDGE_ENABLED==='true';
-const bridgeVault=bridgeEnabled?createVault({file:process.env.VSP_META_VAULT_PATH,key:process.env.VSP_META_VAULT_KEY}):null;
+const bridgeVault=bridgeEnabled?createRemoteVault({url:process.env.VSP_META_VAULT_URL,key:process.env.VSP_META_VAULT_KEY,serviceSecret:process.env.VSP_SOCIAL_BRIDGE_SECRET}):null;
 const bridgeSecret=process.env.VSP_SOCIAL_BRIDGE_SECRET||'';
 if(bridgeEnabled&&bridgeSecret.length<32)throw Error('Bridge secret missing');
 async function bridgeIdentity(token){
@@ -300,7 +300,7 @@ app.get('/api/meta/callback', async (req, res) => {
     });
 
     if(stateInfo.subject&&bridgeEnabled){
-      bridgeVault.set(stateInfo.subject,{token:userAccessToken,connectedAt:new Date().toISOString(),expiresAt:tokenData.expires_in?Date.now()+Number(tokenData.expires_in)*1000:null});
+      await bridgeVault.set(stateInfo.subject,{token:userAccessToken,connectedAt:new Date().toISOString(),expiresAt:tokenData.expires_in?Date.now()+Number(tokenData.expires_in)*1000:null});
       return res.send('Conexión guardada en VSP SISTEM. Regresa a VSP SOCIAL.');
     }
     const firstPage = pages[0] || null;
