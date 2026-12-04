@@ -312,56 +312,45 @@ byId('adAccount').onsubmit = event => {
   byId('accountBrand').value = account.brand;
 };
 
-const art = byId('art'), ctx = art.getContext('2d'), brief = byId('brief');
-const RENDER_API_BASE = 'https://vsp-sistem.onrender.com';
-let assetUrl = '';
-let generatedImg = null;
-
-function invalidate() {
-  byId('approve').checked = false;
-  byId('approve').disabled = true;
-  byId('export').hidden = true;
-  byId('clip').pause();
-  byId('clip').removeAttribute('src');
-  byId('clip').hidden = true;
-  art.hidden = true;
-  generatedImg = null;
-  if (assetUrl.startsWith('blob:')) URL.revokeObjectURL(assetUrl);
-  assetUrl = '';
-  byId('hint').textContent = 'Genera una vista previa para revisar los cambios.';
+const art=byId('art'),ctx=art.getContext('2d'),brief=byId('brief');
+const RENDER_API_BASE='https://vsp-sistem.onrender.com';
+const MAX_ATTEMPTS=3;
+let assetUrl='',currentBlob=null,attemptCount=0,referenceDataUrl='',busy=false,referenceReading=false;
+const refEmpty='Sin archivo adjunto (PNG, JPG o WebP · máx. 1.5 MB)';
+function setStep(step){
+  for(const [id,n] of [['brief',1],['vspScreenPreview',2],['vspScreenDone',3]])byId(id).hidden=step!==n;
+  document.querySelectorAll('[data-vsp-pill]').forEach(p=>{const active=Number(p.dataset.vspPill)===step;p.classList.toggle('active',active);if(active)p.setAttribute('aria-current','step');else p.removeAttribute('aria-current');});
 }
-
-brief.oninput = invalidate;
-
-function dataUrlToBlob(dataUrl) {
-  const clean = String(dataUrl || '').replace(/\s+/g, '');
-  const parts = clean.split(',');
-  if (parts.length < 2) throw new Error('Formato de imagen inválido.');
-  const mimeMatch = parts[0].match(/:(.*?);/);
-  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
-  const binary = atob(parts[1]);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
+function syncStudioBrands(){
+  const select=byId('vspBrand'), prior=select.value;
+  const names=[...new Set(['VSP SISTEM',...state.brands,'OMMI Cevichería','Farma Diab'])];
+  select.replaceChildren(...names.map(n=>new Option(n,n)));
+  select.value=names.includes(prior)?prior:(byId('filter').value||'VSP SISTEM');
 }
-
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('No se pudo cargar la imagen generada.'));
-    img.src = src;
-  });
+function updateRegenUi(){
+  const remaining=Math.max(0,MAX_ATTEMPTS-attemptCount);
+  byId('vspAttemptBadge').textContent='Intento '+attemptCount+' de '+MAX_ATTEMPTS;
+  byId('vspBtnRegen').disabled=busy||remaining===0;
+  byId('vspBtnRegen').textContent=remaining?'Regenerar (quedan '+remaining+')':'Límite de 3 intentos alcanzado';
+  byId('vspBtnGenerate').disabled=busy||referenceReading||remaining===0;
+  byId('vspBtnBack').disabled=busy;
+  byId('vspBtnSave').disabled=busy||!currentBlob||!byId('approve').checked;
 }
-
-function paint() {
-  ctx.clearRect(0,0,art.width,art.height);
-  if (!generatedImg) return;
-  art.width=generatedImg.naturalWidth;
-  art.height=generatedImg.naturalHeight;
-  ctx.drawImage(generatedImg,0,0);
+function resetPreview(){
+  byId('approve').checked=false;byId('approve').disabled=true;byId('export').hidden=true;byId('export').removeAttribute('href');
+  byId('clip').pause();byId('clip').removeAttribute('src');byId('clip').hidden=true;art.hidden=true;
+  if(assetUrl.startsWith('blob:'))URL.revokeObjectURL(assetUrl);
+  assetUrl='';currentBlob=null;updateRegenUi();
 }
-
+function dataUrlToBlob(value){
+  const m=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(String(value||''));
+  if(!m)throw Error('Formato de imagen inválido.');
+  const bin=atob(m[2].replace(/\s/g,'')),bytes=new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
+  return new Blob([bytes],{type:m[1]});
+}
+function loadImage(src){return new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=()=>reject(Error('No se pudo cargar la imagen generada.'));img.src=src;});}
+function canvasPng(){return new Promise((resolve,reject)=>art.toBlob(b=>b?resolve(b):reject(Error('No se pudo preparar PNG.')),'image/png'));}
 let creativeToken = '';
 async function loadCreativeLogin() {
   const status = byId('creative-access');
@@ -388,56 +377,61 @@ async function loadCreativeLogin() {
 }
 loadCreativeLogin();
 
-brief.onsubmit = async event => {
-  event.preventDefault();
-  invalidate();
-  const promptVal = byId('copy').value.trim();
-  if (!promptVal) return;
-  if (!creativeToken) {
-    byId('hint').textContent = 'Inicia sesión con Google antes de generar.';
-    return;
-  }
-  const video = byId('kind').selectedIndex === 1;
-  if (video) { byId('hint').textContent='Seedance temporalmente deshabilitado.'; return; }
-  const controls = [...brief.elements, byId('filter')];
-  controls.forEach(el => el.disabled = true);
-  try {
-    byId('hint').textContent = 'Generando imagen con IA…';
-    const request = async (path, body) => {
-      const res = await fetch(new URL(path, RENDER_API_BASE), {
-        method: body ? 'POST' : 'GET',
-        headers: {'Content-Type':'application/json', Authorization: 'Bearer ' + creativeToken},
-        ...(body ? {body:JSON.stringify(body)} : {})
-      });
-      const data = await res.json().catch(()=>({error:'Servidor HTTP '+res.status}));
-      if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor BytePlus.');
-      return data;
-    };
-    const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
-    const imageBlob = dataUrlToBlob(data.imageUrl);
-    assetUrl = URL.createObjectURL(imageBlob);
-    generatedImg = await loadImage(assetUrl);
-    paint(0);
-    art.hidden = false;
-    byId('export').href = assetUrl;
-    byId('export').removeAttribute('target');
-    byId('export').download = 'anuncio.' + (imageBlob.type==='image/jpeg'?'jpg':imageBlob.type==='image/webp'?'webp':'png');
-    byId('approve').disabled = false;
-    byId('hint').textContent = 'Revisa el resultado y marca la casilla para descargarlo.';
-  } catch (error) {
-    art.hidden = true;
-    byId('hint').textContent = error.message;
-  } finally {
-    controls.forEach(el => el.disabled = false);
-  }
-};
 
-byId('filter').addEventListener('change', invalidate);
-byId('approve').onchange = () => {
-  const approved = byId('approve').checked;
-  byId('export').hidden = !approved;
-  byId('hint').textContent = approved ? 'Resultado aprobado. Ya puedes descargarlo.' : 'Pendiente de aprobación.';
+async function generate(){
+  if(busy||referenceReading||attemptCount>=MAX_ATTEMPTS)return;
+  const prompt=byId('copy').value.trim();if(!prompt)return;
+  if(!creativeToken){byId('hint').textContent='Inicia sesión con Google antes de generar.';return;}
+  if(byId('kind').value!=='image'){byId('hint').textContent='Seedance no disponible.';return;}
+  busy=true;resetPreview();attemptCount++;setStep(2);updateRegenUi();
+  const controls=[...brief.elements,byId('filter')];controls.forEach(el=>el.disabled=true);
+  try{
+    byId('hint').textContent='Generando diseño con IA (intento '+attemptCount+' de 3)…';
+    const res=await fetch(new URL('/api/byteplus/flyer',RENDER_API_BASE),{
+      method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+creativeToken},
+      body:JSON.stringify({prompt:prompt+'\nMarca: '+byId('vspBrand').value+'\nCTA: '+byId('cta').value.trim()+'\nColor: '+byId('color').value,referenceImage:referenceDataUrl||null})
+    });
+    const data=await res.json().catch(()=>({error:'Servidor HTTP '+res.status}));
+    if(!res.ok||!data.ok||!data.imageUrl)throw Error(data.error||'No se pudo generar el diseño.');
+    const source=URL.createObjectURL(dataUrlToBlob(data.imageUrl));
+    try{const image=await loadImage(source);art.width=image.naturalWidth;art.height=image.naturalHeight;ctx.drawImage(image,0,0);currentBlob=await canvasPng();}finally{URL.revokeObjectURL(source);}
+    assetUrl=URL.createObjectURL(currentBlob);art.hidden=false;
+    byId('export').href=assetUrl;byId('export').download='vsp-anuncio-'+Date.now()+'.png';byId('approve').disabled=false;
+    byId('hint').textContent='Revisa el resultado. Aprueba para guardar o regenerar.';
+  }catch(e){resetPreview();byId('hint').textContent=e.message;}
+  finally{busy=false;controls.forEach(el=>el.disabled=false);updateRegenUi();}
+}
+async function saveFile(){
+  if(!currentBlob||!assetUrl||!byId('approve').checked||busy)return;
+  const name='vsp-anuncio-'+Date.now()+'.png';
+  try{
+    const file=new File([currentBlob],name,{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file],title:'Diseño VSP SISTEM'});setStep(3);byId('hint').textContent='Operación de compartir terminada. Verifica que la imagen esté en Fotos o Archivos.';return;}
+      catch(e){if(e.name==='AbortError'){byId('hint').textContent='Guardado cancelado.';return;}}
+    }
+    const link=document.createElement('a');link.href=assetUrl;link.download=name;document.body.append(link);link.click();link.remove();setStep(3);byId('hint').textContent='Descarga solicitada. Comprueba el archivo en tu dispositivo.';
+  }catch(e){byId('hint').textContent=e.message;}
+}
+brief.onsubmit=e=>{e.preventDefault();generate();};
+byId('copy').oninput=()=>{byId('copy-count').textContent=byId('copy').value.length+' / 300 caracteres';};
+byId('vspRefImage').onchange=async e=>{
+  const file=e.target.files?.[0];referenceDataUrl='';byId('vspRefName').textContent=refEmpty;
+  if(!file)return;
+  if(file.size>1500000||!['image/png','image/jpeg','image/webp'].includes(file.type)){e.target.value='';byId('hint').textContent='Imagen inválida o mayor a 1.5 MB.';return;}
+  referenceReading=true;updateRegenUi();
+  try{referenceDataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(Error('No se pudo leer el adjunto.'));reader.readAsDataURL(file);});byId('vspRefName').textContent='Adjunto: '+file.name;}
+  catch(e){byId('hint').textContent=e.message;}finally{referenceReading=false;updateRegenUi();}
 };
+byId('vspBtnRegen').onclick=generate;
+byId('approve').onchange=()=>{byId('export').hidden=!byId('approve').checked;updateRegenUi();};
+byId('vspBtnSave').onclick=saveFile;
+byId('vspBtnBack').onclick=()=>{resetPreview();setStep(1);byId('hint').textContent=attemptCount>=MAX_ATTEMPTS?'Límite alcanzado. Crea otra imagen desde el botón siguiente.':'Edita tu prompt. Se conserva el conteo de intentos.';if(attemptCount>=MAX_ATTEMPTS)setStep(3);};
+byId('vspBtnNew').onclick=()=>{brief.reset();attemptCount=0;referenceDataUrl='';byId('vspRefName').textContent=refEmpty;byId('copy-count').textContent='0 / 300 caracteres';resetPreview();syncStudioBrands();setStep(1);byId('hint').textContent='Describe tu nueva idea.';};
+byId('vspBtnReturn').onclick=()=>setStep(assetUrl?2:1);
+byId('filter').addEventListener('change',()=>{if(!busy){syncStudioBrands();if(byId('filter').value)byId('vspBrand').value=byId('filter').value;}});
+byId('brandForm').addEventListener('submit',()=>syncStudioBrands());
+syncStudioBrands();setStep(1);updateRegenUi();
 
 const sectionLinks = [...document.querySelectorAll('.section-nav a')];
 function markSection(hash) {
