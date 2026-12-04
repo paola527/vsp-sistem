@@ -477,7 +477,11 @@ async function byteplusRequest(route, body) {
     ...(body ? {body: JSON.stringify(body)} : {}),
     signal: AbortSignal.timeout(90000)
   });
-  if (!response.ok) throw new Error('BytePlus HTTP ' + response.status);
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    const code = String(detail.error?.code || '').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,120);
+    throw new Error('BytePlus HTTP ' + response.status + (code ? ' — ' + code : '') + (response.status === 404 ? ' — Verifica acceso al modelo en ModelArk.' : ''));
+  }
   return response.json();
 }
 app.get('/api/byteplus/status', (req,res) => res.json({
