@@ -51,3 +51,11 @@ test('remote vault encrypts, survives adapter recreation and binds ciphertext to
  await assert.rejects(()=>createRemoteVault(cfg).get('102'));
  await assert.rejects(()=>createRemoteVault({...cfg,key:'d'.repeat(64)}).get('101'));
 });
+
+test('expired authorization requests reauthentication without accessing Graph',async()=>{
+ let handler, calls=0;const secret='s'.repeat(40);
+ mountBridge({post:(route,fn)=>{handler=fn;}},{serviceSecret:secret,verifyIdentity:async()=> '101',vault:{get:async()=>({token:'test-only',expiresAt:Date.now()-1000})},graph:async()=>{calls++;throw Error('Must not call Graph');}});
+ const out={status:200};const res={set:()=>res,sendStatus:n=>{out.status=n;return res;},status:n=>{out.status=n;return res;},json:v=>{out.body=v;return res;}};
+ await handler({get:()=> 'Bearer '+secret,body:{identityToken:'synthetic'}},res);
+ assert.equal(out.status,409);assert.deepEqual(out.body,{connected:false,reason:'REAUTH_REQUIRED'});assert.equal(calls,0);
+});
