@@ -222,6 +222,25 @@ if(bridgeEnabled){
    return res.json({authenticated:true,vaultReachable:true,probePresent:probe!==null,metaConfigured:Boolean(META_APP_ID&&META_APP_SECRET)});
   }catch{return res.status(503).json({authenticated:true,vaultReachable:false});}
  });
+ app.post('/api/social-bridge/vault-test',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!require('./social-bridge').equalSecret(req.get('Authorization'),'Bearer '+bridgeSecret))return res.sendStatus(401);
+  try{
+   if(req.body?.op==='write'){
+    const marker=crypto.randomBytes(32).toString('hex');
+    await bridgeVault.set('0',{kind:'synthetic-vault-test',marker});
+    const r=await bridgeVault.get('0');
+    if(r?.kind!=='synthetic-vault-test'||r?.marker!==marker)throw Error('Round trip failed');
+    return res.json({ok:true,proof:crypto.createHash('sha256').update(marker).digest('hex')});
+   }
+   if(req.body?.op==='read'){
+    const r=await bridgeVault.get('0');
+    if(r?.kind!=='synthetic-vault-test'||!/^[a-f0-9]{64}$/.test(r?.marker||''))return res.sendStatus(409);
+    return res.json({ok:true,proof:crypto.createHash('sha256').update(r.marker).digest('hex')});
+   }
+   return res.sendStatus(400);
+  }catch{return res.status(503).json({ok:false});}
+ });
  app.post('/api/social-bridge/link-url',async(req,res)=>{
   res.set('Cache-Control','no-store');
   const subject=await bridgeIdentity(req.body?.identityToken);
