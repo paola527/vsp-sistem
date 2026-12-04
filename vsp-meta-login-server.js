@@ -23,6 +23,15 @@ const STORE_PATH = process.env.VSP_STORE_PATH
   ? path.resolve(process.env.VSP_STORE_PATH)
   : path.join(__dirname, 'vsp-store.json');
 
+const {createVault,mountBridge}=require('./social-bridge');
+const bridgeEnabled=process.env.VSP_SOCIAL_BRIDGE_ENABLED==='true';
+const bridgeVault=bridgeEnabled?createVault({file:process.env.VSP_META_VAULT_PATH,key:process.env.VSP_META_VAULT_KEY}):null;
+const bridgeSecret=process.env.VSP_SOCIAL_BRIDGE_SECRET||'';
+if(bridgeEnabled&&bridgeSecret.length<32)throw Error('Bridge secret missing');
+async function bridgeIdentity(token){
+ if(typeof token!=='string'||!googleClientId)return null;
+ try{const ticket=await googleAuth.verifyIdToken({idToken:token,audience:googleClientId});const sub=ticket.getPayload()?.sub;return sub&&allowedSubjects.has(sub)?sub:null;}catch{return null;}
+}
 const pendingStates = new Map();
 const connectedSessions = new Map();
 let scheduledStore = [];
@@ -203,16 +212,32 @@ app.get('/api/meta/login-url', (req, res) => {
   });
 });
 
+if(bridgeEnabled){
+ app.post('/api/social-bridge/link-url',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const subject=await bridgeIdentity(req.body?.identityToken);
+  if(!subject)return res.sendStatus(401);
+  const state=crypto.randomBytes(32).toString('hex');
+  pendingStates.set(state,{subject,tenantId:'google_'+subject,brand:'VSP SOCIAL',createdAt:Date.now()});
+  const url=new URL('https://www.facebook.com/'+GRAPH_VERSION+'/dialog/oauth');
+  for(const [k,v] of Object.entries({client_id:META_APP_ID,redirect_uri:META_REDIRECT_URI,scope:'pages_show_list,pages_read_engagement',state,response_type:'code'}))url.searchParams.set(k,v);
+  return res.json({authUrl:url.toString()});
+ });
+ mountBridge(app,{vault:bridgeVault,verifyIdentity:bridgeIdentity,serviceSecret:bridgeSecret,graph:async(route,token,params)=>{
+  const url=new URL('https://graph.facebook.com/'+GRAPH_VERSION+'/'+route);
+  for(const [k,v] of Object.entries(params))url.searchParams.set(k,v);
+  const r=await fetch(url,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(15000)});
+  const j=await r.json();if(!r.ok||j.error)throw Error('Meta request failed');return j;
+ }});
+}
 app.get('/api/meta/callback', async (req, res) => {
   const code = String(req.query.code || '').trim();
   const stateParam = String(req.query.state || '').trim();
   const oauthError = String(req.query.error_description || req.query.error || '').trim();
 
-  const stateInfo = pendingStates.get(stateParam) || {
-    tenantId: 'default_tenant',
-    brand: 'Negocio Meta'
-  };
+  const stateInfo = pendingStates.get(stateParam);
   pendingStates.delete(stateParam);
+  if(!stateInfo || Date.now()-stateInfo.createdAt>600000)return res.status(400).send('Autorización inválida o caducada.');
 
   if (oauthError) {
     return res.status(400).send(`Meta Login cancelado o con error: ${oauthError}`);
@@ -274,6 +299,10 @@ app.get('/api/meta/callback', async (req, res) => {
       connectedAt: new Date().toISOString()
     });
 
+    if(stateInfo.subject&&bridgeEnabled){
+      bridgeVault.set(stateInfo.subject,{token:userAccessToken,connectedAt:new Date().toISOString(),expiresAt:tokenData.expires_in?Date.now()+Number(tokenData.expires_in)*1000:null});
+      return res.send('Conexión guardada en VSP SISTEM. Regresa a VSP SOCIAL.');
+    }
     const firstPage = pages[0] || null;
     const safePayload = JSON.stringify({
       type: 'VSP_META_LOGIN_SUCCESS',
