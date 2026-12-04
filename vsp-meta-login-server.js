@@ -466,7 +466,7 @@ async function authorizeCreative(req, res, next) {
 
 const byteplusKey = (process.env.BYTEPLUS_API_KEY || '').trim();
 const byteplusBase = 'https://ark.ap-southeast.bytepluses.com/api/v3';
-const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'dola-seedream-5-0-pro-260628';
+const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'seedream-5-0-260128';
 const byteplusVideoModel = process.env.BYTEPLUS_VIDEO_MODEL || 'seedance-1-5-pro-251215';
 const byteplusEnabled = () => process.env.BYTEPLUS_GENERATION_ENABLED === 'true';
 const creativeJobs = new Map();
@@ -498,7 +498,7 @@ app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req,res
   try {
     const data = await byteplusRequest('/images/generations', {
       model: byteplusImageModel, prompt: 'Professional advertising flyer, polished original composition, readable Spanish typography, preserve exact supplied prices and wording, no invented offers. ' + prompt,
-      size:'2K', response_format:'url', watermark:false
+      size:'2K', response_format:'url', sequential_image_generation:'disabled', stream:false, watermark:false
     });
     const url = data.data?.[0]?.url;
     if (!url || !url.startsWith('https://')) throw Error('Sin imagen válida');
