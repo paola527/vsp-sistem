@@ -12,11 +12,13 @@ function createVault({file,key}) {
 }
 function equalSecret(a,b){if(typeof a!=='string'||typeof b!=='string'||b.length<32)return false;const digest=v=>crypto.createHash('sha256').update(v).digest();return crypto.timingSafeEqual(digest(a),digest(b));}
 function mountBridge(app,{vault,verifyIdentity,serviceSecret,graph}){
- app.post('/api/social-bridge/pages',async(req,res)=>{
+ const handler=resolveSubject=>async(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!equalSecret(req.get('Authorization'), 'Bearer '+serviceSecret)||!serviceSecret||serviceSecret.length<32)return res.sendStatus(401);
- try{const subject=await verifyIdentity(req.body?.identityToken);if(!subject)return res.sendStatus(401);const record=await vault.get(subject);if(!record)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});if(record.expiresAt&&Date.now()>=record.expiresAt)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});let pages;try{pages=await graph('me/accounts',record.token,{fields:'id,name',limit:'100'});}catch(err){if(err?.metaCode===190)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});if(err?.metaCode===10||err?.metaCode===200)return res.status(403).json({connected:false,reason:'PERMISSIONS_REQUIRED'});throw err;}return res.json({connected:true,data:(pages.data||[]).map(p=>({id:String(p.id),name:String(p.name||'')}))});}catch{return res.status(502).json({error:'Connection could not be verified'});}
- });
+ try{const subject=await resolveSubject(req);if(!subject)return res.sendStatus(401);const record=await vault.get(subject);if(!record)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});if(record.expiresAt&&Date.now()>=record.expiresAt)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});let pages;try{pages=await graph('me/accounts',record.token,{fields:'id,name',limit:'100'});}catch(err){if(err?.metaCode===190)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});if(err?.metaCode===10||err?.metaCode===200)return res.status(403).json({connected:false,reason:'PERMISSIONS_REQUIRED'});throw err;}return res.json({connected:true,data:(pages.data||[]).map(p=>({id:String(p.id),name:String(p.name||'')}))});}catch{return res.status(502).json({error:'Connection could not be verified'});}
+ };
+ app.post('/api/social-bridge/pages',handler(req=>verifyIdentity(req.body?.identityToken)));
+ app.post('/api/social-bridge/linked-pages',handler(req=>{const subject=req.body?.subject;return typeof subject==='string'&&subject!=='0'&&/^\d{1,100}$/.test(subject)?subject:null;}));
 }
 function createRemoteVault({url,key,serviceSecret,fetcher=fetch}){
  const target=new URL(url);
