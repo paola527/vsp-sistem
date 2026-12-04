@@ -446,11 +446,15 @@ app.get('/api/creative-login', (req, res) => {
 async function authorizeCreative(req, res, next) {
   const token = /^Bearer ([^ ]+)$/i.exec(req.get('Authorization') || '')?.[1];
   if (!token) return res.status(401).json({ error: 'Inicia sesión con Google.' });
-  if (!googleClientId || !allowedSubjects.size) return res.status(503).json({ error: 'Falta configurar el acceso a creación.' });
+  if (!googleClientId) return res.status(503).json({ error: 'Falta configurar el acceso a creación.' });
   try {
     const ticket = await googleAuth.verifyIdToken({ idToken: token, audience: googleClientId });
-    if (!allowedSubjects.has(ticket.getPayload().sub)) {
-      return res.status(403).json({ error: 'Esta cuenta no tiene acceso a generación.' });
+    const subject = ticket.getPayload()?.sub;
+    if (!subject) return res.status(401).json({ error: 'Google no confirmó la identidad.' });
+    if (!allowedSubjects.has(subject)) {
+      return res.set('Cache-Control', 'no-store').status(403).json({
+        error: `Cuenta pendiente de autorización. Tu ID de usuario de Google es ${subject}.`
+      });
     }
   } catch {
     return res.status(401).json({ error: 'Vuelve a iniciar sesión con Google.' });
