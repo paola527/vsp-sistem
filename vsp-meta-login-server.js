@@ -13,7 +13,12 @@ const META_REDIRECT_URI = String(
 ).trim();
 const GRAPH_VERSION = String(process.env.META_GRAPH_VERSION || 'v22.0').trim();
 const ALLOWED_ORIGIN = String(process.env.ALLOWED_ORIGIN || '*').trim();
-const OPENAI_API_KEY = String(process.env.OPENAI_API_KEY || '').trim();
+const { OAuth2Client } = require('google-auth-library');
+const googleAuth = new OAuth2Client();
+const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const allowedSubjects = new Set((process.env.VSP_ALLOWED_GOOGLE_SUBS || '').split(',').map(s => s.trim()).filter(Boolean));
+const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+const imageModel = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
 const STORE_PATH = process.env.VSP_STORE_PATH
   ? path.resolve(process.env.VSP_STORE_PATH)
   : path.join(__dirname, 'vsp-store.json');
@@ -434,7 +439,26 @@ app.get('/api/publish/schedule', (req, res) => {
   return res.json({ ok: true, items });
 });
 
-app.post('/api/generate-creative', async (req, res) => {
+app.get('/api/creative-login', (req, res) => {
+  res.json({ clientId: googleClientId });
+});
+
+async function authorizeCreative(req, res, next) {
+  const token = /^Bearer ([^ ]+)$/i.exec(req.get('Authorization') || '')?.[1];
+  if (!token) return res.status(401).json({ error: 'Inicia sesión con Google.' });
+  if (!googleClientId || !allowedSubjects.size) return res.status(503).json({ error: 'Falta configurar el acceso a creación.' });
+  try {
+    const ticket = await googleAuth.verifyIdToken({ idToken: token, audience: googleClientId });
+    if (!allowedSubjects.has(ticket.getPayload().sub)) {
+      return res.status(403).json({ error: 'Esta cuenta no tiene acceso a generación.' });
+    }
+  } catch {
+    return res.status(401).json({ error: 'Vuelve a iniciar sesión con Google.' });
+  }
+  return next();
+}
+
+app.post('/api/generate-creative', authorizeCreative, async (req, res) => {
   try {
     const promptText = String(req.body?.prompt || '').trim();
     const brand = String(req.body?.brand || 'VSP SISTEM').trim();
@@ -445,8 +469,8 @@ app.post('/api/generate-creative', async (req, res) => {
     if (!promptText) {
       return res.status(400).json({ ok: false, error: 'Escribe un prompt para generar el diseño.' });
     }
-    if (!OPENAI_API_KEY) {
-      return res.status(400).json({ ok: false, error: 'Falta OPENAI_API_KEY en Render.' });
+    if (!geminiKey) {
+      return res.status(400).json({ ok: false, error: 'Falta GEMINI_API_KEY en Render.' });
     }
 
     const fullPrompt = [
@@ -457,34 +481,21 @@ app.post('/api/generate-creative', async (req, res) => {
       'Sharp lighting, appetizing/clean composition, ready for social media ad, no watermarks.'
     ].filter(Boolean).join(' ');
 
-    const response = await fetch('https://api.openai.com/v1/images/generations', {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(imageModel)}:generateContent`;
+    const response = await fetch(endpoint, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${OPENAI_API_KEY}`
-      },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey },
       body: JSON.stringify({
-        model: 'gpt-image-1',
-        prompt: fullPrompt,
-        size: '1024x1024'
+        contents: [{ parts: [{ text: fullPrompt }] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
       })
     });
-
+    if (!response.ok) return res.status(502).json({ error: `Google respondió con el código ${response.status}.` });
     const data = await response.json();
-    if (!response.ok || data?.error) {
-      return res.status(400).json({
-        ok: false,
-        error: data?.error?.message || 'Error al generar imagen con OpenAI.'
-      });
-    }
-
-    const b64 = data?.data?.[0]?.b64_json || '';
-    const url = data?.data?.[0]?.url || '';
-    const imageSrc = b64 ? `data:image/png;base64,${b64}` : url;
-
-    if (!imageSrc) {
-      return res.status(500).json({ ok: false, error: 'OpenAI no devolvió imagen.' });
-    }
+    const image = data.candidates?.[0]?.content?.parts?.map(part => part.inlineData)
+      .find(part => part?.data && ['image/png', 'image/jpeg', 'image/webp'].includes(part.mimeType));
+    if (!image) return res.status(502).json({ error: 'Google no devolvió una imagen.' });
+    const imageSrc = `data:${image.mimeType};base64,${image.data}`;
 
     return res.json({
       ok: true,
