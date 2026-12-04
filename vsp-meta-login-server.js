@@ -27,6 +27,7 @@ const pendingStates = new Map();
 const connectedSessions = new Map();
 let scheduledStore = [];
 
+app.use('/api/social', express.json({limit:'12mb'}));
 app.use(express.json({ limit: '1mb' }));
 
 app.use((req, res, next) => {
@@ -42,7 +43,7 @@ app.use((req, res, next) => {
     }
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-VSP-Social-Session');
   if (req.method === 'OPTIONS') {
     return res.sendStatus(204);
   }
@@ -208,6 +209,7 @@ app.get('/api/meta/callback', async (req, res) => {
   const stateParam = String(req.query.state || '').trim();
   const oauthError = String(req.query.error_description || req.query.error || '').trim();
 
+  const socialInfo=socialStates.get(stateParam);if(socialInfo){socialStates.delete(stateParam);return socialCallback(req,res,socialInfo);}
   const stateInfo = pendingStates.get(stateParam) || {
     tenantId: 'default_tenant',
     brand: 'Negocio Meta'
@@ -464,6 +466,91 @@ async function authorizeCreative(req, res, next) {
 }
 
 
+
+/* VSP Social: isolated, owner-bound OAuth flow; legacy routes untouched. */
+const socialStates=new Map(),socialSessions=new Map();
+const SOCIAL_ORIGIN=(process.env.VSP_SOCIAL_ORIGIN||'').trim();
+const socialTtl=8*60*60*1000;
+function socialPrune(){const now=Date.now();for(const [k,v] of socialStates)if(v.expires<now)socialStates.delete(k);for(const [k,v] of socialSessions)if(v.expires<now)socialSessions.delete(k);}
+async function socialGraph(route,token,params={},method='GET'){
+  const url=new URL('https://graph.facebook.com/'+GRAPH_VERSION+'/'+route);
+  const headers={Authorization:'Bearer '+token};
+  let body;
+  if(method==='GET')for(const [k,v] of Object.entries(params))url.searchParams.set(k,String(v));
+  else if(params instanceof FormData)body=params;
+  else body=new URLSearchParams(params);
+  const res=await fetch(url,{method,headers,body,signal:AbortSignal.timeout(60000)});
+  const data=await res.json();
+  if(!res.ok||data.error)throw Error('Meta Graph HTTP '+res.status+' · código '+(data.error?.code||'desconocido'));
+  return data;
+}
+function socialAccess(req,res,next){
+  socialPrune();
+  const session=socialSessions.get(req.get('X-VSP-Social-Session')||'');
+  if(!session||session.owner!==req.creativeSubject)return res.status(401).json({error:'Conecta tu página de Facebook.'});
+  req.socialSession=session;next();
+}
+function socialPage(req){return req.socialSession.pages.find(p=>String(p.id)===String(req.params.pageId));}
+app.post('/api/social/connect',authorizeCreative,(req,res)=>{
+  socialPrune();
+  if(!SOCIAL_ORIGIN||!META_APP_ID||!META_APP_SECRET)return res.status(503).json({error:'Falta configurar el entorno aislado de Meta.'});
+  const state=crypto.randomBytes(32).toString('hex');
+  socialStates.set(state,{owner:req.creativeSubject,expires:Date.now()+600000});
+  const url=new URL('https://www.facebook.com/'+GRAPH_VERSION+'/dialog/oauth');
+  url.searchParams.set('client_id',META_APP_ID);url.searchParams.set('redirect_uri',META_REDIRECT_URI);
+  url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_posts');
+  url.searchParams.set('state',state);url.searchParams.set('response_type','code');
+  res.json({ok:true,authUrl:url.href});
+});
+async function socialCallback(req,res,info){
+  try{
+    if(info.expires<Date.now()||req.query.error||!req.query.code)throw Error('Autorización cancelada o vencida.');
+    const url=new URL('https://graph.facebook.com/'+GRAPH_VERSION+'/oauth/access_token');
+    for(const [k,v] of Object.entries({client_id:META_APP_ID,client_secret:META_APP_SECRET,redirect_uri:META_REDIRECT_URI,code:String(req.query.code)}))url.searchParams.set(k,v);
+    const result=await fetch(url,{signal:AbortSignal.timeout(30000)}),token=await result.json();
+    if(!result.ok||!token.access_token)throw Error('No se obtuvo autorización Meta.');
+    const pages=[];let after='';
+    for(let i=0;i<20;i++){
+      const data=await socialGraph('me/accounts',token.access_token,{fields:'id,name,access_token,picture',limit:100,...(after?{after}:{})});
+      pages.push(...(data.data||[]).filter(p=>p.id&&p.access_token));
+      after=data.paging?.next?data.paging?.cursors?.after:'';
+      if(!after)break;
+    }
+    const id=crypto.randomBytes(32).toString('hex');
+    socialSessions.set(id,{owner:info.owner,pages,expires:Date.now()+socialTtl});
+    const payload=JSON.stringify({type:'VSP_SOCIAL_CONNECTED',sessionId:id}).replace(/</g,'\\u003c');
+    const origin=JSON.stringify(SOCIAL_ORIGIN).replace(/</g,'\\u003c');
+    res.set('Cache-Control','no-store').send('<!doctype html><meta charset="utf-8"><p>Conexión completada. Regresa a VSP.</p><script>if(window.opener){window.opener.postMessage('+payload+','+origin+');window.close();}</script>');
+  }catch(e){res.status(400).type('text/plain').send(e.message);}
+}
+app.get('/api/social/pages',authorizeCreative,socialAccess,(req,res)=>res.json({ok:true,pages:req.socialSession.pages.map(p=>({id:p.id,name:p.name,picture:p.picture?.data?.url||null}))}));
+app.get('/api/social/pages/:pageId/posts',authorizeCreative,socialAccess,async(req,res)=>{
+  const page=socialPage(req);if(!page)return res.sendStatus(403);
+  try{const data=await socialGraph(encodeURIComponent(page.id)+'/posts',page.access_token,{fields:'id,message,created_time,full_picture,permalink_url',limit:20});res.json({ok:true,posts:data.data||[]});}catch(e){res.status(502).json({error:e.message});}
+});
+app.post('/api/social/pages/:pageId/publish',authorizeCreative,socialAccess,async(req,res)=>{
+  const page=socialPage(req);if(!page)return res.sendStatus(403);
+  const message=String(req.body?.message||'').trim(),image=String(req.body?.image||'');
+  const scheduled=req.body?.scheduledFor?Math.floor(Date.parse(req.body.scheduledFor)/1000):null;
+  if(!message&&!image)return res.status(400).json({error:'Agrega texto o imagen.'});
+  if(message.length>10000)return res.status(400).json({error:'Texto demasiado largo.'});
+  if(scheduled!==null&&(!Number.isFinite(scheduled)||scheduled<Date.now()/1000+600||scheduled>Date.now()/1000+30*86400))return res.status(400).json({error:'Programa entre 10 minutos y 30 días.'});
+  try{
+    let route='feed',params={message};
+    if(image){
+      const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(image);
+      if(!match)return res.status(400).json({error:'Imagen inválida.'});
+      const bytes=Buffer.from(match[2],'base64');
+      if(!bytes.length||bytes.length>8*1024*1024)return res.status(400).json({error:'Imagen superior a 8 MB.'});
+      if(scheduled!==null)return res.status(400).json({error:'Programación de fotos pendiente de validación; usa publicación inmediata.'});
+      route='photos';params=new FormData();params.append('source',new Blob([bytes],{type:match[1]}),'vsp-flyer.'+(match[1]==='image/png'?'png':match[1]==='image/webp'?'webp':'jpg'));params.append('caption',message);
+    }else if(scheduled!==null){params.published='false';params.scheduled_publish_time=String(scheduled);}
+    const data=await socialGraph(encodeURIComponent(page.id)+'/'+route,page.access_token,params,'POST');
+    const id=data.post_id||data.id;if(!id)throw Error('Meta no confirmó identificador de publicación.');
+    res.json({ok:true,id,status:scheduled!==null?'scheduled':'published'});
+  }catch(e){res.status(502).json({error:e.message});}
+});
+app.post('/api/social/disconnect',authorizeCreative,socialAccess,(req,res)=>{socialSessions.delete(req.get('X-VSP-Social-Session'));res.json({ok:true});});
 const byteplusKey = (process.env.BYTEPLUS_API_KEY || '').trim();
 const byteplusBase = 'https://ark.ap-southeast.bytepluses.com/api/v3';
 const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'seedream-5-0-260128';
