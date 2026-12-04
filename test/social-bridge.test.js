@@ -80,3 +80,19 @@ test('linked pages require trusted service and isolate stored subjects',async()=
  assert.equal((await call('101')).body.data[0].id,'11');
  assert.equal((await call('102')).body.data[0].id,'22');
 });
+
+test('central module reads authorize page before querying and reject unsupported operations',async()=>{
+ const routes=new Map(),secret='s'.repeat(40),calls=[];
+ mountBridge({post:(route,fn)=>routes.set(route,fn)},{serviceSecret:secret,verifyIdentity:async()=>null,vault:{get:async id=>id==='101'?{token:'user-a'}:null},graph:async(route,token)=>{calls.push([route,token]);if(route==='me/accounts')return {data:[{id:'11',access_token:'page-a'}]};return {data:[{id:'synthetic-item'}]};}});
+ async function call(body,auth='Bearer '+secret){const out={status:200};const res={set:()=>res,sendStatus:n=>{out.status=n;return res;},status:n=>{out.status=n;return res;},json:v=>{out.body=v;return res;}};await routes.get('/api/social-bridge/linked-read')({get:()=>auth,body},res);return out;}
+ const req={subject:'101',page:'11',op:'posts'};
+ assert.equal((await call(req,'invalid')).status,401);
+ assert.equal((await call({...req,op:'publish'})).status,400);
+ assert.equal((await call({...req,subject:'102'})).status,409);
+ assert.equal((await call({...req,page:'22'})).status,403);
+ assert.equal(calls.length,1);
+ for(const [op,edge] of Object.entries({posts:'feed',media:'photos',videos:'videos',scheduled:'scheduled_posts',messages:'conversations'})){
+ assert.deepEqual((await call({...req,op})).body,{connected:true,data:[{id:'synthetic-item'}]});
+ assert.deepEqual(calls.at(-1),['11/'+edge,'page-a']);
+ }
+});
