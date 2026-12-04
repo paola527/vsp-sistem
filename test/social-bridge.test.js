@@ -59,3 +59,12 @@ test('expired authorization requests reauthentication without accessing Graph',a
  await handler({get:()=> 'Bearer '+secret,body:{identityToken:'synthetic'}},res);
  assert.equal(out.status,409);assert.deepEqual(out.body,{connected:false,reason:'REAUTH_REQUIRED'});assert.equal(calls,0);
 });
+
+test('bridge distinguishes revoked authorization, missing permissions and temporary errors',async()=>{
+ let handler,metaCode=190;const secret='s'.repeat(40);
+ mountBridge({post:(_,fn)=>{handler=fn;}},{serviceSecret:secret,verifyIdentity:async()=> '101',vault:{get:async()=>({token:'synthetic'})},graph:async()=>{const e=new Error('private detail');e.metaCode=metaCode;throw e;}});
+ async function call(code){metaCode=code;const out={status:200};const res={set:()=>res,sendStatus:n=>{out.status=n;return res;},status:n=>{out.status=n;return res;},json:v=>{out.body=v;return res;}};await handler({get:()=> 'Bearer '+secret,body:{identityToken:'synthetic'}},res);return out;}
+ assert.deepEqual(await call(190),{status:409,body:{connected:false,reason:'REAUTH_REQUIRED'}});
+ for(const code of [10,200])assert.deepEqual(await call(code),{status:403,body:{connected:false,reason:'PERMISSIONS_REQUIRED'}});
+ assert.deepEqual(await call(0),{status:502,body:{error:'Connection could not be verified'}});
+});
