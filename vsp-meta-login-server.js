@@ -451,6 +451,7 @@ async function authorizeCreative(req, res, next) {
     const ticket = await googleAuth.verifyIdToken({ idToken: token, audience: googleClientId });
     const subject = ticket.getPayload()?.sub;
     if (!subject) return res.status(401).json({ error: 'Google no confirmó la identidad.' });
+    req.creativeSubject = subject;
     if (!allowedSubjects.has(subject)) {
       return res.set('Cache-Control', 'no-store').status(403).json({
         error: `Cuenta pendiente de autorización. Tu ID de usuario de Google es ${subject}.`
@@ -461,6 +462,69 @@ async function authorizeCreative(req, res, next) {
   }
   return next();
 }
+
+
+const byteplusKey = (process.env.BYTEPLUS_API_KEY || '').trim();
+const byteplusBase = 'https://ark.ap-southeast.bytepluses.com/api/v3';
+const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'dola-seedream-5-0-pro-260628';
+const byteplusVideoModel = process.env.BYTEPLUS_VIDEO_MODEL || 'seedance-1-5-pro-251215';
+const byteplusEnabled = () => process.env.BYTEPLUS_GENERATION_ENABLED === 'true';
+const creativeJobs = new Map();
+async function byteplusRequest(route, body) {
+  const response = await fetch(byteplusBase + route, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + byteplusKey, 'Content-Type': 'application/json' },
+    ...(body ? {body: JSON.stringify(body)} : {}),
+    signal: AbortSignal.timeout(90000)
+  });
+  if (!response.ok) throw new Error('BytePlus HTTP ' + response.status);
+  return response.json();
+}
+app.get('/api/byteplus/status', (req,res) => res.json({
+  configured: Boolean(byteplusKey), enabled: byteplusEnabled(),
+  imageModel: byteplusImageModel, videoModel: byteplusVideoModel
+}));
+function byteplusGuard(req,res,next) {
+  if (!byteplusKey || !byteplusEnabled()) return res.status(503).json({error:'Generación BytePlus deshabilitada hasta confirmar presupuesto y cuotas.'});
+  next();
+}
+app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req,res) => {
+  const prompt = String(req.body?.prompt || '').trim();
+  if (!prompt || prompt.length > 2000) return res.status(400).json({error:'Prompt requerido, máximo 2000 caracteres.'});
+  try {
+    const data = await byteplusRequest('/images/generations', {
+      model: byteplusImageModel, prompt: 'Professional advertising flyer, polished original composition, readable Spanish typography, preserve exact supplied prices and wording, no invented offers. ' + prompt,
+      size:'2K', response_format:'url', watermark:false
+    });
+    const url = data.data?.[0]?.url;
+    if (!url || !url.startsWith('https://')) throw Error('Sin imagen válida');
+    const id = crypto.randomUUID();
+    creativeJobs.set(id,{owner:req.creativeSubject,url,expires:Date.now()+3600000});
+    res.json({ok:true,id,imageUrl:url});
+  } catch(e) {res.status(502).json({error:e.message});}
+});
+app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, async (req,res) => {
+  const job = creativeJobs.get(String(req.body?.id || ''));
+  if (!job || job.owner !== req.creativeSubject || job.expires < Date.now() || job.task) return res.status(400).json({error:'Flyer no disponible o ya enviado a animación.'});
+  job.task = 'pending';
+  try {
+    const data = await byteplusRequest('/contents/generations/tasks',{
+      model:byteplusVideoModel, content:[{type:'text',text:'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.'},{type:'image_url',image_url:{url:job.url},role:'first_frame'}],
+      duration:5,resolution:'480p',ratio:'adaptive',watermark:false,generate_audio:false
+    });
+    if (!data.id) throw Error('Sin identificador de video');
+    job.task=data.id;
+    res.json({ok:true,id:req.body.id});
+  } catch(e){res.status(502).json({error:e.message});}
+});
+app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, async(req,res)=>{
+  const job=creativeJobs.get(req.params.id);
+  if(!job || job.owner!==req.creativeSubject || !job.task || job.task==='pending' || job.expires<Date.now()) return res.sendStatus(404);
+  try {
+    const data=await byteplusRequest('/contents/generations/tasks/'+encodeURIComponent(job.task));
+    res.json({ok:true,status:data.status,videoUrl:data.content?.video_url || null});
+  } catch(e){res.status(502).json({error:e.message});}
+});
 
 app.post('/api/generate-creative', authorizeCreative, async (req, res) => {
   try {
