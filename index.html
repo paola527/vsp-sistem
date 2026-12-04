@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>VSP SISTEM · Publicidad multicuenta</title>
-  <link rel="stylesheet" href="styles.css?v=studio-dev1">
+  <link rel="stylesheet" href="styles.css?v=social-dev1">
 </head>
 <body>
   <header>
@@ -31,6 +31,7 @@
       <a href="#alta" aria-current="location">Dar de alta cuenta</a>
       <a href="#studio">Crear flyer o video</a>
       <a href="#calendario">Calendario</a>
+      <a href="#vsp-social">VSP Social</a>
       <a href="#pagos">Pagar publicidad</a>
     </nav>
 
@@ -90,6 +91,27 @@
           </div>
           <p id="hint" class="vsp-status" role="status">Copia interna: describe tu idea y adjunta tu logo si lo deseas.</p>
         </div>
+      </div>
+    </section>
+
+    <section id="vsp-social">
+      <div class="social-header"><strong>VSP SOCIAL</strong><span>Administración de páginas</span></div>
+      <p id="socialStatus" role="status">Conecta Facebook después de iniciar sesión con Google en el módulo de creación.</p>
+      <div class="social-row"><button type="button" id="socialConnect">Conectar Facebook</button><button type="button" class="secondary" id="socialDisconnect" hidden>Desconectar</button></div>
+      <div id="socialWorkspace" hidden>
+        <nav class="social-tabs" aria-label="VSP Social"><button type="button" data-social-tab="compose">Crear</button><button type="button" data-social-tab="feed">Publicaciones</button></nav>
+        <label for="socialPage">Página de Facebook</label><select id="socialPage"></select>
+        <div id="socialCompose">
+          <div class="social-identity"><img id="socialAvatar" alt="" hidden><strong id="socialPageName"></strong></div>
+          <label for="socialMessage">¿Qué quieres publicar hoy?</label><textarea id="socialMessage" rows="5" maxlength="10000" placeholder="Escribe tu publicación"></textarea>
+          <div class="social-row"><label class="social-upload">Adjuntar foto<input type="file" id="socialFile" accept="image/png,image/jpeg,image/webp"></label><button type="button" class="secondary" id="socialUseFlyer">Usar flyer aprobado</button></div>
+          <img id="socialPreview" alt="Imagen de la publicación" hidden>
+          <button type="button" id="socialRemove" class="secondary" hidden>Quitar imagen</button>
+          <label for="socialWhen">Fecha y hora (opcional; solo texto)</label><input type="datetime-local" id="socialWhen">
+          <button type="button" id="socialPublish">Publicar / programar</button>
+          <p class="social-note">Se enviará a la página seleccionada únicamente después de tu confirmación. Video, Instagram y estadísticas aún no habilitados.</p>
+        </div>
+        <div id="socialFeed" hidden><button type="button" id="socialRefresh" class="secondary">Actualizar publicaciones</button><div id="socialPosts"></div></div>
       </div>
     </section>
 
@@ -186,6 +208,6 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=studio-dev1"></script>
+  <script src="app.js?v=social-dev1"></script>
 </body>
 </html>
