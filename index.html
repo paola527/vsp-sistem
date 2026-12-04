@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>VSP SISTEM · Publicidad multicuenta</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=3398c6d">
 </head>
 <body>
   <header>
@@ -55,7 +55,7 @@
       <div class="split">
         <form id="brief">
           <label>Prompt del anuncio
-            <textarea aria-describedby="copy-count" id="copy" rows="5" maxlength="130" required placeholder="Escribe el texto que aparecerá en tu anuncio"></textarea>
+            <textarea aria-describedby="copy-count" id="copy" rows="5" maxlength="130" required placeholder="Describe la escena o producto que quieres ver"></textarea>
             <small id="copy-count">0 / 130 caracteres</small>
           </label>
           <label>Llamada a la acción<input id="cta" maxlength="28" value="Conoce más"></label>
@@ -65,7 +65,7 @@
         </form>
         <div>
           <h3>Resultado</h3>
-          <p id="hint" role="status">Escribe el texto y genera tu diseño.</p>
+          <p id="hint" role="status">Describe la imagen que quieres crear.</p>
           <canvas id="art" width="1080" height="1080" hidden></canvas>
           <video id="clip" controls playsinline hidden></video>
           <label class="check"><input id="approve" type="checkbox" disabled> Apruebo este resultado</label>
