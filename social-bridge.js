@@ -15,7 +15,7 @@ function mountBridge(app,{vault,verifyIdentity,serviceSecret,graph}){
  app.post('/api/social-bridge/pages',async(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!equalSecret(req.get('Authorization'), 'Bearer '+serviceSecret)||!serviceSecret||serviceSecret.length<32)return res.sendStatus(401);
- try{const subject=await verifyIdentity(req.body?.identityToken);if(!subject)return res.sendStatus(401);const record=await vault.get(subject);if(!record)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});const pages=await graph('me/accounts',record.token,{fields:'id,name',limit:'100'});return res.json({connected:true,data:(pages.data||[]).map(p=>({id:String(p.id),name:String(p.name||'')}))});}catch{return res.status(502).json({error:'Connection could not be verified'});}
+ try{const subject=await verifyIdentity(req.body?.identityToken);if(!subject)return res.sendStatus(401);const record=await vault.get(subject);if(!record)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});if(record.expiresAt&&Date.now()>=record.expiresAt)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});const pages=await graph('me/accounts',record.token,{fields:'id,name',limit:'100'});return res.json({connected:true,data:(pages.data||[]).map(p=>({id:String(p.id),name:String(p.name||'')}))});}catch{return res.status(502).json({error:'Connection could not be verified'});}
  });
 }
 function createRemoteVault({url,key,serviceSecret,fetcher=fetch}){
