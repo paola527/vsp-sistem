@@ -32,3 +32,22 @@ test('bridge denies unauthorized service and unlinked identity; returns only saf
  assert.equal((await call('Bearer '+secret,'other')).status,409);
  assert.deepEqual((await call('Bearer '+secret,'valid')).body,{connected:true,data:[{id:'22',name:'Test'}]});
 });
+
+test('remote vault encrypts, survives adapter recreation and binds ciphertext to subject',async()=>{
+ const rows=new Map(), key='c'.repeat(64),serviceSecret='s'.repeat(40);
+ const fetcher=async(url,options)=>{
+ assert.equal(options.headers.Authorization,'Bearer '+serviceSecret);
+ const b=JSON.parse(options.body);
+ if(b.op==='set'){rows.set(b.subject,b.ciphertext);return {ok:true,json:async()=>({ok:true})};}
+ return {ok:true,json:async()=>({ciphertext:rows.get(b.subject)??null})};
+ };
+ const cfg={url:'https://example.invalid/vault',key,serviceSecret,fetcher};
+ const {createRemoteVault}=require('../social-bridge');
+ await createRemoteVault(cfg).set('101',{token:'test-token-remote'});
+ assert.ok(!rows.get('101').includes('test-token-remote'));
+ assert.deepEqual(await createRemoteVault(cfg).get('101'),{token:'test-token-remote'});
+ assert.equal(await createRemoteVault(cfg).get('102'),null);
+ rows.set('102',rows.get('101'));
+ await assert.rejects(()=>createRemoteVault(cfg).get('102'));
+ await assert.rejects(()=>createRemoteVault({...cfg,key:'d'.repeat(64)}).get('101'));
+});
