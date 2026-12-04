@@ -19,6 +19,29 @@ function mountBridge(app,{vault,verifyIdentity,serviceSecret,graph}){
  };
  app.post('/api/social-bridge/pages',handler(req=>verifyIdentity(req.body?.identityToken)));
  app.post('/api/social-bridge/linked-pages',handler(req=>{const subject=req.body?.subject;return typeof subject==='string'&&subject!=='0'&&/^\d{1,100}$/.test(subject)?subject:null;}));
+ app.post('/api/social-bridge/linked-read',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!serviceSecret||serviceSecret.length<32||!equalSecret(req.get('Authorization'),'Bearer '+serviceSecret))return res.sendStatus(401);
+  const {subject,op,page}=req.body||{};
+  if(typeof subject!=='string'||subject==='0'||!/^\d{1,100}$/.test(subject))return res.sendStatus(401);
+  const fields={posts:['feed','id,message,created_time,permalink_url'],media:['photos','id,name,created_time,images'],videos:['videos','id,description,created_time,permalink_url'],scheduled:['scheduled_posts','id,message,scheduled_publish_time'],messages:['conversations','id,updated_time']};
+  if(!Object.hasOwn(fields,op)||typeof page!=='string'||!/^\d{1,100}$/.test(page))return res.status(400).json({error:'Invalid operation'});
+  try{
+   const record=await vault.get(subject);
+   if(!record||!record.token||(record.expiresAt&&Date.now()>=record.expiresAt))return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});
+   const list=await graph('me/accounts',record.token,{fields:'id,access_token',limit:'100'});
+   const selected=Array.isArray(list.data)?list.data.find(p=>p.id===page):null;
+   if(!selected?.access_token)return res.status(403).json({error:'Page not authorized'});
+   const [edge,field]=fields[op];
+   const result=await graph(page+'/'+edge,selected.access_token,{fields:field,limit:'50'});
+   return res.json({connected:true,data:Array.isArray(result.data)?result.data:[]});
+  }catch(err){
+   if(err?.metaCode===190)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});
+   if(err?.metaCode===10||err?.metaCode===200)return res.status(403).json({connected:false,reason:'PERMISSIONS_REQUIRED'});
+   return res.status(502).json({error:'Connection could not be verified'});
+  }
+ });
+
 }
 function createRemoteVault({url,key,serviceSecret,fetcher=fetch}){
  const target=new URL(url);
