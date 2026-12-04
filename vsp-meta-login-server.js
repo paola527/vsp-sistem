@@ -506,7 +506,7 @@ app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req,res
   if (!prompt || prompt.length > 2000) return res.status(400).json({error:'Prompt requerido, máximo 2000 caracteres.'});
   try {
     const data = await byteplusRequest('/images/generations', {
-      model: byteplusImageModel, prompt: 'Professional advertising flyer, polished original composition, readable Spanish typography, preserve exact supplied prices and wording, no invented offers. ' + prompt,
+      model: byteplusImageModel, prompt: 'Crea una pieza publicitaria visual profesional. El protagonista debe ser una representación gráfica realista y reconocible de la escena, producto o sujeto descrito por el usuario, ocupando la mayor parte de la composición. Usa fotografía comercial, iluminación atractiva, composición equilibrada y contraste. Nunca sustituyas el sujeto por letras ni hagas un cartel compuesto únicamente de texto. La descripción de la escena es una instrucción visual, NO es un título que debas imprimir. Solo incorpora textos publicitarios expresamente solicitados, precios exactos y llamada a la acción si se especifica; no imprimas etiquetas como Marca, CTA o Color. No inventes ofertas, nombres ni logotipos. El color indicado es una preferencia de paleta, no un fondo vacío obligatorio. Instrucciones del usuario:\n' + prompt,
       size:'2K', response_format:'url', sequential_image_generation:'disabled', stream:false, watermark:false
     });
     const url = data.data?.[0]?.url;
