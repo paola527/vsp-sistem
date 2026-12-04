@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>VSP SISTEM · Publicidad multicuenta</title>
-  <link rel="stylesheet" href="styles.css?v=3398c6d">
+  <link rel="stylesheet" href="styles.css?v=studio-dev1">
 </head>
 <body>
   <header>
@@ -52,24 +52,43 @@
       <h2>Crear flyer o video</h2>
       <div id="creative-login"></div>
       <p id="creative-access" role="status">Conectando con Google…</p>
-      <div class="split">
-        <form id="brief">
-          <label>Prompt del anuncio
-            <textarea aria-describedby="copy-count" id="copy" rows="5" maxlength="130" required placeholder="Describe la escena o producto que quieres ver"></textarea>
-            <small id="copy-count">0 / 130 caracteres</small>
-          </label>
-          <label>Llamada a la acción<input id="cta" maxlength="28" value="Conoce más"></label>
-          <label>Color de fondo<input id="color" type="color" value="#234c46"></label>
-          <label>Formato<select id="kind"><option>Flyer PNG</option><option disabled>Video de 5 segundos (no disponible)</option></select></label>
-          <button type="submit">Generar vista previa</button>
-        </form>
-        <div>
-          <h3>Resultado</h3>
-          <p id="hint" role="status">Describe la imagen que quieres crear.</p>
-          <canvas id="art" width="1080" height="1080" hidden></canvas>
-          <video id="clip" controls playsinline hidden></video>
-          <label class="check"><input id="approve" type="checkbox" disabled> Apruebo este resultado</label>
-          <a id="export" hidden>Descargar aprobado</a>
+      <div id="vsp-3steps-wrap">
+        <div class="vsp-stepper" aria-label="Progreso">
+          <div class="vsp-pill active" data-vsp-pill="1">1. Idea y logo</div>
+          <div class="vsp-pill" data-vsp-pill="2">2. Vista previa</div>
+          <div class="vsp-pill" data-vsp-pill="3">3. Guardado</div>
+        </div>
+        <div class="vsp-card">
+          <form id="brief" data-vsp-step="1">
+            <h2>1. Idea y referencias</h2>
+            <p class="vsp-sub">Describe tu anuncio y adjunta tu logo o imagen de referencia.</p>
+            <label for="vspBrand">Marca</label><select id="vspBrand"></select>
+            <label for="copy">Prompt del anuncio *</label>
+            <textarea id="copy" aria-describedby="copy-count" maxlength="300" required placeholder="Ej. Promoción 2x1 en ceviches frescos frente al mar..."></textarea>
+            <small id="copy-count" class="vsp-muted">0 / 300 caracteres</small>
+            <label for="cta">Llamada a la acción (opcional)</label><input id="cta" type="text" maxlength="120" placeholder="Ej. Reserva hoy por WhatsApp">
+            <div class="vsp-row2"><div><label for="color">Color de acento</label><input id="color" type="color" value="#1f4f3b"></div>
+            <div><label for="kind">Formato</label><select id="kind"><option value="image">Flyer PNG</option><option value="video" disabled>Video corto (no disponible)</option></select></div></div>
+            <label class="vsp-file-drop" for="vspRefImage"><span class="vsp-file-btn">Adjuntar logo o imagen</span><small id="vspRefName" class="vsp-muted">Sin archivo adjunto (PNG, JPG o WebP · máx. 1.5 MB)</small><input id="vspRefImage" type="file" accept="image/png,image/jpeg,image/webp"></label>
+            <button type="submit" id="vspBtnGenerate" class="vsp-btn-primary">Generar imagen</button>
+          </form>
+          <div id="vspScreenPreview" data-vsp-step="2" hidden>
+            <div class="vsp-prev-head"><h2>2. Revisa tu diseño</h2><span id="vspAttemptBadge" class="vsp-badge">Intento 1 de 3</span></div>
+            <div class="vsp-stage"><canvas id="art" width="1080" height="1080" hidden></canvas><video id="clip" controls playsinline hidden></video></div>
+            <label class="vsp-approve" for="approve"><input type="checkbox" id="approve" disabled><span><strong>Autorizado</strong> — aprueba para guardar o compartir</span></label>
+            <div class="vsp-actions">
+              <button type="button" id="vspBtnSave" class="vsp-btn-primary" disabled>Guardar</button>
+              <a id="export" hidden>Descargar aprobado</a>
+              <button type="button" id="vspBtnRegen" class="vsp-btn-secondary">Regenerar (quedan 2)</button>
+              <button type="button" id="vspBtnBack" class="vsp-btn-ghost">Editar prompt</button>
+            </div>
+          </div>
+          <div id="vspScreenDone" data-vsp-step="3" hidden>
+            <div class="vsp-done"><div class="vsp-done-ico" aria-hidden="true">✓</div><h2>3. Diseño autorizado</h2><p class="vsp-sub">Confirma que guardaste la imagen en Fotos o Archivos de tu dispositivo.</p>
+              <div class="vsp-actions"><button type="button" id="vspBtnNew" class="vsp-btn-primary">Crear otra imagen</button><button type="button" id="vspBtnReturn" class="vsp-btn-ghost">Volver a vista previa</button></div>
+            </div>
+          </div>
+          <p id="hint" class="vsp-status" role="status">Copia interna: describe tu idea y adjunta tu logo si lo deseas.</p>
         </div>
       </div>
     </section>
@@ -167,6 +186,6 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=739b5eb"></script>
+  <script src="app.js?v=studio-dev1"></script>
 </body>
 </html>
