@@ -15,7 +15,15 @@ function mountBridge(app,{vault,verifyIdentity,serviceSecret,graph}){
  app.post('/api/social-bridge/pages',async(req,res)=>{
  res.set('Cache-Control','no-store');
  if(!equalSecret(req.get('Authorization'), 'Bearer '+serviceSecret)||!serviceSecret||serviceSecret.length<32)return res.sendStatus(401);
- try{const subject=await verifyIdentity(req.body?.identityToken);if(!subject)return res.sendStatus(401);const record=vault.get(subject);if(!record)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});const pages=await graph('me/accounts',record.token,{fields:'id,name',limit:'100'});return res.json({connected:true,data:(pages.data||[]).map(p=>({id:String(p.id),name:String(p.name||'')}))});}catch{return res.status(502).json({error:'Connection could not be verified'});}
+ try{const subject=await verifyIdentity(req.body?.identityToken);if(!subject)return res.sendStatus(401);const record=await vault.get(subject);if(!record)return res.status(409).json({connected:false,reason:'REAUTH_REQUIRED'});const pages=await graph('me/accounts',record.token,{fields:'id,name',limit:'100'});return res.json({connected:true,data:(pages.data||[]).map(p=>({id:String(p.id),name:String(p.name||'')}))});}catch{return res.status(502).json({error:'Connection could not be verified'});}
  });
 }
-module.exports={createVault,equalSecret,mountBridge};
+function createRemoteVault({url,key,serviceSecret,fetcher=fetch}){
+ const target=new URL(url);
+ if(target.protocol!=='https:'||target.username||target.password||!key||!/^[a-f0-9]{64}$/i.test(key)||!serviceSecret||serviceSecret.length<32)throw Error('Remote vault configuration missing');
+ const secret=Buffer.from(key,'hex');
+ function validate(subject){if(typeof subject!=='string'||!/^\d{1,100}$/.test(subject))throw Error('Invalid subject');}
+ async function request(body){const r=await fetcher(target,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+serviceSecret,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Vault unavailable');return r.json();}
+ return {async get(subject){validate(subject);const {ciphertext}=await request({op:'get',subject});if(ciphertext===null)return null;const [v,iv,tag,data]=ciphertext.split('.');if(v!=='v1')throw Error('Invalid vault format');const d=crypto.createDecipheriv('aes-256-gcm',secret,Buffer.from(iv,'base64url'));d.setAAD(Buffer.from(subject));d.setAuthTag(Buffer.from(tag,'base64url'));return JSON.parse(Buffer.concat([d.update(Buffer.from(data,'base64url')),d.final()]).toString('utf8'));},async set(subject,value){validate(subject);const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',secret,iv);c.setAAD(Buffer.from(subject));const data=Buffer.concat([c.update(JSON.stringify(value),'utf8'),c.final()]);const ciphertext=['v1',iv.toString('base64url'),c.getAuthTag().toString('base64url'),data.toString('base64url')].join('.');const result=await request({op:'set',subject,ciphertext});if(result.ok!==true)throw Error('Vault write failed');}};
+}
+module.exports={createVault,createRemoteVault,equalSecret,mountBridge};
