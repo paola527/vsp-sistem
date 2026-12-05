@@ -1,0 +1,55 @@
+name: Comunity VSP — pruebas aisladas
+on:
+  push:
+    branches: [comunity-vsp-integration]
+    paths:
+      - 'comunity/**'
+      - 'package.json'
+      - 'vsp-meta-login-server.js'
+      - '.github/workflows/comunity-ci.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: comunity_test
+          POSTGRES_PASSWORD: local_ephemeral_ci_only
+          POSTGRES_DB: comunity_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U comunity_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://comunity_test:local_ephemeral_ci_only@127.0.0.1:5432/comunity_test
+      COMUNITY_ENABLED: 'true'
+      NODE_ENV: test
+      PORT: 4000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Repeated migration proves idempotence
+        run: |
+          npm run migrate:comunity
+          npm run migrate:comunity
+      - name: Tests
+        run: npm run test:comunity
+      - name: Server starts without paid API calls
+        run: |
+          node vsp-meta-login-server.js > /tmp/vsp-comunity-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID || true' EXIT
+          for i in $(seq 1 25); do curl -fsS http://127.0.0.1:4000/health >/dev/null && break; sleep 1; done
+          curl --fail-with-body -fsS http://127.0.0.1:4000/api/comunity/status
+          curl --fail-with-body -fsS http://127.0.0.1:4000/comunity/
