@@ -410,10 +410,10 @@ brief.onsubmit = async event => {
         ...(body ? {body:JSON.stringify(body)} : {})
       });
       const data = await res.json().catch(()=>({error:'Servidor HTTP '+res.status}));
-      if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor BytePlus.');
+      if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor de imágenes.');
       return data;
     };
-    const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
+    const data = await request('/api/generate-creative', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
     const imageBlob = dataUrlToBlob(data.imageUrl);
     assetUrl = URL.createObjectURL(imageBlob);
     generatedImg = await loadImage(assetUrl);
