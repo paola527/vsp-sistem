@@ -16,7 +16,7 @@ function verifyWebhookSignature(raw, header, appSecret) {
 }
 
 function mountMetaWebhook(app, { appSecret, verifyToken, rawParser, dispatch }) {
-  app.get('/api/meta/webhook', (req, res) => {
+  const verifySubscription = (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!appSecret || !verifyToken) return res.sendStatus(503);
     const query = req.query || {};
@@ -25,8 +25,8 @@ function mountMetaWebhook(app, { appSecret, verifyToken, rawParser, dispatch }) 
         typeof query['hub.challenge'] !== 'string' ||
         !/^[0-9]{1,32}$/.test(query['hub.challenge'])) return res.sendStatus(403);
     return res.status(200).type('text/plain').send(query['hub.challenge']);
-  });
-  app.post('/api/meta/webhook', rawParser, async (req, res) => {
+  };
+  const receiveEvent = async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!appSecret) return res.sendStatus(503);
     if (!verifyWebhookSignature(req.body, req.get('x-hub-signature-256'), appSecret))
@@ -44,6 +44,10 @@ function mountMetaWebhook(app, { appSecret, verifyToken, rawParser, dispatch }) 
     } catch {
       return res.sendStatus(503); // Meta can retry; never silently drop events.
     }
-  });
+  };
+  for (const path of ['/api/meta/webhook', '/api/webhooks/meta']) {
+    app.get(path, verifySubscription);
+    app.post(path, rawParser, receiveEvent);
+  }
 }
 module.exports = { mountMetaWebhook, verifyWebhookSignature };
