@@ -25,6 +25,7 @@ const STORE_PATH = process.env.VSP_STORE_PATH
   : path.join(__dirname, 'vsp-store.json');
 
 const {createRemoteVault,mountBridge}=require('./social-bridge');
+const {mountMetaWebhook}=require('./meta-webhook');
 const bridgeEnabled=process.env.VSP_SOCIAL_BRIDGE_ENABLED==='true';
 const bridgeVault=bridgeEnabled?createRemoteVault({url:process.env.VSP_META_VAULT_URL,key:process.env.VSP_META_VAULT_KEY,serviceSecret:process.env.VSP_SOCIAL_BRIDGE_SECRET}):null;
 const bridgeSecret=process.env.VSP_SOCIAL_BRIDGE_SECRET||'';
@@ -36,6 +37,37 @@ async function bridgeIdentity(token){
 const pendingStates = new Map();
 const connectedSessions = new Map();
 let scheduledStore = [];
+
+// P06: Meta raw-body verification precedes all JSON parsing.
+mountMetaWebhook(app, {
+  appSecret: META_APP_SECRET,
+  verifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || '',
+  rawParser: express.raw({ type: 'application/json', limit: '256kb' }),
+  dispatch: async (payload) => {
+    const target = String(process.env.VSP_FLOOT_WEBHOOK_URL || '').trim();
+    if (!bridgeEnabled || bridgeSecret.length < 32 || !target)
+      throw Error('Durable inbox not configured');
+    const url = new URL(target);
+    if (url.protocol !== 'https:' ||
+        url.hostname !== '7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app' ||
+        url.pathname !== '/_api/comunity/meta-webhook' ||
+        url.username || url.password || url.search || url.hash)
+      throw Error('Invalid stage inbox');
+    const body = JSON.stringify(payload);
+    const timestamp = String(Date.now());
+    const signature = crypto.createHmac('sha256', bridgeSecret)
+      .update(timestamp + '.' + body).digest('hex');
+    const response = await fetch(url, {
+      method: 'POST',
+      redirect: 'error',
+      headers: {'Content-Type':'application/json','X-VSP-Timestamp':timestamp,
+                'X-VSP-Signature':'sha256='+signature},
+      body,
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!response.ok) throw Error('Inbox did not acknowledge');
+  }
+});
 
 app.use(express.json({ limit: '1mb' }));
 
