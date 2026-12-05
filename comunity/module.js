@@ -135,6 +135,39 @@ function registerComunity(app){
     return res.json({ok:true,pages});
   },res));
   app.post('/api/comunity/tenants/:tenantId/ads/create-paused',auth,membership,(_req,res)=>fail(res,503,'Publicidad Meta deshabilitada: requiere validación de cuenta y permisos; no se crearon anuncios ni cargos'));
+
+  // Live credentials and payments are intentionally not exposed by these routes.
+  app.get('/api/comunity/super-admin/tenants', auth, async(req,res)=>safe(async()=>{
+    const adminSub=String(process.env.COMUNITY_SUPER_ADMIN_GOOGLE_SUB||'');
+    if(!adminSub || req.comunityUser.sub!==adminSub)return fail(res,403,'Acceso exclusivo de Súper Admin');
+    const result=await db(`SELECT t.id,t.name,t.max_brands,t.credits,t.created_at,
+      (SELECT count(*)::int FROM vsp_brands b WHERE b.tenant_id=t.id) AS brand_count,
+      (SELECT count(*)::int FROM vsp_creations c WHERE c.tenant_id=t.id) AS creations,
+      (SELECT count(*)::int FROM vsp_agent_reply_logs a WHERE a.tenant_id=t.id AND a.delivery_status='sent') AS agent_replies
+      FROM vsp_tenants t ORDER BY t.created_at DESC LIMIT 250`);
+    return res.json({ok:true,tenants:result.rows});
+  },res));
+  app.post('/api/comunity/super-admin/tenants/:tenantId/adjust',auth,async(req,res)=>safe(async()=>{
+    const adminSub=String(process.env.COMUNITY_SUPER_ADMIN_GOOGLE_SUB||'');
+    if(!adminSub || req.comunityUser.sub!==adminSub)return fail(res,403,'Acceso exclusivo de Súper Admin');
+    if(!UUID.test(String(req.params.tenantId||'')))return fail(res,400,'ID de negocio inválido');
+    const maxBrands=req.body?.maxBrands===undefined?null:Number(req.body.maxBrands);
+    const addCredits=Number(req.body?.addCredits??0);
+    const reason=String(req.body?.reason||'').trim();
+    if((maxBrands!==null&&![1,2,3,10].includes(maxBrands))||!Number.isInteger(addCredits)||Math.abs(addCredits)>10000||reason.length<10||reason.length>500)return fail(res,400,'Plan, créditos o motivo inválidos');
+    const client=await pool.connect();
+    try{
+      await client.query('BEGIN');
+      const existing=await client.query('SELECT id,credits,max_brands FROM vsp_tenants WHERE id=$1 FOR UPDATE',[req.params.tenantId]);
+      if(!existing.rows.length){await client.query('ROLLBACK');return fail(res,404,'Negocio inexistente')}
+      if(existing.rows[0].credits+addCredits<0){await client.query('ROLLBACK');return fail(res,409,'Créditos insuficientes')}
+      const changed=await client.query('UPDATE vsp_tenants SET max_brands=COALESCE($2,max_brands),credits=credits+$3 WHERE id=$1 RETURNING id,name,max_brands,credits',[req.params.tenantId,maxBrands,addCredits]);
+      await client.query(`INSERT INTO vsp_admin_audit(admin_google_sub,tenant_id,old_credits,new_credits,old_max_brands,new_max_brands,reason)
+       VALUES($1,$2,$3,$4,$5,$6,$7)`,[adminSub,req.params.tenantId,existing.rows[0].credits,changed.rows[0].credits,existing.rows[0].max_brands,changed.rows[0].max_brands,reason]);
+      await client.query('COMMIT');return res.json({ok:true,tenant:changed.rows[0]});
+    }catch(error){await client.query('ROLLBACK');throw error}finally{client.release()}
+  },res));
+
   app.get('/api/comunity/webhooks/meta', (req,res)=> {
     if(process.env.META_VERIFY_TOKEN && req.query['hub.verify_token']===process.env.META_VERIFY_TOKEN && req.query['hub.mode']==='subscribe')return res.status(200).send(String(req.query['hub.challenge']||''));
     return fail(res,403,'Verificación Meta no configurada');
