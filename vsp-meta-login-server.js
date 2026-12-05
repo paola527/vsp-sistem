@@ -288,7 +288,9 @@ if(bridgeEnabled){
   const state=crypto.randomBytes(32).toString('hex');
   pendingStates.set(state,{subject,tenantId,brand,createdAt:Date.now()});
   const url=new URL('https://www.facebook.com/'+GRAPH_VERSION+'/dialog/oauth');
-  for(const [k,v] of Object.entries({client_id:META_APP_ID,redirect_uri:META_REDIRECT_URI,scope:'pages_show_list,pages_read_engagement',state,response_type:'code'}))url.searchParams.set(k,v);
+  const configId=String(process.env.META_CONFIG_ID||'').trim();
+  if(!/^\d+$/.test(configId)){pendingStates.delete(state);return res.status(503).json({connected:false,reason:'META_CONFIG_NOT_CONFIGURED'});}
+  for(const [k,v] of Object.entries({client_id:META_APP_ID,redirect_uri:META_REDIRECT_URI,config_id:configId,state,response_type:'code'}))url.searchParams.set(k,v);
   return res.json({authUrl:url.toString()});
  }
  app.post('/api/social-bridge/link-url',async(req,res)=>{
