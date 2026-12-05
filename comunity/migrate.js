@@ -13,6 +13,29 @@ CREATE TABLE IF NOT EXISTS vsp_users (
   display_name TEXT NOT NULL DEFAULT '',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS vsp_local_credentials (
+  google_sub TEXT PRIMARY KEY REFERENCES vsp_users(google_sub) ON DELETE CASCADE,
+  password_salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_vsp_users_email_ci ON vsp_users(lower(email));
+CREATE TABLE IF NOT EXISTS vsp_api_sessions (
+  token_hash TEXT PRIMARY KEY,
+  google_sub TEXT NOT NULL REFERENCES vsp_users(google_sub) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_vsp_sessions_expires ON vsp_api_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS vsp_login_attempts (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  email_hash TEXT NOT NULL,
+  ip_hash TEXT NOT NULL,
+  succeeded BOOLEAN NOT NULL DEFAULT false,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_vsp_login_attempts ON vsp_login_attempts(email_hash,created_at DESC);
 CREATE TABLE IF NOT EXISTS vsp_tenants (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 160),
@@ -94,6 +117,17 @@ CREATE TABLE IF NOT EXISTS vsp_agent_reply_logs (
   delivery_status TEXT NOT NULL DEFAULT 'reserved' CHECK(delivery_status IN ('reserved','sent','failed')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(fb_page_id,channel,external_event_id)
+);
+CREATE TABLE IF NOT EXISTS vsp_admin_audit (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  admin_google_sub TEXT NOT NULL REFERENCES vsp_users(google_sub),
+  tenant_id UUID NOT NULL REFERENCES vsp_tenants(id) ON DELETE CASCADE,
+  old_credits INTEGER NOT NULL,
+  new_credits INTEGER NOT NULL,
+  old_max_brands INTEGER NOT NULL,
+  new_max_brands INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE TABLE IF NOT EXISTS vsp_meta_oauth_states (
   state_hash TEXT PRIMARY KEY,
