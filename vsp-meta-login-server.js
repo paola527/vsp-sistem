@@ -281,17 +281,26 @@ if(bridgeEnabled){
   if(!subject||subject==='0'||!/^\d{1,100}$/.test(subject))return res.sendStatus(401);
   return res.json({subject});
  });
- app.post('/api/social-bridge/link-url',async(req,res)=>{
+ function issueLink(res,subject,tenantId,brand){
   res.set('Cache-Control','no-store');
-  const subject=await bridgeIdentity(req.body?.identityToken);
-  if(!subject)return res.sendStatus(401);
   if(!META_APP_ID||!META_APP_SECRET||!META_REDIRECT_URI)return res.status(503).json({connected:false,reason:'META_NOT_CONFIGURED'});
   for(const [key,value] of pendingStates)if(Date.now()-value.createdAt>600000)pendingStates.delete(key);
   const state=crypto.randomBytes(32).toString('hex');
-  pendingStates.set(state,{subject,tenantId:'google_'+subject,brand:'VSP SOCIAL',createdAt:Date.now()});
+  pendingStates.set(state,{subject,tenantId,brand,createdAt:Date.now()});
   const url=new URL('https://www.facebook.com/'+GRAPH_VERSION+'/dialog/oauth');
   for(const [k,v] of Object.entries({client_id:META_APP_ID,redirect_uri:META_REDIRECT_URI,scope:'pages_show_list,pages_read_engagement',state,response_type:'code'}))url.searchParams.set(k,v);
   return res.json({authUrl:url.toString()});
+ }
+ app.post('/api/social-bridge/link-url',async(req,res)=>{
+  const subject=await bridgeIdentity(req.body?.identityToken);
+  if(!subject)return res.sendStatus(401);
+  return issueLink(res,subject,'google_'+subject,'VSP SOCIAL');
+ });
+ app.post('/api/social-bridge/comunity-link', (req,res)=>{
+  if(!require('./social-bridge').equalSecret(req.get('Authorization'),'Bearer '+bridgeSecret))return res.sendStatus(401);
+  const tenant=req.body?.tenantId;
+  if(typeof tenant!=='string'||!/^\d{1,19}$/.test(tenant))return res.sendStatus(400);
+  return issueLink(res,'98'+tenant.padStart(40,'0'),'comunity_'+tenant,'VSP SISTEM');
  });
  mountBridge(app,{vault:bridgeVault,verifyIdentity:bridgeIdentity,serviceSecret:bridgeSecret,graph:async(route,token,params)=>{
   const url=new URL('https://graph.facebook.com/'+GRAPH_VERSION+'/'+route);
@@ -334,7 +343,7 @@ app.get('/api/meta/callback', async (req, res) => {
 
     if(stateInfo.subject&&bridgeEnabled){
       await bridgeVault.set(stateInfo.subject,{token:userAccessToken,connectedAt:new Date().toISOString(),expiresAt:tokenData.expires_in?Date.now()+Number(tokenData.expires_in)*1000:null});
-      return res.send('Conexión guardada en VSP SISTEM. Regresa a VSP SOCIAL.');
+      return res.send(stateInfo.brand==='VSP SISTEM'?'Conexión guardada. Regresa a Marcas y páginas en VSP SISTEM.':'Conexión guardada en VSP SISTEM. Regresa a VSP SOCIAL.');
     }
     let pages = [];
     try {
