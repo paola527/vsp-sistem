@@ -53,3 +53,14 @@ test('validated events only acknowledge after durable receiver succeeds',async()
  await t.routes['POST /api/meta/webhook']({body:raw,get:()=>signature(raw)},res);
  assert.equal(output.status,503);
 });
+
+test('rejects missing app secret and lacks no fallback success',async()=>{
+ const s=mock();mountMetaWebhook(s.app,{appSecret:'',verifyToken:'test',rawParser:()=>{},dispatch:async()=>{}});
+ let {res,output}=s.response();
+ s.routes['GET /api/meta/webhook']({query:{'hub.mode':'subscribe','hub.verify_token':'test','hub.challenge':'5'}},res);
+ assert.equal(output.status,503);
+ ({res,output}=s.response());
+ const raw=Buffer.from('{"object":"page","entry":[]}');
+ await s.routes['POST /api/meta/webhook']({body:raw,get:()=>signature(raw)},res);
+ assert.equal(output.status,503);
+});
