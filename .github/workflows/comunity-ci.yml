@@ -52,4 +52,7 @@ jobs:
           trap 'kill $SERVER_PID || true' EXIT
           for i in $(seq 1 25); do curl -fsS http://127.0.0.1:4000/health >/dev/null && break; sleep 1; done
           curl --fail-with-body -fsS http://127.0.0.1:4000/api/comunity/status
-          curl --fail-with-body -fsS http://127.0.0.1:4000/comunity/
+          # The public Comunity UI is hosted separately in Floot; test only the Render API.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/comunity/tenants)" = '401'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/comunity/super-admin/tenants)" = '401'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4000/api/comunity/webhooks/meta)" = '403'
