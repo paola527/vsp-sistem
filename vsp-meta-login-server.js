@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 
 const app = express();
+app.get('/panel', (req, res) => res.sendFile(path.join(__dirname, 'vsp-social-panel.html')));
 const PORT = Number(process.env.PORT || 4000);
 
 const META_APP_ID = String(process.env.META_APP_ID || '').trim();
