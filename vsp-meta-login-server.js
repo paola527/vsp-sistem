@@ -5,6 +5,13 @@ const path = require('path');
 
 const app = express();
 app.get('/panel', (req, res) => res.sendFile(path.join(__dirname, 'vsp-social-panel.html')));
+// Reuse existing creator only in STAGE; never serve arbitrary repository files.
+if (process.env.VSP_SOCIAL_BRIDGE_ENABLED === 'true') {
+  app.get('/creative-stage', (_req,res) => res.redirect(302,'/creative-stage/'));
+  app.get('/creative-stage/', (_req,res) => res.set('Cache-Control','no-store').sendFile(path.join(__dirname,'index.html')));
+  app.get('/creative-stage/app.js', (_req,res) => res.set('Cache-Control','no-store').sendFile(path.join(__dirname,'app.js')));
+  app.get('/creative-stage/styles.css', (_req,res) => res.sendFile(path.join(__dirname,'styles.css')));
+}
 const PORT = Number(process.env.PORT || 4000);
 
 const META_APP_ID = String(process.env.META_APP_ID || '').trim();

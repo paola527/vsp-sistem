@@ -313,7 +313,7 @@ byId('adAccount').onsubmit = event => {
 };
 
 const art = byId('art'), ctx = art.getContext('2d'), brief = byId('brief');
-const RENDER_API_BASE = 'https://vsp-sistem.onrender.com';
+const RENDER_API_BASE = window.location.origin === 'https://vsp-sistem-bridge-stage.onrender.com' ? window.location.origin : 'https://vsp-sistem.onrender.com';
 let assetUrl = '';
 let generatedImg = null;
 
