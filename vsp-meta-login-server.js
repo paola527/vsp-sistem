@@ -150,6 +150,13 @@ async function publishToFacebookPage({ pageId, pageAccessToken, message, link })
   };
 }
 
+
+// Comunity VSP: opt-in only, preserves legacy routes and production behavior.
+if (process.env.COMUNITY_ENABLED === 'true' && process.env.DATABASE_URL) {
+  const { registerComunity } = require('./comunity/module');
+  registerComunity(app);
+}
+
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
