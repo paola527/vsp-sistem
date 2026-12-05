@@ -655,7 +655,8 @@ app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, videoGuard,
   } catch(e){res.status(502).json({error:e.message});}
 });
 
-app.post('/api/generate-creative', authorizeCreative, (req,res)=>res.status(410).json({error:'Gemini deshabilitado. Usa Seedream.'}));
+const {createGeminiCreativeHandler}=require('./gemini-creative');
+app.post('/api/generate-creative', authorizeCreative, createGeminiCreativeHandler());
 
 async function processDueScheduledPosts() {
   const now = Date.now();
