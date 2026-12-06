@@ -645,18 +645,20 @@
     }
 
     cvEl('register').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq('register', 'POST', p); cvEl('login').elements.email.value = p.email; e.currentTarget.reset(); setStatus('Negocio registrado. Inicia sesión.'); }); };
-    cvEl('login').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq('login', 'POST', p); e.currentTarget.reset(); try{localStorage.removeItem('vsp_comunity_token');}catch{} await loadTenants(); cvEl('access').hidden = true; cvEl('workspace').hidden = false; setStatus('Sesión iniciada en STAGE.'); }); };
-    cvEl('logout').onclick = () => runBusy(async () => { await apiReq('logout', 'POST'); try{localStorage.removeItem('vsp_comunity_token');}catch{} cvEl('workspace').hidden = true; cvEl('access').hidden = false; setStatus('Sesión cerrada.'); });
-    cvEl('isolation').onclick = () => runBusy(async () => {
-      const own = new Set(tenants.map(t => String(t.id)));
-      const ids = ['1','2','3','4','5'];
-      const output = cvEl('isolation-result'); output.textContent = 'Consultando…';
-      const lines = await Promise.all(ids.map(async id => {
-        const expected = own.has(id) ? 200 : 403;
-        try { const response = await fetch(new URL('tenants/'+id+'/brands',api), {headers:{Accept:'application/json'},credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(40000)}); return 'Negocio '+id+' | '+(own.has(id)?'propio':'ajeno')+' | HTTP '+response.status+' | esperado '+expected+' | '+(response.status===expected?'OK':'FALLA'); }
-        catch { return 'Negocio '+id+' | sin respuesta HTTP'; }
-      })); output.textContent = lines.join('\n'); setStatus('Prueba de lectura finalizada.');
-    });
+        cvEl('login').onsubmit = e => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const p = cvFields(form);
+      runBusy(async () => {
+        await apiReq('login', 'POST', p);
+        try { form?.reset(); } catch {}
+        try { localStorage.removeItem('vsp_comunity_token'); } catch {}
+        await loadTenants();
+        cvEl('access').hidden = true;
+        cvEl('workspace').hidden = false;
+        setStatus('Sesión iniciada en STAGE.');
+      });
+    };
     cvEl('tenant').onchange = () => runBusy(loadTenant);
     cvEl('page').onchange = () => runBusy(loadAgent);
     cvEl('brand').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('brands'), 'POST', p); e.currentTarget.reset(); await loadTenant(); setStatus('Marca agregada.'); }); };
