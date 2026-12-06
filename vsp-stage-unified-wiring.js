@@ -99,18 +99,40 @@ function attachFlootAuth(app, auth) {
     return res.status(status).set('Cache-Control','no-store').json({ok:false,stage,code,error:stage+' · '+code+' (HTTP '+status+')'});
   };
   const fail = (res,status) => res.status(status).json({ok:false,error:status===401?'Sesión o credenciales inválidas.':status===403?'Acceso denegado a otro negocio.':'Autenticación STAGE no disponible.'});
-  const getToken = req => (req.headers.authorization || '').replace(/^Bearer\s+/i,'').trim();
-  const parse = req => {
-    const token = getToken(req);
-    const match = /^(qa|comunity)\.(floot_built_app_session=[A-Za-z0-9_.-]+)$/.exec(token);
-    return match ? {source:match[1],session:match[2]} : null;
+  // The browser receives only an HttpOnly, Secure cookie scoped to this STAGE API.
+  // Floot remains the JWT signature authority; STAGE never guesses or copies JWT_SECRET.
+  const COOKIE_NAME = 'vsp_stage_session';
+  const cookieOptions = { httpOnly:true, secure:true, sameSite:'lax', path:'/api/comunity' };
+  const getToken = req => {
+    const m = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '');
+    return m ? m[1].trim() : '';
   };
+  const parseValue = raw => {
+    const m = /^(qa|comunity)\.(floot_built_app_session=[A-Za-z0-9_.-]+)$/.exec(raw || '');
+    return m ? {source:m[1],session:m[2]} : null;
+  };
+  const parseBearer = req => parseValue(getToken(req));
+  const parseCookie = req => {
+    const entry = String(req.headers.cookie || '').split(';').map(s=>s.trim())
+      .find(s=>s.startsWith(COOKIE_NAME+'='));
+    if(!entry) return null;
+    try {return parseValue(decodeURIComponent(entry.slice(COOKIE_NAME.length+1)));}
+    catch {return null;}
+  };
+  const parse = req => req.vspBearerOnly ? parseBearer(req) : parseCookie(req) || parseBearer(req);
+  const setCookie = (res, p) => res.cookie(COOKIE_NAME,p.source+'.'+p.session,{
+    ...cookieOptions,maxAge:24*60*60*1000
+  });
+  const clearCookie = res => res.clearCookie(COOKIE_NAME,cookieOptions);
   async function authenticate(req,res,next) {
     const p = parse(req);
     if (!p) return stageFail(res,401,'session_transfer','SESSION_MISSING_OR_INVALID_FORMAT');
     trace('session_transfer',200,'TOKEN_FORMAT_ACCEPTED');
     const r = await call(p.source,{operation:'overview',session:p.session});
-    if (r.status===401) return stageFail(res,401,'jwt_verification','UPSTREAM_SESSION_REJECTED');
+    if (r.status===401) {
+      if (!req.vspBearerOnly) clearCookie(res);
+      return stageFail(res,401,'jwt_verification','UPSTREAM_SESSION_REJECTED');
+    }
     if (r.status!==200 || r.data.ok!==true || !Array.isArray(r.data.tenants)) return stageFail(res,502,'membership_lookup','UPSTREAM_'+r.status+'_OR_INVALID_RESPONSE');
     trace('jwt_verification',200,'SESSION_ACCEPTED');
     trace('membership_lookup',200,'MEMBERSHIPS_LOADED');
@@ -142,13 +164,24 @@ function attachFlootAuth(app, auth) {
     trace('jwt_verification',200,'SESSION_ACCEPTED');
     trace('membership_lookup',200,'MEMBERSHIPS_LOADED');
     trace('session_transfer',200,'LOGIN_RESPONSE_READY');
-    res.set('Cache-Control','no-store').json({ok:true,token:source+'.'+r.data.session,tenant:o.data.tenants[0]||null,tenants:o.data.tenants});
+    setCookie(res,{source,session:r.data.session});
+    res.set('Cache-Control','no-store').json({ok:true,tenant:o.data.tenants[0]||null,tenants:o.data.tenants});
+  });
+  // One-time, validated migration of a legacy token already owned by this browser.
+  app.post('/api/comunity/session-transfer',(req,res,next)=>{
+    req.vspBearerOnly=true;
+    authenticate(req,res,next);
+  },(req,res)=>{
+    setCookie(res,parseBearer(req));
+    res.set('Cache-Control','no-store').json({ok:true});
   });
   app.post('/api/comunity/logout',async(req,res)=>{
-    const p=parse(req);if(!p)return fail(res,401);
+    const p=parse(req);
+    if(!p){clearCookie(res);return fail(res,401);}
     const r=await call(p.source,{operation:'logout',session:p.session});
+    clearCookie(res);
     if(r.status!==200)return fail(res,r.status===401?401:502);
-    res.json({ok:true});
+    res.set('Cache-Control','no-store').json({ok:true});
   });
   app.get('/api/comunity/tenants',authenticate,(req,res)=>res.json({ok:true,tenants:req.vspSession.tenants}));
   for(const key of ['brands','pages','creations']) {
