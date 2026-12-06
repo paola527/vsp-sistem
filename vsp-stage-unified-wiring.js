@@ -76,9 +76,87 @@ function renderMp4Buffer({ prompt, aspectRatio }) {
   });
 }
 
+
+function attachFlootAuth(app, auth) {
+  const origins = {
+    qa: 'https://6d07ca3a-9bee-490b-9f3a-74384856a775.sandbox.floot.app',
+    comunity: 'https://7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app'
+  };
+  async function call(source, body) {
+    const secret = process.env.VSP_SOCIAL_BRIDGE_SECRET || '';
+    if (secret.length < 32) return {status:503,data:{ok:false}};
+    try {
+      const r = await fetch(origins[source] + '/_api/comunity/stage-auth', {
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+        headers:{'Content-Type':'application/json','x-vsp-stage-secret':secret},body:JSON.stringify(body)
+      });
+      return {status:r.status,data:await r.json()};
+    } catch { return {status:502,data:{ok:false}}; }
+  }
+  const fail = (res,status) => res.status(status).json({ok:false,error:status===401?'Sesión o credenciales inválidas.':status===403?'Acceso denegado a otro negocio.':'Autenticación STAGE no disponible.'});
+  const getToken = req => (req.headers.authorization || '').replace(/^Bearer\s+/i,'').trim();
+  const parse = req => {
+    const token = getToken(req);
+    const match = /^(qa|comunity)\.(floot_built_app_session=[A-Za-z0-9_.-]+)$/.exec(token);
+    return match ? {source:match[1],session:match[2]} : null;
+  };
+  async function authenticate(req,res,next) {
+    const p = parse(req);
+    if (!p) return fail(res,401);
+    const r = await call(p.source,{operation:'overview',session:p.session});
+    if (r.status!==200 || r.data.ok!==true || !Array.isArray(r.data.tenants)) return fail(res,r.status===401?401:502);
+    req.vspSession={tenantId:null,role:'tenant',source:p.source,tenants:r.data.tenants};
+    req.vspToken=getToken(req);
+    next();
+  }
+  function access(req,res,next) {
+    const t=req.vspSession?.tenants?.find(x=>String(x.id)===String(req.params.tenantId));
+    if (!t) return fail(res,403);
+    req.vspSession.tenantId=String(t.id);
+    next();
+  }
+  auth.requireAuth=authenticate;
+  auth.requireTenantAccess=access;
+  app.post('/api/comunity/register',(_req,res)=>fail(res,403));
+  app.post('/api/comunity/login',async(req,res)=>{
+    const {email,password}=req.body||{};
+    if(typeof email!=='string'||typeof password!=='string'||email.length>254||password.length>1024) return fail(res,400);
+    // Explicit test-account namespace; ordinary accounts remain in Comunity.
+    const source= /@example\.test$/i.test(email.trim()) ? 'qa':'comunity';
+    const r=await call(source,{operation:'login',email:email.trim().toLowerCase(),password});
+    if(r.status!==200||!r.data.session) return fail(res,r.status===401?401:r.status===429?429:502);
+    const o=await call(source,{operation:'overview',session:r.data.session});
+    if(o.status!==200||!Array.isArray(o.data.tenants)) return fail(res,502);
+    res.set('Cache-Control','no-store').json({ok:true,token:source+'.'+r.data.session,tenant:o.data.tenants[0]||null,tenants:o.data.tenants});
+  });
+  app.post('/api/comunity/logout',async(req,res)=>{
+    const p=parse(req);if(!p)return fail(res,401);
+    const r=await call(p.source,{operation:'logout',session:p.session});
+    if(r.status!==200)return fail(res,r.status===401?401:502);
+    res.json({ok:true});
+  });
+  app.get('/api/comunity/tenants',authenticate,(req,res)=>res.json({ok:true,tenants:req.vspSession.tenants}));
+  for(const key of ['brands','pages','creations']) {
+    app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,(req,res)=>{
+      const t=req.vspSession.tenants.find(x=>String(x.id)===req.params.tenantId);
+      res.json({ok:true,[key]:Array.isArray(t[key])?t[key]:[]});
+    });
+  }
+  // Do not send branch-scoped numeric identifiers to an unrelated local database.
+  app.use('/api/comunity/tenants/:tenantId',authenticate,access,(req,res,next)=>{
+    if(req.method==='POST' && req.path==='/creative/animate-5s')return next();
+    return fail(res,503);
+  });
+  app.get('/api/comunity/auth-bridge-health',async(_req,res)=>{
+    const results=await Promise.all(Object.keys(origins).map(async source=>({source,status:(await call(source,{operation:'health'})).status})));
+    res.status(results.every(x=>x.status===200)?200:503).json({ok:results.every(x=>x.status===200),results});
+  });
+}
+
 function attachUnifiedStage({ app, pool, bridgeBaseUrl, bridgeToken, geminiApiKey }) {
   const auth = createSharedSessionRegistry();
   app.locals.vspAuth = auth;
+  attachFlootAuth(app, auth);
 
   const protectedRouter = express.Router();
   const guardedPaths = [
