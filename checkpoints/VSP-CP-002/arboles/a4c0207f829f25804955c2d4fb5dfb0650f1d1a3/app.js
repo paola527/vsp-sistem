@@ -1,0 +1,455 @@
+const byId = id => document.getElementById(id);
+const brands = ['Marca 1', 'Marca 2'];
+const seed = [
+  { title: 'Colección de temporada', brand: 'Marca 1', network: 'Instagram', conversions: 0, cost: 4500, income: 13500 },
+  { title: 'Búsqueda de marca', brand: 'Marca 2', network: 'Google Ads', conversions: 0, cost: 3200, income: 12800 },
+  { title: 'Lanzamiento de catálogo', brand: 'Marca 1', network: 'Meta Ads', conversions: 0, cost: 2300, income: 6900 }
+];
+const key = 'vsp-sistem.panel.v1';
+let state = { rows: seed.slice(), currency: 'MXN', brands: brands.slice(), accounts: [] };
+
+try {
+  const saved = JSON.parse(localStorage.getItem(key));
+  if (saved && Array.isArray(saved.rows) && ['MXN', 'USD', 'EUR'].includes(saved.currency)) {
+    state = {
+      rows: saved.rows,
+      currency: saved.currency,
+      brands: Array.isArray(saved.brands) && saved.brands.length ? saved.brands : brands.slice(),
+      accounts: Array.isArray(saved.accounts) ? saved.accounts : []
+    };
+  }
+} catch {
+  byId('status').textContent = 'Almacenamiento local restringido.';
+}
+
+function updateBrands() {
+  state.brands ??= brands.slice();
+  byId('accountBrand').replaceChildren(...state.brands.map(b => new Option(b, b)));
+  const selected = byId('filter').value;
+  byId('filter').replaceChildren(new Option('Todas las cuentas', ''), ...state.brands.map(b => new Option(b, b)));
+  byId('filter').value = state.brands.includes(selected) ? selected : '';
+  byId('form').elements.brand.replaceChildren(...state.brands.map(b => new Option(b, b)));
+}
+
+byId('brandForm').onsubmit = event => {
+  event.preventDefault();
+  const input = event.target.elements.brandName;
+  const name = input.value.trim();
+  if (!name || state.brands.some(b => b.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+    input.setCustomValidity('Escribe un nombre nuevo para la marca.');
+    input.reportValidity();
+    return;
+  }
+  state.brands.push(name);
+  updateBrands();
+  byId('filter').value = name;
+  input.value = '';
+  byId('status').textContent = 'Marca agregada.';
+  save();
+  render();
+};
+
+byId('brandForm').elements.brandName.oninput = event => event.target.setCustomValidity('');
+
+const pad = n => String(n).padStart(2, '0');
+function calendarKey(date) {
+  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
+}
+
+const currentDate = new Date();
+let month = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
+
+function selectDate(key) {
+  byId('day').value = key;
+  if (key) month = new Date(key + 'T12:00:00');
+  month.setDate(1);
+  render();
+}
+
+function drawMonth(rows) {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const offset = (first.getDay() + 6) % 7;
+  const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  const counts = new Map();
+  for (const campaign of rows) {
+    if (!campaign.scheduled) continue;
+    const cKey = campaign.scheduled.slice(0, 10);
+    counts.set(cKey, (counts.get(cKey) || 0) + 1);
+  }
+  byId('monthTitle').textContent = month.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+  const grid = byId('monthGrid');
+  grid.replaceChildren();
+  for (let i = 0; i < offset; i++) grid.append(document.createElement('span'));
+  for (let d = 1; d <= days; d++) {
+    const cKey = calendarKey(new Date(month.getFullYear(), month.getMonth(), d));
+    const button = document.createElement('button');
+    button.type = 'button';
+    const count = counts.get(cKey) || 0;
+    button.textContent = d;
+    if (count) {
+      const marker = document.createElement('small');
+      marker.textContent = count;
+      button.append(marker);
+    }
+    button.setAttribute('aria-label', cKey + ' · ' + count + ' campañas');
+    button.setAttribute('aria-pressed', String(cKey === byId('day').value));
+    if (cKey === calendarKey(new Date())) button.setAttribute('aria-current', 'date');
+    button.onclick = () => selectDate(cKey);
+    grid.append(button);
+  }
+  byId('agendaTitle').textContent = byId('day').value
+    ? 'Campañas del ' + byId('day').value.split('-').reverse().join('/')
+    : 'Todas las campañas';
+}
+
+for (const [id, step] of [['prevMonth', -1], ['nextMonth', 1]]) {
+  byId(id).onclick = () => {
+    month = new Date(month.getFullYear(), month.getMonth() + step, 1);
+    byId('day').value = '';
+    render();
+  };
+}
+byId('today').onclick = () => selectDate(calendarKey(new Date()));
+byId('allDays').onclick = () => selectDate('');
+byId('day').onchange = () => selectDate(byId('day').value);
+
+function save() {
+  try {
+    localStorage.setItem(key, JSON.stringify(state));
+  } catch {
+    byId('status').textContent = 'Los cambios solo estarán disponibles durante esta sesión.';
+  }
+}
+
+function row(title, detail, value) {
+  const div = document.createElement('div');
+  div.className = 'row';
+  const group = document.createElement('div');
+  for (const [tag, content] of [['strong', title], ['span', detail]]) {
+    const node = document.createElement(tag);
+    node.textContent = content;
+    group.append(node);
+  }
+  const amount = document.createElement('em');
+  amount.textContent = value;
+  div.append(group, amount);
+  return div;
+}
+
+function render() {
+  const brand = byId('filter').value;
+  if (brand) byId('accountBrand').value = brand;
+  showDirectory(brand);
+  const rows = state.rows.filter(r => !brand || r.brand === brand);
+  const money = n => new Intl.NumberFormat('es-MX', {
+    style: 'currency',
+    currency: state.currency,
+    currencyDisplay: 'code'
+  }).format(n / ({ MXN: 1, USD: 20, EUR: 22 }[state.currency]));
+  const cost = rows.reduce((sum, r) => sum + Number(r.cost || 0), 0);
+  byId('currency').value = state.currency;
+  byId('spend').textContent = money(cost);
+  byId('roas').textContent = cost ? (rows.reduce((sum, r) => sum + Number(r.income || 0), 0) / cost).toFixed(2) + '×' : '—';
+  byId('count').textContent = rows.length;
+  byId('conversions').textContent = rows.reduce((sum, r) => sum + Number(r.conversions || 0), 0);
+  const day = byId('day').value;
+  drawMonth(rows);
+  const visible = rows.filter(r => !day || r.scheduled?.slice(0, 10) === day);
+  byId('rows').replaceChildren(...visible.map(r => {
+    const detail = [r.brand, r.network, r.accountId, r.scheduled?.replace('T', ' ')].filter(Boolean).join(' · ');
+    const item = row(r.title, detail, money(Number(r.cost || 0)));
+    if (r.image) {
+      const img = document.createElement('img');
+      img.src = r.image;
+      img.alt = 'Creativo de ' + r.title;
+      img.width = 64;
+      item.firstChild.append(img);
+    }
+    return item;
+  }));
+  if (!visible.length) byId('rows').textContent = 'Sin campañas para esta selección.';
+  byId('accounts').replaceChildren(...state.brands.filter(b => !brand || b === brand).map(b => {
+    const campaigns = rows.filter(r => r.brand === b);
+    return row(b, [...new Set(campaigns.map(r => r.network))].join(' · ') || 'Sin redes registradas', campaigns.length + ' camp.');
+  }));
+}
+
+byId('filter').onchange = render;
+byId('currency').onchange = e => {
+  state.currency = e.target.value;
+  save();
+  render();
+};
+
+byId('new').onclick = () => {
+  byId('form').reset();
+  byId('form').elements.brand.value = byId('filter').value || state.brands[0] || brands[0];
+  if (byId('day').value) byId('form').elements.scheduled.value = byId('day').value + 'T09:00';
+  byId('modal').showModal();
+};
+
+byId('cancel').onclick = () => byId('modal').close();
+
+byId('form').onsubmit = async event => {
+  event.preventDefault();
+  const data = Object.fromEntries(new FormData(event.target));
+  data.title = data.title.trim();
+  if (!data.title) {
+    event.target.elements.title.focus();
+    return;
+  }
+  const file = byId('picture').files[0];
+  if (file) {
+    if (file.size > 300000 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      alert('Elige una imagen PNG, JPEG o WebP de hasta 300 KB.');
+      return;
+    }
+    const submit = event.submitter;
+    if (submit) submit.disabled = true;
+    try {
+      data.image = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    } catch {
+      alert('No se pudo leer la imagen.');
+      return;
+    } finally {
+      if (submit) submit.disabled = false;
+    }
+  }
+  const scheduledDate = data.scheduled ? data.scheduled.slice(0, 10) : '';
+  if (scheduledDate) {
+    byId('day').value = scheduledDate;
+    month = new Date(scheduledDate.slice(0, 7) + '-01T12:00:00');
+  }
+  state.rows.unshift({
+    ...data,
+    conversions: Number(data.conversions || 0),
+    cost: Number(data.cost || 0),
+    income: Number(data.income || 0)
+  });
+  if (byId('filter').value) byId('filter').value = data.brand;
+  byId('status').textContent = 'Campaña guardada.';
+  save();
+  render();
+  byId('modal').close();
+};
+
+byId('reset').onclick = () => {
+  if (!confirm('¿Eliminar las campañas locales y recuperar los datos de ejemplo?')) return;
+  state = { rows: seed.slice(), currency: 'MXN', brands: brands.slice(), accounts: [] };
+  updateBrands();
+  byId('day').value = '';
+  byId('filter').value = '';
+  byId('status').textContent = 'Datos de ejemplo restablecidos.';
+  save();
+  render();
+};
+
+updateBrands();
+render();
+
+const managers = [
+  ['Facebook e Instagram', 'https://adsmanager.facebook.com/'],
+  ['Google y YouTube', 'https://ads.google.com/ups/routing?source=206&subid=xs-ip-gemini-adlt'],
+  ['TikTok', 'https://ads.tiktok.com/'],
+  ['LinkedIn', 'https://www.linkedin.com/campaignmanager/'],
+  ['X', 'https://ads.x.com/']
+];
+for (const [name, url] of managers) {
+  const link = document.createElement('a');
+  link.href = url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.textContent = name + ' ↗';
+  document.getElementById('channels').append(link);
+}
+
+function showDirectory(brand) {
+  const entries = (state.accounts || []).filter(a => !brand || a.brand === brand);
+  byId('directory').replaceChildren(...entries.map(a => {
+    const item = row(a.alias, a.brand + ' · ' + a.provider, '');
+    for (const [label, url] of [['Perfil', a.profile], ['Administrador', a.manager]]) {
+      const link = document.createElement('a');
+      link.textContent = label;
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      item.lastChild.append(link, ' ');
+    }
+    return item;
+  }));
+}
+
+byId('adAccount').onsubmit = event => {
+  event.preventDefault();
+  const account = {
+    brand: byId('accountBrand').value,
+    provider: byId('provider').value,
+    alias: byId('alias').value.trim()
+  };
+  const domains = account.provider === 'Facebook' ? ['facebook.com', 'instagram.com', 'meta.com'] : ['tiktok.com'];
+  for (const field of ['profile', 'manager']) {
+    const url = new URL(byId(field).value.trim());
+    if (url.protocol !== 'https:' || url.username || url.password || !domains.some(d => url.hostname === d || url.hostname.endsWith('.' + d))) {
+      alert('Usa el enlace HTTPS oficial de la plataforma seleccionada.');
+      return;
+    }
+    account[field] = url.href;
+  }
+  state.accounts ??= [];
+  const i = state.accounts.findIndex(a => a.brand === account.brand && a.provider === account.provider && a.manager === account.manager);
+  if (i < 0) state.accounts.push(account);
+  else state.accounts[i] = account;
+  byId('filter').value = account.brand;
+  byId('status').textContent = 'Cuenta registrada.';
+  save();
+  render();
+  event.target.reset();
+  byId('accountBrand').value = account.brand;
+};
+
+const art = byId('art'), ctx = art.getContext('2d'), brief = byId('brief');
+const RENDER_API_BASE = 'https://vsp-sistem.onrender.com';
+let assetUrl = '';
+let generatedImg = null;
+
+function invalidate() {
+  byId('approve').checked = false;
+  byId('approve').disabled = true;
+  byId('export').hidden = true;
+  byId('clip').pause();
+  byId('clip').removeAttribute('src');
+  byId('clip').hidden = true;
+  art.hidden = true;
+  generatedImg = null;
+  if (assetUrl.startsWith('blob:')) URL.revokeObjectURL(assetUrl);
+  assetUrl = '';
+  byId('hint').textContent = 'Genera una vista previa para revisar los cambios.';
+}
+
+brief.oninput = invalidate;
+
+function dataUrlToBlob(dataUrl) {
+  const clean = String(dataUrl || '').replace(/\s+/g, '');
+  const parts = clean.split(',');
+  if (parts.length < 2) throw new Error('Formato de imagen inválido.');
+  const mimeMatch = parts[0].match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const binary = atob(parts[1]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('No se pudo cargar la imagen generada.'));
+    img.src = src;
+  });
+}
+
+function paint() {
+  ctx.clearRect(0,0,art.width,art.height);
+  if (!generatedImg) return;
+  art.width=generatedImg.naturalWidth;
+  art.height=generatedImg.naturalHeight;
+  ctx.drawImage(generatedImg,0,0);
+}
+
+let creativeToken = '';
+async function loadCreativeLogin() {
+  const status = byId('creative-access');
+  try {
+    const res = await fetch(new URL('/api/creative-login', RENDER_API_BASE));
+    const { clientId } = await res.json();
+    if (!clientId) throw Error();
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    await new Promise((resolve, reject) => {
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    });
+    google.accounts.id.initialize({ client_id: clientId, callback: result => {
+      creativeToken = result.credential;
+      status.textContent = 'Sesión iniciada.';
+    } });
+    google.accounts.id.renderButton(byId('creative-login'), { type: 'standard' });
+    status.textContent = 'Inicia sesión con tu cuenta autorizada para generar.';
+  } catch {
+    status.textContent = 'Acceso de Google no disponible. Revisa la configuración del servidor.';
+  }
+}
+loadCreativeLogin();
+
+brief.onsubmit = async event => {
+  event.preventDefault();
+  invalidate();
+  const promptVal = byId('copy').value.trim();
+  if (!promptVal) return;
+  if (!creativeToken) {
+    byId('hint').textContent = 'Inicia sesión con Google antes de generar.';
+    return;
+  }
+  const video = byId('kind').selectedIndex === 1;
+  if (video) { byId('hint').textContent='Seedance temporalmente deshabilitado.'; return; }
+  const controls = [...brief.elements, byId('filter')];
+  controls.forEach(el => el.disabled = true);
+  try {
+    byId('hint').textContent = 'Generando imagen con IA…';
+    const request = async (path, body) => {
+      const res = await fetch(new URL(path, RENDER_API_BASE), {
+        method: body ? 'POST' : 'GET',
+        headers: {'Content-Type':'application/json', Authorization: 'Bearer ' + creativeToken},
+        ...(body ? {body:JSON.stringify(body)} : {})
+      });
+      const data = await res.json().catch(()=>({error:'Servidor HTTP '+res.status}));
+      if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor BytePlus.');
+      return data;
+    };
+    const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
+    const imageBlob = dataUrlToBlob(data.imageUrl);
+    assetUrl = URL.createObjectURL(imageBlob);
+    generatedImg = await loadImage(assetUrl);
+    paint(0);
+    art.hidden = false;
+    byId('export').href = assetUrl;
+    byId('export').removeAttribute('target');
+    byId('export').download = 'anuncio.' + (imageBlob.type==='image/jpeg'?'jpg':imageBlob.type==='image/webp'?'webp':'png');
+    byId('approve').disabled = false;
+    byId('hint').textContent = 'Revisa el resultado y marca la casilla para descargarlo.';
+  } catch (error) {
+    art.hidden = true;
+    byId('hint').textContent = error.message;
+  } finally {
+    controls.forEach(el => el.disabled = false);
+  }
+};
+
+byId('filter').addEventListener('change', invalidate);
+byId('approve').onchange = () => {
+  const approved = byId('approve').checked;
+  byId('export').hidden = !approved;
+  byId('hint').textContent = approved ? 'Resultado aprobado. Ya puedes descargarlo.' : 'Pendiente de aprobación.';
+};
+
+const sectionLinks = [...document.querySelectorAll('.section-nav a')];
+function markSection(hash) {
+  const current = sectionLinks.find(link => link.hash === hash) || sectionLinks[0];
+  for (const link of sectionLinks) {
+    if (link === current) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
+  }
+}
+markSection(location.hash);
+window.addEventListener('hashchange', () => markSection(location.hash));
+byId('copy').addEventListener('input', event => {
+  const field = event.target;
+  byId('copy-count').textContent = field.value.length + ' / ' + field.maxLength + ' caracteres';
+});

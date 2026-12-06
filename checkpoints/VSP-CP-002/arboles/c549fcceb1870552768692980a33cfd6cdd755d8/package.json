@@ -1,0 +1,19 @@
+{
+  "name": "vsp-congelada-server",
+  "version": "1.0.0",
+  "description": "Servidor de conexión Meta Login, publicación inmediata y programación multi-inquilino para VSP Congelada",
+  "main": "vsp-meta-login-server.js",
+  "scripts": {
+    "start": "node vsp-meta-login-server.js",
+    "migrate:comunity": "node comunity/migrate.js",
+    "test:comunity": "node --test comunity/*.test.js"
+  },
+  "dependencies": {
+    "google-auth-library": "^9.15.1",
+    "express": "^4.21.2",
+    "pg": "^8.16.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>VSP SISTEM · Publicidad multicuenta</title>
+  <link rel="stylesheet" href="styles.css?v=3398c6d">
+</head>
+<body>
+  <header>
+    <strong><i>V</i> VSP SISTEM</strong>
+    <span>Publicidad multicuenta</span>
+  </header>
+
+  <main>
+    <div class="top">
+      <div>
+        <small>PANEL DE PUBLICIDAD</small>
+        <h1>Resumen general</h1>
+      </div>
+      <label>Cuenta activa
+        <select id="filter">
+          <option value="">Todas las cuentas</option>
+          <option>Marca 1</option>
+          <option>Marca 2</option>
+        </select>
+      </label>
+    </div>
+
+    <nav class="channels section-nav" aria-label="Secciones de publicidad">
+      <a href="#alta" aria-current="location">Dar de alta cuenta</a>
+      <a href="#studio">Crear flyer o video</a>
+      <a href="#calendario">Calendario</a>
+      <a href="#pagos">Pagar publicidad</a>
+    </nav>
+
+    <section id="alta">
+      <h2>Dar de alta cuenta publicitaria</h2>
+      <p>Si todavía no tienes cuenta, abre <a href="https://business.facebook.com/settings/ad-accounts" target="_blank" rel="noopener">Cuentas publicitarias de Meta</a> o <a href="https://ads.tiktok.com/i18n/signup" target="_blank" rel="noopener">Registro en TikTok Ads</a>. Después guarda aquí sus enlaces.</p>
+      <form id="adAccount">
+        <label>Marca<select id="accountBrand"></select></label>
+        <label>Plataforma<select id="provider"><option>Facebook</option><option>TikTok</option></select></label>
+        <label>Nombre de la cuenta<input id="alias" required maxlength="70"></label>
+        <label>Enlace de tu página o perfil<input id="profile" type="url" placeholder="https://…" required></label>
+        <label>Enlace de tu administrador publicitario<input id="manager" type="url" placeholder="https://…" required></label>
+        <button type="submit">Guardar cuenta y enlaces</button>
+      </form>
+      <div id="directory"></div>
+    </section>
+
+    <section id="studio">
+      <h2>Crear flyer o video</h2>
+      <div id="creative-login"></div>
+      <p id="creative-access" role="status">Conectando con Google…</p>
+      <div class="split">
+        <form id="brief">
+          <label>Prompt del anuncio
+            <textarea aria-describedby="copy-count" id="copy" rows="5" maxlength="130" required placeholder="Describe la escena o producto que quieres ver"></textarea>
+            <small id="copy-count">0 / 130 caracteres</small>
+          </label>
+          <label>Llamada a la acción<input id="cta" maxlength="28" value="Conoce más"></label>
+          <label>Color de fondo<input id="color" type="color" value="#234c46"></label>
+          <label>Formato<select id="kind"><option>Flyer PNG</option><option disabled>Video de 5 segundos (no disponible)</option></select></label>
+          <button type="submit">Generar vista previa</button>
+        </form>
+        <div>
+          <h3>Resultado</h3>
+          <p id="hint" role="status">Describe la imagen que quieres crear.</p>
+          <canvas id="art" width="1080" height="1080" hidden></canvas>
+          <video id="clip" controls playsinline hidden></video>
+          <label class="check"><input id="approve" type="checkbox" disabled> Apruebo este resultado</label>
+          <a id="export" hidden>Descargar aprobado</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="pagos">
+      <h2>Pagar publicidad</h2>
+      <p>Elige tu cuenta en la plataforma antes de confirmar cualquier cargo.</p>
+      <div class="channels">
+        <a href="https://business.facebook.com/billing_hub" target="_blank" rel="noopener">Facebook · Facturación ↗</a>
+        <a href="https://ads.tiktok.com/" target="_blank" rel="noopener">TikTok · Abrir Ads Manager ↗</a>
+      </div>
+      <p>En TikTok abre Herramientas → Configuración → Facturación para administrar el pago.</p>
+    </section>
+
+    <p class="note">Datos de ejemplo · Gestión local</p>
+
+    <div class="cards">
+      <article><small>INVERSIÓN TOTAL</small><b id="spend"></b></article>
+      <article><small>RETORNO PUBLICITARIO</small><b id="roas"></b></article>
+      <article><small>CAMPAÑAS REGISTRADAS</small><b id="count"></b></article>
+      <article><small>CONVERSIONES REGISTRADAS</small><b id="conversions"></b></article>
+    </div>
+
+    <section>
+      <h2>Hacer publicidad</h2>
+      <p>Elige una red. Su administrador se abrirá en otra pestaña para que selecciones tu cuenta, prepares el anuncio y confirmes el presupuesto.</p>
+      <div class="channels" id="channels"></div>
+    </section>
+
+    <section id="calendario">
+      <div class="top">
+        <h2>Calendario de campañas</h2>
+        <button type="button" id="new">＋ Registrar campaña</button>
+      </div>
+      <div class="monthNav">
+        <button type="button" id="prevMonth" aria-label="Mes anterior">‹</button>
+        <strong id="monthTitle" aria-live="polite"></strong>
+        <button type="button" id="nextMonth" aria-label="Mes siguiente">›</button>
+        <button type="button" id="today" class="secondary">Hoy</button>
+      </div>
+      <div class="week"><b>Lun</b><b>Mar</b><b>Mié</b><b>Jue</b><b>Vie</b><b>Sáb</b><b>Dom</b></div>
+      <div id="monthGrid"></div>
+      <p>El número en verde indica cuántas campañas hay ese día. Selecciona una fecha para verlas o registrar otra.</p>
+      <div class="top">
+        <label>Ir a la fecha<input type="date" id="day"></label>
+        <button type="button" id="allDays" class="secondary">Ver todas las campañas</button>
+      </div>
+      <h3 id="agendaTitle"></h3>
+      <div id="rows"></div>
+    </section>
+
+    <section>
+      <h2>Cuentas y redes</h2>
+      <form id="brandForm">
+        <label>Nombre de la marca<input name="brandName" required maxlength="60"></label>
+        <button type="submit">Agregar marca</button>
+      </form>
+      <div id="accounts"></div>
+    </section>
+
+    <section>
+      <h2>Configuración</h2>
+      <div class="top">
+        <label>Moneda de visualización
+          <select id="currency">
+            <option>MXN</option>
+            <option>USD</option>
+            <option>EUR</option>
+          </select>
+        </label>
+        <button type="button" class="secondary" id="reset">Restablecer datos</button>
+      </div>
+      <p>Conversión de ejemplo · 1 USD = 20 MXN · 1 EUR = 22 MXN</p>
+    </section>
+
+    <p role="status" id="status"></p>
+  </main>
+
+  <dialog id="modal">
+    <form id="form">
+      <h2>Registrar campaña</h2>
+      <label>Nombre<input required maxlength="80" name="title"></label>
+      <label>Cuenta<select name="brand"><option>Marca 1</option><option>Marca 2</option></select></label>
+      <label>Red<select name="network"><option>Meta Ads</option><option>Instagram</option><option>Google Ads</option><option>TikTok Ads</option><option>LinkedIn Ads</option><option>X Ads</option></select></label>
+      <label>ID de cuenta publicitaria (opcional)<input name="accountId" maxlength="80"></label>
+      <label>Fecha y hora previstas (hora local)<input type="datetime-local" name="scheduled"></label>
+      <label>Imagen del anuncio (PNG, JPEG o WebP, máximo 300 KB)<input type="file" id="picture" accept="image/png,image/jpeg,image/webp"></label>
+      <label>Conversiones registradas<input required value="0" name="conversions" type="number" min="0" max="999999999"></label>
+      <label>Inversión registrada (MXN)<input type="number" min="0" max="999999999" step=".01" required name="cost"></label>
+      <label>Ingresos atribuidos (MXN)<input type="number" min="0" max="999999999" step=".01" required name="income"></label>
+      <div class="top">
+        <button type="button" class="secondary" id="cancel">Cancelar</button>
+        <button type="submit">Guardar campaña</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js?v=p09-gemini-stage"></script>
+</body>
+</html>
