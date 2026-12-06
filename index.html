@@ -662,6 +662,32 @@
     cvEl('tenant').onchange = () => runBusy(loadTenant);
     cvEl('page').onchange = () => runBusy(loadAgent);
     cvEl('brand').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('brands'), 'POST', p); e.currentTarget.reset(); await loadTenant(); setStatus('Marca agregada.'); }); };
+        cvEl('isolation').onclick = () => runBusy(async () => {
+      const box = cvEl('isolation-result');
+      box.textContent = 'Validando aislamiento BT-31 / BT-32...';
+      const checks = [
+        { id: 1, expected: 403, label: 'BT-32 ajeno ID 1' },
+        { id: 2, expected: 403, label: 'BT-32 ajeno ID 2' },
+        { id: 3, expected: 200, label: 'BT-31 propio ID 3' },
+        { id: 4, expected: 200, label: 'BT-31 propio ID 4' },
+        { id: 5, expected: 200, label: 'BT-31 propio ID 5' }
+      ];
+      const out = [];
+      for (const c of checks) {
+        try {
+          const res = await fetch(new URL(`api/comunity/tenants/${c.id}/brands`, STAGE_BASE), {
+            credentials: 'same-origin',
+            cache: 'no-store'
+          });
+          const ok = res.status === c.expected;
+          out.push(`${ok ? 'OK' : 'FAIL'} | ${c.label}: HTTP ${res.status} (esperado ${c.expected})`);
+        } catch (err) {
+          out.push(`ERROR | ${c.label}: ${err.message || err}`);
+        }
+      }
+      box.textContent = out.join('\n');
+      setStatus('Validación de aislamiento completada.');
+    });
     cvEl('bridge-connect').onclick = () => runBusy(async () => {
       const u = new URL('/api/meta/login-url', STAGE_BASE); u.searchParams.set('tenantId', cvVal('tenant'));
       const r = await fetch(u.toString()); const d = await r.json().catch(() => ({}));
