@@ -227,7 +227,7 @@
   bindForm('login', async (form, payload) => {
     const login = await request('login', 'POST', payload);
     token = login.token;
-    form.reset();
+      try { form?.reset(); } catch {}
     element('access').hidden = true;
     element('workspace').hidden = false;
     await loadTenants();
