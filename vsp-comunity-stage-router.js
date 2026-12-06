@@ -1,9 +1,55 @@
 const express = require('express');
 const crypto = require('crypto');
 
-function createComunityStageRouter({ pool, bridgeBaseUrl, bridgeToken }) {
-  const router = express.Router();
+function createFallbackSessionStore() {
   const sessions = new Map();
+
+  function extractToken(req) {
+    return (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  }
+
+  function issueSession(tenantId, role = 'tenant') {
+    const token = crypto.randomBytes(24).toString('hex');
+    sessions.set(token, { tenantId, role, createdAt: Date.now() });
+    return token;
+  }
+
+  function revokeSession(req) {
+    const token = typeof req === 'string' ? req : extractToken(req);
+    if (token) sessions.delete(token);
+  }
+
+  function requireAuth(req, res, next) {
+    const session = sessions.get(extractToken(req));
+    if (!session) {
+      return res.status(401).json({ ok: false, error: 'Sesión requerida o token inválido en STAGE.' });
+    }
+    req.vspSession = session;
+    return next();
+  }
+
+  function requireTenantAccess(req, res, next) {
+    if (!req.vspSession) {
+      return res.status(401).json({ ok: false, error: 'Sesión no iniciada.' });
+    }
+    if (req.vspSession.role === 'super_admin' || req.vspSession.tenantId === req.params.tenantId) {
+      return next();
+    }
+    return res.status(403).json({ ok: false, error: 'Acceso denegado a los datos de otro negocio.' });
+  }
+
+  return { sessions, extractToken, issueSession, revokeSession, requireAuth, requireTenantAccess };
+}
+
+function resolveAuthStore(req, fallbackStore) {
+  return req.app?.locals?.vspAuth || fallbackStore;
+}
+
+function createComunityStageRouter({ pool, bridgeBaseUrl, bridgeToken, auth }) {
+  const router = express.Router();
+  const localAuth = auth || createFallbackSessionStore();
+  const requireAuth = (req, res, next) => resolveAuthStore(req, localAuth).requireAuth(req, res, next);
+  const requireTenantAccess = (req, res, next) => resolveAuthStore(req, localAuth).requireTenantAccess(req, res, next);
 
   const ok = (res, data = {}) => res.json({ ok: true, ...data });
   const fail = (res, status, error) => res.status(status).json({ ok: false, error });
@@ -52,22 +98,26 @@ function createComunityStageRouter({ pool, bridgeBaseUrl, bridgeToken }) {
       [String(email || '').trim().toLowerCase(), hash]
     );
     if (!q.rows[0]) return fail(res, 401, 'Credenciales inválidas.');
-    const token = crypto.randomBytes(24).toString('hex');
-    sessions.set(token, q.rows[0].id);
+    const store = resolveAuthStore(req, localAuth);
+    const token = store.issueSession(q.rows[0].id);
     return ok(res, { token, tenant: q.rows[0] });
   });
 
   router.post('/logout', (req, res) => {
-    const auth = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    if (auth) sessions.delete(auth);
+    const store = resolveAuthStore(req, localAuth);
+    store.revokeSession(req);
     return ok(res);
   });
 
-  router.get('/tenants', async (_req, res) => {
+  router.get('/tenants', requireAuth, async (req, res) => {
     if (!pool) return ok(res, { tenants: [] });
-    const q = await pool.query('SELECT id, name, max_brands, credits FROM vsp_tenants ORDER BY name ASC');
+    const q = req.vspSession.role === 'super_admin'
+      ? await pool.query('SELECT id, name, max_brands, credits FROM vsp_tenants ORDER BY name ASC')
+      : await pool.query('SELECT id, name, max_brands, credits FROM vsp_tenants WHERE id = $1', [req.vspSession.tenantId]);
     return ok(res, { tenants: q.rows });
   });
+
+  router.use('/tenants/:tenantId', requireAuth, requireTenantAccess);
 
   router.get('/tenants/:tenantId/brands', async (req, res) => {
     if (!pool) return ok(res, { brands: [] });
