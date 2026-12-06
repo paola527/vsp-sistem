@@ -93,6 +93,11 @@ function attachFlootAuth(app, auth) {
       return {status:r.status,data:await r.json()};
     } catch { return {status:502,data:{ok:false}}; }
   }
+  const trace = (stage, status, code) => console.info(JSON.stringify({event:'vsp_auth_stage',stage,status,code}));
+  const stageFail = (res,status,stage,code) => {
+    trace(stage,status,code);
+    return res.status(status).set('Cache-Control','no-store').json({ok:false,stage,code,error:stage+' · '+code+' (HTTP '+status+')'});
+  };
   const fail = (res,status) => res.status(status).json({ok:false,error:status===401?'Sesión o credenciales inválidas.':status===403?'Acceso denegado a otro negocio.':'Autenticación STAGE no disponible.'});
   const getToken = req => (req.headers.authorization || '').replace(/^Bearer\s+/i,'').trim();
   const parse = req => {
@@ -102,16 +107,20 @@ function attachFlootAuth(app, auth) {
   };
   async function authenticate(req,res,next) {
     const p = parse(req);
-    if (!p) return fail(res,401);
+    if (!p) return stageFail(res,401,'session_transfer','SESSION_MISSING_OR_INVALID_FORMAT');
+    trace('session_transfer',200,'TOKEN_FORMAT_ACCEPTED');
     const r = await call(p.source,{operation:'overview',session:p.session});
-    if (r.status!==200 || r.data.ok!==true || !Array.isArray(r.data.tenants)) return fail(res,r.status===401?401:502);
+    if (r.status===401) return stageFail(res,401,'jwt_verification','UPSTREAM_SESSION_REJECTED');
+    if (r.status!==200 || r.data.ok!==true || !Array.isArray(r.data.tenants)) return stageFail(res,502,'membership_lookup','UPSTREAM_'+r.status+'_OR_INVALID_RESPONSE');
+    trace('jwt_verification',200,'SESSION_ACCEPTED');
+    trace('membership_lookup',200,'MEMBERSHIPS_LOADED');
     req.vspSession={tenantId:null,role:'tenant',source:p.source,tenants:r.data.tenants};
     req.vspToken=getToken(req);
     next();
   }
   function access(req,res,next) {
     const t=req.vspSession?.tenants?.find(x=>String(x.id)===String(req.params.tenantId));
-    if (!t) return fail(res,403);
+    if (!t) return stageFail(res,403,'membership_lookup','TENANT_NOT_AUTHORIZED');
     req.vspSession.tenantId=String(t.id);
     next();
   }
@@ -124,9 +133,15 @@ function attachFlootAuth(app, auth) {
     // Explicit test-account namespace; ordinary accounts remain in Comunity.
     const source= /@example\.test$/i.test(email.trim()) ? 'qa':'comunity';
     const r=await call(source,{operation:'login',email:email.trim().toLowerCase(),password});
-    if(r.status!==200||!r.data.session) return fail(res,r.status===401?401:r.status===429?429:502);
+    if(r.status!==200||!r.data.session) return stageFail(res,r.status===401?401:r.status===429?429:502,'jwt_issuance','UPSTREAM_'+r.status+'_OR_SESSION_MISSING');
+    if(!/^floot_built_app_session=[A-Za-z0-9_.-]+$/.test(r.data.session)) return stageFail(res,502,'session_transfer','UPSTREAM_COOKIE_FORMAT_INVALID');
+    trace('jwt_issuance',200,'SIGNED_SESSION_RECEIVED');
     const o=await call(source,{operation:'overview',session:r.data.session});
-    if(o.status!==200||!Array.isArray(o.data.tenants)) return fail(res,502);
+    if(o.status===401) return stageFail(res,401,'jwt_verification','UPSTREAM_SESSION_REJECTED');
+    if(o.status!==200||o.data.ok!==true||!Array.isArray(o.data.tenants)) return stageFail(res,502,'membership_lookup','UPSTREAM_'+o.status+'_OR_INVALID_RESPONSE');
+    trace('jwt_verification',200,'SESSION_ACCEPTED');
+    trace('membership_lookup',200,'MEMBERSHIPS_LOADED');
+    trace('session_transfer',200,'LOGIN_RESPONSE_READY');
     res.set('Cache-Control','no-store').json({ok:true,token:source+'.'+r.data.session,tenant:o.data.tenants[0]||null,tenants:o.data.tenants});
   });
   app.post('/api/comunity/logout',async(req,res)=>{
