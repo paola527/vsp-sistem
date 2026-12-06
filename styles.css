@@ -2,3 +2,20 @@
 
 /* Responsive creative studio: intrinsic image size must never set layout width. */
 #studio .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start}#studio .split>*{min-width:0;max-width:100%}#studio textarea,#studio select,#studio input:not([type=checkbox]):not([type=color]),#studio button{max-width:100%;width:100%;min-width:0}#studio canvas,#studio video{display:block;width:100%;max-width:100%;height:auto;object-fit:contain}#studio [hidden]{display:none!important}#studio #hint{overflow-wrap:anywhere}#studio .check{display:flex;align-items:center;gap:8px}#studio textarea{font:inherit;resize:vertical;border:1px solid #aabbb0;border-radius:8px;padding:9px 12px}@media(max-width:760px){#studio .split{grid-template-columns:minmax(0,1fr)}}
+
+/* Comunity VSP */
+.comunity { --cv-border:#a8b8d1; --cv-ink:#142640; --cv-accent:#254bc0; color:var(--cv-ink); }
+.comunity [hidden] { display:none !important; }
+.cv-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.cv-card { padding:16px; border:1px solid var(--cv-border); border-radius:12px; min-width:0; overflow-wrap:anywhere; }
+.cv-card h3 { margin:0 0 10px; }
+.cv-card form { margin-top:12px; }
+.cv-card :is(input,textarea,select,button) { min-width:0; max-width:100%; }
+.cv-card textarea { font:inherit; padding:8px; min-height:64px; border:1px solid var(--cv-border); border-radius:8px; }
+.comunity button:not(.secondary) { background:var(--cv-accent); }
+.comunity button:disabled { opacity:.55; cursor:default; }
+.cv-nav { display:flex; gap:8px; overflow:auto; padding:10px 0; margin:8px 0; }
+.cv-nav a { flex:none; border:1px solid var(--cv-border); border-radius:8px; padding:8px 12px; color:var(--cv-ink); }
+.cv-creation { display:grid; gap:8px; margin:12px 0; border:1px solid var(--cv-border); padding:10px; border-radius:8px; }
+.cv-creation img { max-width:min(100%,220px); max-height:150px; object-fit:contain; border:1px solid var(--cv-border); border-radius:8px; }
+@media(max-width:680px) { .cv-grid { grid-template-columns:minmax(0,1fr); } }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>VSP SISTEM · Publicidad multicuenta</title>
-  <link rel="stylesheet" href="styles.css?v=3398c6d">
+  <link rel="stylesheet" href="styles.css?v=comunity-panel-1">
 </head>
 <body>
   <header>
@@ -28,11 +28,94 @@
     </div>
 
     <nav class="channels section-nav" aria-label="Secciones de publicidad">
-      <a href="#alta" aria-current="location">Dar de alta cuenta</a>
+      <a href="#comunity" aria-current="location">Registro y Comunity VSP</a>
+      <a href="#alta">Cuentas publicitarias</a>
       <a href="#studio">Crear flyer o video</a>
       <a href="#calendario">Calendario</a>
       <a href="#pagos">Pagar publicidad</a>
     </nav>
+
+    <section id="comunity" class="comunity" aria-labelledby="comunity-title">
+      <h2 id="comunity-title">Comunity VSP</h2>
+      <p id="cv-status" role="status" aria-live="polite">Comprobando conexión con el servidor…</p>
+      <div class="cv-grid" id="cv-access" hidden>
+        <form id="cv-login" class="cv-card">
+          <h3>Entrar a Comunity VSP</h3>
+          <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
+          <label>Contraseña<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
+          <button type="submit">Entrar</button>
+        </form>
+        <form id="cv-register" class="cv-card">
+          <h3>Registrar negocio</h3>
+          <label>Nombre del negocio<input name="name" required maxlength="160"></label>
+          <label>Correo electrónico<input type="email" name="email" autocomplete="email" required maxlength="254"></label>
+          <label>Contraseña<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+          <button type="submit">Registrar negocio</button>
+        </form>
+      </div>
+      <div id="cv-workspace" hidden>
+        <div class="top">
+          <label>Negocio activo<select id="cv-tenant"></select></label>
+          <p id="cv-plan"></p>
+          <button id="cv-logout" type="button" class="secondary">Cerrar sesión</button>
+        </div>
+        <nav class="cv-nav" aria-label="Módulos de Comunity VSP">
+          <a href="#cv-accounts">Marcas y páginas</a>
+          <a href="#cv-gallery">Galería</a>
+          <a href="#cv-agent">Agente</a>
+          <a href="#calendario">Calendario</a>
+          <a href="#studio">Crear flyer</a>
+          <a href="#cv-admin">Súper Admin</a>
+        </nav>
+        <div class="cv-grid" id="cv-tenant-content">
+          <div id="cv-accounts" class="cv-card">
+            <h3>Marcas y páginas</h3>
+            <ul id="cv-brands"></ul>
+            <form id="cv-brand">
+              <label>Nombre de la marca<input name="name" maxlength="160" required></label>
+              <button type="submit">Agregar marca</button>
+            </form>
+            <ul id="cv-pages"></ul>
+            <button id="cv-health" class="secondary" type="button">Consultar estado de páginas</button>
+          </div>
+          <div id="cv-gallery" class="cv-card">
+            <h3>Galería del negocio</h3>
+            <div id="cv-creations"></div>
+          </div>
+          <div id="cv-agent" class="cv-card">
+            <h3>Agente por página</h3>
+            <label>Página de Facebook<select id="cv-page"></select></label>
+            <p id="cv-agent-status"></p>
+            <form id="cv-agent-form" hidden>
+              <label>Perfil del negocio<textarea name="businessProfile" maxlength="8000"></textarea></label>
+              <label>Catálogo y precios<textarea name="catalogAndPrices" maxlength="16000"></textarea></label>
+              <label>Preguntas frecuentes y reglas<textarea name="faqAndRules" maxlength="8000"></textarea></label>
+              <label>Contacto por WhatsApp<input name="whatsappHandoff" maxlength="250"></label>
+              <label>Tono<input name="tone" maxlength="120"></label>
+              <label>Límite diario<input name="dailyReplyLimit" type="number" required min="0" max="1000" value="150"></label>
+              <button id="cv-save-agent" type="submit">Guardar configuración</button>
+            </form>
+            <form id="cv-simulate" hidden>
+              <label>Mensaje de prueba<input name="message" maxlength="2000" required></label>
+              <button type="submit">Probar configuración</button>
+              <output id="cv-simulation"></output>
+            </form>
+          </div>
+          <div id="cv-admin" class="cv-card">
+            <h3>Súper Admin</h3>
+            <button id="cv-admin-load" type="button">Consultar negocios</button>
+            <form id="cv-admin-form" hidden>
+              <label>Negocio<select name="tenantId" required></select></label>
+              <p id="cv-admin-summary"></p>
+              <label>Límite de marcas<select name="maxBrands"><option value="">Conservar actual</option><option>1</option><option>2</option><option>3</option><option>10</option></select></label>
+              <label>Ajuste de créditos<input name="addCredits" type="number" min="-10000" max="10000" value="0" required></label>
+              <label>Motivo del ajuste<input name="reason" minlength="10" maxlength="500" required></label>
+              <button type="submit">Guardar ajuste</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section id="alta">
       <h2>Dar de alta cuenta publicitaria</h2>
@@ -102,6 +185,7 @@
     <section id="calendario">
       <div class="top">
         <h2>Calendario de campañas</h2>
+        <p>Registro local de campañas. Publicación automática de flyers pendiente.</p>
         <button type="button" id="new">＋ Registrar campaña</button>
       </div>
       <div class="monthNav">
@@ -168,5 +252,6 @@
   </dialog>
 
   <script src="app.js?v=739b5eb"></script>
+  <script src="comunity-panel.js?v=1" defer></script>
 </body>
 </html>
