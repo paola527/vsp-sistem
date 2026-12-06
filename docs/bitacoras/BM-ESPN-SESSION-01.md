@@ -46,3 +46,30 @@ Ejecutar login **de usuario existente por el flujo oficial**, sin inventar ni re
 
 ## Protección y autoría
 Entrada/orden: propietario, canal ESPN. Autoridad normativa: verdalett-code (solo consultada, no ejecución independiente). Ejecutor real de pruebas: conector Floot/Render. Persiste esta bitácora: conector GitHub invocado por GPT. Ninguna lectura prueba aceptación del JWT ni Safari. **VERDAD SOBRE VERDAD. AMARILLO NO ES ENTREGA.**
+
+
+## ESPN — ejecución complementaria 2026-12-06 15:18 UTC — PR-SESSION-TRANSFER-01
+
+**Ámbito:** rama `vsp-copia-mejorada`; no se modifican `main`, GitHub Pages, versión pública, usuarios, contraseñas, membresías ni datos de negocios.
+
+### Acciones ejecutadas (sin atribuciones ficticias)
+- **@Floot / ejecución por conector Floot:** se ejecutó código de prueba de red desde la máquina virtual de Floot contra seis rutas reales de Render STAGE; código de comprobación de respuestas HTTP, sin JWT, credenciales ni alteración de registros. `GET /api/comunity/status` → **HTTP 200** (`databaseConnected=true`). `GET /api/comunity/tenants/{3,4,5,1,2}/brands` → **HTTP 401**, `stage=session_transfer`, `code=SESSION_MISSING_OR_INVALID_FORMAT` en los cinco casos. Es un resultado de sesión ausente y **no** acredita las verificaciones autenticadas BT-31/BT-32/BT-33/BT-34.
+- **@Render:** servicio STAGE respondió realmente a las solicitudes; **no** se ejecutó cambio de configuración ni despliegue nuevo mediante el conector Render. Las respuestas HTTP son observadas desde el ejecutor Floot, no una acción independiente atribuible al agente @Render.
+- **@verdalett-code:** no realizó una corrección ni emitió una atestación nueva autónoma; BT-25 / VD-06 y BT-35 siguen sin cierre.
+- **@GitHub:** la persistencia de esta entrada se realiza mediante la acción `update_file` del conector, con protección por SHA, a la rama indicada. Esta línea solo queda confirmada si el conector devuelve el commit de actualización.
+- **Coordinación:** contabilizó exclusivamente las acciones ejecutadas y mantuvo sin certificar controles que requieren sesión real.
+
+### Resultado de la cadena
+| Elemento | Evidencia nueva | Resultado |
+|---|---|---|
+| BT-27B | Prueba de transporte *sin sesión* | HTTP 401; autenticación real pendiente |
+| BT-30 | Safari autenticado | No ejecutado; no demostrado |
+| BT-31 | Negocios 3, 4, 5 | HTTP 401 sin sesión en cada uno; HTTP 200 autenticado no demostrado |
+| BT-32 | Negocios 1, 2 | HTTP 401 sin sesión en cada uno; HTTP 403 autenticado no demostrado |
+| BT-33 / BT-34 | Cruce usuarios 1 y 2 | No ejecutado; no demostrado |
+| BT-25 / VD-06, BT-35 | Causa raíz final / regresión | No demostrado |
+
+### INT-01 a INT-06, congelación y barra
+- **INT-01–INT-06:** se preserva la conciliación anterior sin cierre nuevo. La falta de una sesión auténtica en el ejecutor no demuestra defecto en la sesión de los tres usuarios, y no se simulan esos usuarios.
+- **Avance integral:** se mantiene la referencia documental **37.50%**; **no es un recálculo oficial**, porque no se dispone de nuevas aprobaciones funcionales ni de una matriz de ponderación certificada.
+- **Congelación:** se protege el bloque anterior y se añade únicamente esta evidencia negativa, sin declarar PASS ni completar el checkpoint.
