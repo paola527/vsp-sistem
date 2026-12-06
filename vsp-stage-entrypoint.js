@@ -28,10 +28,46 @@ function createStageApp() {
   return app;
 }
 
+// Temporary STAGE inventory: read-only transaction, aggregate counts only.
+async function logStageInventory() {
+  if (!process.env.DATABASE_URL) return console.log('[STAGE-INVENTORY] no database configured');
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 5000, max: 1 });
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN READ ONLY');
+    await client.query("SET LOCAL statement_timeout = '5s'");
+    const { rows } = await client.query("SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema') AND table_schema NOT LIKE 'pg_%' ORDER BY 1,2");
+    const quote = s => '"' + String(s).replace(/"/g, '""') + '"';
+    console.log('[STAGE-INVENTORY] tables=' + rows.length);
+    for (const t of rows) {
+      await client.query('SAVEPOINT inventory_count');
+      try {
+        const result = await client.query('SELECT count(*)::text AS total FROM ' + quote(t.table_schema) + '.' + quote(t.table_name));
+        console.log('[STAGE-INVENTORY] ' + JSON.stringify({ schema: t.table_schema, table: t.table_name, rows: result.rows[0].total }));
+      } catch (err) {
+        await client.query('ROLLBACK TO SAVEPOINT inventory_count');
+        console.log('[STAGE-INVENTORY] ' + JSON.stringify({ schema: t.table_schema, table: t.table_name, countError: err.code || 'unknown' }));
+      }
+      await client.query('RELEASE SAVEPOINT inventory_count');
+    }
+    const cols = await client.query("SELECT table_schema, table_name, column_name, data_type FROM information_schema.columns WHERE table_schema NOT IN ('pg_catalog','information_schema') AND table_name ~* '(tenant|user|credential|membership|business|account|session)' ORDER BY 1,2,ordinal_position");
+    console.log('[STAGE-INVENTORY] columns=' + JSON.stringify(cols.rows));
+    await client.query('ROLLBACK');
+    console.log('[STAGE-INVENTORY] complete');
+  } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    console.log('[STAGE-INVENTORY] failed code=' + (err.code || 'unknown'));
+  } finally {
+    if (client) client.release();
+    await pool.end().catch(() => {});
+  }
+}
+
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const app = createStageApp();
-  app.listen(port, () => console.log(`STAGE listening on ${port}`));
+  app.listen(port, () => { console.log(`STAGE listening on ${port}`); void logStageInventory(); });
 }
 
 module.exports = { createStageApp };
