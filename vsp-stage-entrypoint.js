@@ -1,4 +1,5 @@
 const express = require('express');
+const path = require('path');
 const { Pool } = require('pg');
 const { attachUnifiedStage } = require('./vsp-stage-unified-wiring');
 
@@ -16,6 +17,12 @@ function createStageApp() {
     bridgeBaseUrl: process.env.PAOLA_BRIDGE_URL || '',
     bridgeToken: process.env.PAOLA_BRIDGE_TOKEN || '',
     geminiApiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''
+  });
+
+  // Serve only the existing public interface; never expose the repository root.
+  app.get(['/', '/index.html'], (_req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.sendFile(path.join(__dirname, 'index.html'));
   });
 
   return app;
