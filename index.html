@@ -4,30 +4,68 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Comunity VSP · VSP SISTEM</title>
-  <link rel="stylesheet" href="styles.css?v=comunity-panel-2">
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --ink: #13202a;
+      --line: #d7dfe6;
+      --accent: #0f4c5c;
+      --accent-ink: #ffffff;
+      --ok: #146c43;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.45; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 12px 16px; background: var(--accent); color: #fff; position: sticky; top: 0; z-index: 20; }
+    header strong { display: inline-flex; align-items: center; gap: 8px; }
+    header strong i { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: rgba(255,255,255,.16); font-style: normal; }
+    main { max-width: 1120px; margin: 0 auto; padding: 16px; }
+    .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .vsp-carousel { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 10px; margin-bottom: 14px; }
+    .vsp-carousel a { flex: 0 0 auto; padding: 8px 14px; border-radius: 999px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); text-decoration: none; font-size: .9rem; font-weight: 600; white-space: nowrap; }
+    .vsp-carousel a.is-active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    main[data-vsp-expanded="true"] > section,
+    main[data-vsp-expanded="true"] > .cards,
+    main[data-vsp-expanded="true"] > .note { display: none; }
+    main[data-vsp-expanded="true"] > .vsp-module-active { display: block; }
+    section, .cv-card, .cards article { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 15px; margin-bottom: 15px; }
+    .cv-grid, .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .vsp-field-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+    label { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: .9rem; font-weight: 500; }
+    label.check { flex-direction: row; align-items: center; gap: 8px; }
+    input, select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+    input[type="color"], input[type="checkbox"] { width: auto; }
+    button { padding: 9px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button.secondary { background: transparent; color: var(--accent); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .week, #monthGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; text-align: center; }
+    #monthGrid button { min-height: 42px; background: var(--bg); color: var(--ink); border-color: var(--line); }
+    #monthGrid button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+    #monthGrid button small { display: block; color: var(--ok); font-weight: 700; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+    .cv-creation { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
+    canvas, video, img { max-width: 100%; border-radius: 8px; }
+    dialog { border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 500px; width: calc(100% - 24px); }
+  </style>
 </head>
 <body>
   <header>
     <strong><i>V</i> VSP SISTEM</strong>
-    <div class="vsp-header-links"><span>Comunity VSP</span><a href="#tienda">Tienda VSP</a></div>
+    <div style="display:flex;align-items:center;gap:10px;font-size:.88rem;">
+      <span>Puente Paola</span>
+      <button type="button" id="vsp-show-all" class="secondary" style="color:#fff;border-color:rgba(255,255,255,.45);padding:5px 10px;">Ver todo</button>
+    </div>
   </header>
 
-  <main>
+  <main id="vsp-main" data-vsp-expanded="true">
     <div class="top">
-      <div>
-        <h1>Panel principal</h1>
-      </div>
-      <label>Marca del estudio creativo
-        <select id="filter">
-          <option value="">Todas las cuentas</option>
-          <option>Marca 1</option>
-          <option>Marca 2</option>
-        </select>
-      </label>
+      <h1>Panel principal</h1>
+      <label>Marca<select id="filter"><option value="">Todas las cuentas</option><option>Marca 1</option><option>Marca 2</option></select></label>
     </div>
 
-    <nav class="channels section-nav vsp-carousel" aria-label="Módulos de VSP SISTEM">
-      <a href="#comunity" aria-current="location">Regístrate o crea</a>
+    <nav class="vsp-carousel" aria-label="Módulos de VSP SISTEM">
+      <a href="#comunity" class="is-active">Regístrate o crea</a>
       <a href="#cv-accounts">Cuentas y redes</a>
       <a href="#studio">Estudio creativo</a>
       <a href="#cv-gallery">Galería</a>
@@ -37,14 +75,12 @@
       <a href="#tienda">Tienda</a>
       <a href="#cv-admin">Súper Admin</a>
     </nav>
-
-    <section id="comunity" class="comunity" aria-labelledby="comunity-title">
-      <h2 id="comunity-title">Comunity VSP</h2>
-      <p id="cv-status" role="status" aria-live="polite">Comprobando conexión con el servidor…</p>
-      <p id="cv-access-note">Entra para abrir el espacio de tu negocio, consultar sus piezas y configurar sus páginas.</p>
+    <section id="comunity" class="vsp-module-active">
+      <h2>Comunity VSP</h2>
+      <p id="cv-status" role="status" aria-live="polite">Comprobando STAGE…</p>
       <div class="cv-grid" id="cv-access" hidden>
         <form id="cv-login" class="cv-card">
-          <h3>Entrar a Comunity VSP</h3>
+          <h3>Entrar</h3>
           <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
           <label>Contraseña<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
           <button type="submit">Entrar</button>
@@ -57,48 +93,52 @@
           <button type="submit">Registrar negocio</button>
         </form>
       </div>
+
       <div id="cv-workspace" hidden>
         <div class="top">
           <label>Negocio activo<select id="cv-tenant"></select></label>
           <p id="cv-plan"></p>
           <button id="cv-logout" type="button" class="secondary">Cerrar sesión</button>
         </div>
-        <nav class="cv-nav" aria-label="Módulos de Comunity VSP">
-          <a href="#cv-accounts">Marcas y páginas</a>
-          <a href="#cv-gallery">Galería</a>
-          <a href="#cv-agent">Agente</a>
-          <a href="#calendario">Calendario</a>
-          <a href="#studio">Crear flyer</a>
-          <a href="#cv-admin">Súper Admin</a>
-        </nav>
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
-            <h3>Marcas y páginas</h3>
+            <h3>Marcas y páginas (Puente Paola)</h3>
             <ul id="cv-brands"></ul>
             <form id="cv-brand">
               <label>Nombre de la marca<input name="name" maxlength="160" required></label>
               <button type="submit">Agregar marca</button>
             </form>
             <ul id="cv-pages"></ul>
-            <button id="cv-health" class="secondary" type="button">Consultar estado de páginas</button>
+            <div class="vsp-field-row">
+              <button id="cv-bridge-connect" type="button">Conectar Meta vía Paola</button>
+              <button id="cv-health" class="secondary" type="button">Estado de páginas</button>
+            </div>
+            <form id="cv-bridge-manual" class="cv-card">
+              <h4>Vincular página puente</h4>
+              <label>ID de página Facebook<input name="fbPageId" maxlength="120" required></label>
+              <label>Nombre de la página<input name="pageName" maxlength="160" required></label>
+              <label>Token de página (puente Paola)<input name="pageAccessToken" type="password" required></label>
+              <button type="submit" class="secondary">Guardar vínculo puente</button>
+            </form>
           </div>
+
           <div id="cv-gallery" class="cv-card">
             <h3>Galería del negocio</h3>
             <div class="vsp-field-row">
-              <label>Marca<select id="cv-gallery-brand"><option value="">Todas las marcas</option></select></label>
-              <label>Página<select id="cv-gallery-page"><option value="">Todas las páginas</option></select></label>
-              <label>Estado<select id="cv-gallery-status"><option value="">Todos los estados</option><option value="draft">Borrador</option><option value="scheduled">Programado</option><option value="published">Publicado</option><option value="failed">Con error</option></select></label>
+              <label>Marca<select id="cv-gallery-brand"><option value="">Todas</option></select></label>
+              <label>Página<select id="cv-gallery-page"><option value="">Todas</option></select></label>
+              <label>Estado<select id="cv-gallery-status"><option value="">Todos</option><option value="draft">Borrador</option><option value="scheduled">Programado</option><option value="published">Publicado</option><option value="failed">Con error</option></select></label>
             </div>
             <div id="cv-creations"></div>
-            <form id="cv-publication" class="vsp-publication" hidden>
+            <form id="cv-publication" hidden>
               <h4 id="cv-publication-title">Preparar publicación</h4>
               <label>Página de destino<select id="cv-publication-page" required></select></label>
               <label>Texto de la publicación<textarea id="cv-publication-caption" maxlength="5000"></textarea></label>
               <label id="cv-publication-time-label">Fecha y hora local<input id="cv-publication-time" type="datetime-local"></label>
-              <p>Envío a Facebook pendiente de integración. Los cambios de este formulario se muestran en pantalla.</p>
               <button id="cv-publication-confirm" type="button" disabled>Programar en Facebook</button>
             </form>
           </div>
+
           <div id="cv-agent" class="cv-card">
             <h3>Agente por página</h3>
             <label>Página de Facebook<select id="cv-page"></select></label>
@@ -107,7 +147,7 @@
               <label>Perfil del negocio<textarea name="businessProfile" maxlength="8000"></textarea></label>
               <label>Catálogo y precios<textarea name="catalogAndPrices" maxlength="16000"></textarea></label>
               <label>Preguntas frecuentes y reglas<textarea name="faqAndRules" maxlength="8000"></textarea></label>
-              <label>Contacto por WhatsApp<input name="whatsappHandoff" maxlength="250"></label>
+              <label>WhatsApp<input name="whatsappHandoff" maxlength="250"></label>
               <label>Tono<input name="tone" maxlength="120"></label>
               <label>Límite diario<input name="dailyReplyLimit" type="number" required min="0" max="1000" value="150"></label>
               <button id="cv-save-agent" type="submit">Guardar configuración</button>
@@ -118,6 +158,7 @@
               <output id="cv-simulation"></output>
             </form>
           </div>
+
           <div id="cv-admin" class="cv-card">
             <h3>Súper Admin</h3>
             <button id="cv-admin-load" type="button">Consultar negocios</button>
@@ -126,26 +167,12 @@
               <p id="cv-admin-summary"></p>
               <label>Límite de marcas<select name="maxBrands"><option value="">Conservar actual</option><option>1</option><option>2</option><option>3</option><option>10</option></select></label>
               <label>Ajuste de créditos<input name="addCredits" type="number" min="-10000" max="10000" value="0" required></label>
-              <label>Motivo del ajuste<input name="reason" minlength="10" maxlength="500" required></label>
+              <label>Motivo<input name="reason" minlength="10" maxlength="500" required></label>
               <button type="submit">Guardar ajuste</button>
             </form>
           </div>
         </div>
       </div>
-    </section>
-
-    <section id="alta">
-      <h2>Dar de alta cuenta publicitaria</h2>
-      <p>Si todavía no tienes cuenta, abre <a href="https://business.facebook.com/settings/ad-accounts" target="_blank" rel="noopener">Cuentas publicitarias de Meta</a> o <a href="https://ads.tiktok.com/i18n/signup" target="_blank" rel="noopener">Registro en TikTok Ads</a>. Después guarda aquí sus enlaces.</p>
-      <form id="adAccount">
-        <label>Marca<select id="accountBrand"></select></label>
-        <label>Plataforma<select id="provider"><option>Facebook</option><option>TikTok</option></select></label>
-        <label>Nombre de la cuenta<input id="alias" required maxlength="70"></label>
-        <label>Enlace de tu página o perfil<input id="profile" type="url" placeholder="https://…" required></label>
-        <label>Enlace de tu administrador publicitario<input id="manager" type="url" placeholder="https://…" required></label>
-        <button type="submit">Guardar cuenta y enlaces</button>
-      </form>
-      <div id="directory"></div>
     </section>
 
     <section id="studio">
@@ -154,16 +181,12 @@
       <p id="creative-access" role="status">Conectando con Google…</p>
       <div class="split">
         <form id="brief">
-          <label>Prompt del anuncio
-            <textarea aria-describedby="copy-count" id="copy" rows="5" maxlength="130" required placeholder="Describe la escena o producto que quieres ver"></textarea>
-            <small id="copy-count">0 / 130 caracteres</small>
-          </label>
+          <label>Prompt del anuncio<textarea id="copy" rows="4" maxlength="130" required></textarea><small id="copy-count">0 / 130</small></label>
           <label>Llamada a la acción<input id="cta" maxlength="28" value="Conoce más"></label>
           <label>Color de fondo<input id="color" type="color" value="#234c46"></label>
-          <label>Formato<select id="kind"><option>Flyer PNG</option><option disabled>Video de 5 segundos (pendiente)</option></select></label>
           <div class="vsp-field-row">
-            <label>Proporción solicitada<select id="creative-ratio"><option>1:1</option><option>4:5</option><option>9:16</option></select></label>
-            <label>Tono comercial<select id="creative-tone"><option>Profesional</option><option>Cercano</option><option>Promocional</option></select></label>
+            <label>Proporción<select id="creative-ratio"><option>1:1</option><option>4:5</option><option>9:16</option></select></label>
+            <label>Tono<select id="creative-tone"><option>Profesional</option><option>Cercano</option><option>Promocional</option></select></label>
           </div>
           <button type="submit">Generar vista previa</button>
         </form>
@@ -171,113 +194,63 @@
           <h3>Resultado</h3>
           <p id="hint" role="status">Describe la imagen que quieres crear.</p>
           <canvas id="art" width="1080" height="1080" hidden></canvas>
-          <video id="clip" controls playsinline hidden></video>
           <label class="check"><input id="approve" type="checkbox" disabled> Apruebo este resultado</label>
-          <a id="export" hidden>Descargar aprobado</a>
-          <p>Guardado directo de nuevas generaciones en la galería: pendiente de integración.</p>
+          <div class="vsp-field-row">
+            <a id="export" hidden>Descargar aprobado</a>
+            <button id="vsp-save-gallery" type="button" class="secondary" disabled>Guardar en galería</button>
+          </div>
         </div>
-      </div>
-      <div class="cv-card vsp-reference">
-        <h3>Vista previa de archivo</h3>
-        <label>Imagen, logotipo o video MP4<input id="vsp-reference-file" type="file" accept="image/png,image/jpeg,image/webp,video/mp4"></label>
-        <p id="vsp-reference-status" role="status">Vista previa local. El archivo no se envía al generador.</p>
-        <img id="vsp-reference-image" alt="Vista previa de la imagen elegida" hidden>
-        <video id="vsp-reference-video" controls playsinline hidden></video>
-        <button id="vsp-reference-clear" type="button" class="secondary" disabled>Limpiar vista previa</button>
       </div>
     </section>
 
     <section id="publicidad-pausada">
-      <h2>Publicidad en Meta</h2>
-      <div class="cv-grid">
-        <div class="cv-card"><h3>Cuenta publicitaria</h3><a href="#alta">Guardar cuenta y enlaces</a></div>
-        <div class="cv-card"><h3>Campaña en pausa</h3><p>Creación en Meta pendiente de habilitación.</p><button type="button" disabled>Crear campaña en pausa</button></div>
-      </div>
+      <h2>Publicidad segura en PAUSED (Puente Paola)</h2>
+      <form id="vsp-paused-ad-form" class="cv-card">
+        <label>ID de cuenta publicitaria<input name="adAccountId" placeholder="act_1234567890" required></label>
+        <label>Página de Facebook<input name="fbPageId" placeholder="ID de página" required></label>
+        <label>Nombre de la campaña<input name="campaignName" maxlength="160" required></label>
+        <label>Presupuesto diario (MXN, mín. 25)<input name="dailyBudgetMxn" type="number" min="25" max="50000" step="1" value="50" required></label>
+        <label>Enlace de destino (https://...)<input name="linkUrl" type="url" required></label>
+        <label>Texto principal<textarea name="primaryText" maxlength="2000" required></textarea></label>
+        <button type="submit">Crear campaña en PAUSED</button>
+        <p id="vsp-paused-ad-result" role="status"></p>
+      </form>
     </section>
 
     <section id="tienda">
       <h2>Tienda VSP</h2>
-      <p>Catálogo en preparación. Pagos y activación automática pendientes de integración.</p>
-      <div class="cv-grid vsp-shop">
-        <div class="cv-card"><h3>Planes</h3><p>Consulta el límite de marcas de tu negocio desde Comunity VSP.</p><a href="#comunity">Ver mi negocio</a></div>
-        <div class="cv-card"><h3>Créditos</h3><p>El saldo del negocio aparece al iniciar sesión.</p><a href="#comunity">Consultar saldo</a></div>
-        <div class="cv-card"><h3>Complementos</h3><p>Disponibilidad pendiente.</p></div>
-      </div>
+      <p>Revisa marcas, créditos y disponibilidad desde Comunity VSP sin salir del panel.</p>
     </section>
-
-    <section id="pagos">
-      <h2>Pagar publicidad</h2>
-      <p>Elige tu cuenta en la plataforma antes de confirmar cualquier cargo.</p>
-      <div class="channels">
-        <a href="https://business.facebook.com/billing_hub" target="_blank" rel="noopener">Facebook · Facturación ↗</a>
-        <a href="https://ads.tiktok.com/" target="_blank" rel="noopener">TikTok · Abrir Ads Manager ↗</a>
-      </div>
-      <p>En TikTok abre Herramientas → Configuración → Facturación para administrar el pago.</p>
-    </section>
-
-    <p class="note">Datos de ejemplo · Gestión local</p>
 
     <div class="cards">
       <article><small>INVERSIÓN TOTAL</small><b id="spend"></b></article>
       <article><small>RETORNO PUBLICITARIO</small><b id="roas"></b></article>
       <article><small>CAMPAÑAS REGISTRADAS</small><b id="count"></b></article>
-      <article><small>CONVERSIONES REGISTRADAS</small><b id="conversions"></b></article>
+      <article><small>CONVERSIONES</small><b id="conversions"></b></article>
     </div>
-
-    <section>
-      <h2>Hacer publicidad</h2>
-      <p>Elige una red. Su administrador se abrirá en otra pestaña para que selecciones tu cuenta, prepares el anuncio y confirmes el presupuesto.</p>
-      <div class="channels" id="channels"></div>
-    </section>
 
     <section id="calendario">
       <div class="top">
         <h2>Calendario de campañas</h2>
-        <p>Registro local de campañas. Publicación automática de flyers pendiente.</p>
         <button type="button" id="new">＋ Registrar campaña</button>
       </div>
       <div class="monthNav">
         <button type="button" id="prevMonth" aria-label="Mes anterior">‹</button>
-        <strong id="monthTitle" aria-live="polite"></strong>
+        <strong id="monthTitle"></strong>
         <button type="button" id="nextMonth" aria-label="Mes siguiente">›</button>
         <button type="button" id="today" class="secondary">Hoy</button>
       </div>
       <div class="week"><b>Lun</b><b>Mar</b><b>Mié</b><b>Jue</b><b>Vie</b><b>Sáb</b><b>Dom</b></div>
       <div id="monthGrid"></div>
-      <p>El número en verde indica cuántas campañas hay ese día. Selecciona una fecha para verlas o registrar otra.</p>
       <div class="top">
-        <label>Ir a la fecha<input type="date" id="day"></label>
-        <button type="button" id="allDays" class="secondary">Ver todas las campañas</button>
+        <label>Fecha<input type="date" id="day"></label>
+        <button type="button" id="allDays" class="secondary">Ver todas</button>
       </div>
       <h3 id="agendaTitle"></h3>
       <div id="rows"></div>
     </section>
 
-    <section>
-      <h2>Cuentas y redes</h2>
-      <form id="brandForm">
-        <label>Nombre de la marca<input name="brandName" required maxlength="60"></label>
-        <button type="submit">Agregar marca</button>
-      </form>
-      <div id="accounts"></div>
-    </section>
-
-    <section>
-      <h2>Configuración</h2>
-      <div class="top">
-        <label>Moneda de visualización
-          <select id="currency">
-            <option>MXN</option>
-            <option>USD</option>
-            <option>EUR</option>
-          </select>
-        </label>
-        <button type="button" class="secondary" id="reset">Restablecer datos</button>
-      </div>
-      <p>Conversión de ejemplo · 1 USD = 20 MXN · 1 EUR = 22 MXN</p>
-    </section>
-
-    <p role="status" id="status"></p>
+    <p id="status" role="status"></p>
   </main>
 
   <dialog id="modal">
@@ -285,21 +258,419 @@
       <h2>Registrar campaña</h2>
       <label>Nombre<input required maxlength="80" name="title"></label>
       <label>Cuenta<select name="brand"><option>Marca 1</option><option>Marca 2</option></select></label>
-      <label>Red<select name="network"><option>Meta Ads</option><option>Instagram</option><option>Google Ads</option><option>TikTok Ads</option><option>LinkedIn Ads</option><option>X Ads</option></select></label>
-      <label>ID de cuenta publicitaria (opcional)<input name="accountId" maxlength="80"></label>
-      <label>Fecha y hora previstas (hora local)<input type="datetime-local" name="scheduled"></label>
-      <label>Imagen del anuncio (PNG, JPEG o WebP, máximo 300 KB)<input type="file" id="picture" accept="image/png,image/jpeg,image/webp"></label>
-      <label>Conversiones registradas<input required value="0" name="conversions" type="number" min="0" max="999999999"></label>
-      <label>Inversión registrada (MXN)<input type="number" min="0" max="999999999" step=".01" required name="cost"></label>
-      <label>Ingresos atribuidos (MXN)<input type="number" min="0" max="999999999" step=".01" required name="income"></label>
+      <label>Red<select name="network"><option>Meta Ads</option><option>Instagram</option><option>Google Ads</option><option>TikTok Ads</option></select></label>
+      <label>Fecha y hora<input type="datetime-local" name="scheduled"></label>
+      <label>Conversiones<input required value="0" name="conversions" type="number" min="0"></label>
+      <label>Inversión (MXN)<input type="number" min="0" step=".01" required name="cost"></label>
+      <label>Ingresos (MXN)<input type="number" min="0" step=".01" required name="income"></label>
       <div class="top">
         <button type="button" class="secondary" id="cancel">Cancelar</button>
-        <button type="submit">Guardar campaña</button>
+        <button type="submit">Guardar</button>
       </div>
     </form>
   </dialog>
+  <script>
+  (() => {
+    'use strict';
+    const STAGE_BASE = window.VSP_API_BASE || localStorage.getItem('vsp_stage_api_base') || 'https://vsp-sistem-bridge-stage.onrender.com';
+    const api = new URL('/api/comunity/', STAGE_BASE);
+    const byId = id => document.getElementById(id);
+    const cvEl = name => document.getElementById('cv-' + name);
 
-  <script src="app.js?v=comunity-panel-2"></script>
-  <script src="comunity-panel.js?v=2" defer></script>
+    /* Expansión del carrusel superior debajo de la barra */
+    const mainEl = byId('vsp-main');
+    const navLinks = [...document.querySelectorAll('.vsp-carousel a')];
+    const moduleMap = {
+      '#comunity': ['comunity'],
+      '#cv-accounts': ['comunity'],
+      '#studio': ['studio'],
+      '#cv-gallery': ['comunity'],
+      '#calendario': ['calendario'],
+      '#cv-agent': ['comunity'],
+      '#publicidad-pausada': ['publicidad-pausada'],
+      '#tienda': ['tienda'],
+      '#cv-admin': ['comunity']
+    };
+
+    function expandTarget(hash, showAll = false) {
+      if (showAll) {
+        mainEl.dataset.vspExpanded = 'false';
+        [...mainEl.children].forEach(el => el.classList.remove('vsp-module-active'));
+        return;
+      }
+      const target = moduleMap[hash] ? hash : '#comunity';
+      mainEl.dataset.vspExpanded = 'true';
+      [...mainEl.children].forEach(el => el.classList.remove('vsp-module-active'));
+      (moduleMap[target] || ['comunity']).forEach(id => byId(id)?.classList.add('vsp-module-active'));
+      navLinks.forEach(a => {
+        const active = a.getAttribute('href') === target;
+        a.classList.toggle('is-active', active);
+      });
+      if (target === '#cv-accounts') cvEl('accounts')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (target === '#cv-gallery') cvEl('gallery')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (target === '#cv-agent') cvEl('agent')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (target === '#cv-admin') cvEl('admin')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    navLinks.forEach(link => {
+      link.addEventListener('click', e => {
+        e.preventDefault();
+        const h = link.getAttribute('href');
+        history.replaceState(null, '', h);
+        expandTarget(h, false);
+      });
+    });
+    byId('vsp-show-all')?.addEventListener('click', () => expandTarget('', true));
+    expandTarget(location.hash || '#comunity', false);
+
+    /* Calendario y datos locales */
+    const defaultBrands = ['Marca 1', 'Marca 2'];
+    const seed = [
+      { title: 'Colección de temporada', brand: 'Marca 1', network: 'Instagram', conversions: 0, cost: 4500, income: 13500 },
+      { title: 'Búsqueda de marca', brand: 'Marca 2', network: 'Google Ads', conversions: 0, cost: 3200, income: 12800 }
+    ];
+    const storeKey = 'vsp-sistem.panel.v1';
+    let state = { rows: seed.slice(), brands: defaultBrands.slice() };
+    try {
+      const saved = JSON.parse(localStorage.getItem(storeKey) || 'null');
+      if (saved && Array.isArray(saved.rows)) state = { rows: saved.rows, brands: Array.isArray(saved.brands) && saved.brands.length ? saved.brands : defaultBrands.slice() };
+    } catch {}
+
+    const saveLocal = () => { try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {} };
+    const pad = n => String(n).padStart(2, '0');
+    const calKey = d => [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join('-');
+    const nowD = new Date();
+    let month = new Date(nowD.getFullYear(), nowD.getMonth(), 1);
+
+    function drawMonth(rows) {
+      const first = new Date(month.getFullYear(), month.getMonth(), 1);
+      const offset = (first.getDay() + 6) % 7;
+      const days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+      const counts = new Map();
+      for (const c of rows) {
+        if (!c.scheduled) continue;
+        const k = c.scheduled.slice(0, 10);
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+      byId('monthTitle').textContent = month.toLocaleDateString('es-MX', { month: 'long', year: 'numeric' });
+      const grid = byId('monthGrid');
+      grid.replaceChildren();
+      for (let i = 0; i < offset; i++) grid.append(document.createElement('span'));
+      for (let d = 1; d <= days; d++) {
+        const k = calKey(new Date(month.getFullYear(), month.getMonth(), d));
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = d;
+        const cnt = counts.get(k) || 0;
+        if (cnt) {
+          const sm = document.createElement('small');
+          sm.textContent = cnt;
+          btn.append(sm);
+        }
+        btn.setAttribute('aria-pressed', String(k === byId('day').value));
+        btn.onclick = () => { byId('day').value = k; render(); };
+        grid.append(btn);
+      }
+      byId('agendaTitle').textContent = byId('day').value ? 'Campañas del ' + byId('day').value.split('-').reverse().join('/') : 'Todas las campañas';
+    }
+
+    function render() {
+      const brand = byId('filter').value;
+      byId('filter').replaceChildren(new Option('Todas las cuentas', ''), ...state.brands.map(b => new Option(b, b)));
+      byId('filter').value = state.brands.includes(brand) ? brand : '';
+      byId('form').elements.brand.replaceChildren(...state.brands.map(b => new Option(b, b)));
+      const rows = state.rows.filter(r => !byId('filter').value || r.brand === byId('filter').value);
+      const fmt = n => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', currencyDisplay: 'code' }).format(n);
+      const cost = rows.reduce((s, r) => s + Number(r.cost || 0), 0);
+      byId('spend').textContent = fmt(cost);
+      byId('roas').textContent = cost ? (rows.reduce((s, r) => s + Number(r.income || 0), 0) / cost).toFixed(2) + '×' : '—';
+      byId('count').textContent = rows.length;
+      byId('conversions').textContent = rows.reduce((s, r) => s + Number(r.conversions || 0), 0);
+      drawMonth(rows);
+      const day = byId('day').value;
+      const visible = rows.filter(r => !day || r.scheduled?.slice(0, 10) === day);
+      byId('rows').replaceChildren(...visible.map(r => {
+        const div = document.createElement('div');
+        div.className = 'row';
+        const left = document.createElement('div');
+        const st = document.createElement('strong'); st.textContent = r.title;
+        const sp = document.createElement('span'); sp.textContent = ' · ' + [r.brand, r.network, r.scheduled?.replace('T', ' ')].filter(Boolean).join(' · ');
+        left.append(st, sp);
+        const em = document.createElement('em'); em.textContent = fmt(Number(r.cost || 0));
+        div.append(left, em);
+        return div;
+      }));
+      if (!visible.length) byId('rows').textContent = 'Sin campañas para esta selección.';
+    }
+
+    byId('filter').onchange = render;
+    byId('prevMonth').onclick = () => { month = new Date(month.getFullYear(), month.getMonth() - 1, 1); byId('day').value = ''; render(); };
+    byId('nextMonth').onclick = () => { month = new Date(month.getFullYear(), month.getMonth() + 1, 1); byId('day').value = ''; render(); };
+    byId('today').onclick = () => { byId('day').value = calKey(new Date()); month = new Date(new Date().getFullYear(), new Date().getMonth(), 1); render(); };
+    byId('allDays').onclick = () => { byId('day').value = ''; render(); };
+    byId('day').onchange = render;
+    byId('new').onclick = () => { byId('form').reset(); byId('modal').showModal(); };
+    byId('cancel').onclick = () => byId('modal').close();
+    byId('form').onsubmit = e => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(e.target));
+      if (!d.title?.trim()) return;
+      state.rows.unshift({ ...d, title: d.title.trim(), conversions: Number(d.conversions || 0), cost: Number(d.cost || 0), income: Number(d.income || 0) });
+      saveLocal(); render(); byId('modal').close();
+    };
+    render();
+    /* Estudio creativo */
+    const art = byId('art'), ctx = art.getContext('2d'), brief = byId('brief');
+    let generatedImg = null;
+    const syncStudio = () => {
+      const ok = Boolean(byId('approve').checked && generatedImg);
+      byId('export').hidden = !ok;
+      byId('vsp-save-gallery').disabled = !ok;
+    };
+    brief.addEventListener('input', () => {
+      byId('copy-count').textContent = byId('copy').value.length + ' / 130';
+      byId('approve').checked = false; byId('approve').disabled = true; art.hidden = true; generatedImg = null; syncStudio();
+    });
+    byId('approve').onchange = syncStudio;
+    brief.onsubmit = async e => {
+      e.preventDefault();
+      const txt = byId('copy').value.trim();
+      if (!txt) return;
+      art.width = 1080; art.height = 1080;
+      ctx.fillStyle = byId('color').value || '#234c46';
+      ctx.fillRect(0, 0, 1080, 1080);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 48px sans-serif';
+      ctx.fillText(txt.slice(0, 42), 60, 220);
+      ctx.font = 'bold 34px sans-serif';
+      ctx.fillText((byId('cta').value || 'Conoce más').slice(0, 28), 60, 320);
+      const img = new Image();
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = art.toDataURL('image/png'); });
+      generatedImg = img;
+      ctx.drawImage(img, 0, 0);
+      art.hidden = false;
+      byId('export').href = art.toDataURL('image/png');
+      byId('export').download = 'anuncio-vsp.png';
+      byId('approve').disabled = false;
+      byId('hint').textContent = 'Marca "Apruebo este resultado" para descargar o guardar en galería.';
+      syncStudio();
+    };
+
+    /* Comunity VSP + Puente Paola + STAGE */
+    let token = localStorage.getItem('vsp_comunity_token') || '';
+    let tenants = [], adminTenants = [], gallery = [], selectedCreation = null, selectedScheduleMode = false, busy = false;
+    const setStatus = m => { cvEl('status').textContent = m; };
+    const cvVal = n => cvEl(n).value;
+    const cvFields = f => Object.fromEntries(new FormData(f));
+    const tenantSuffix = s => 'tenants/' + encodeURIComponent(cvVal('tenant')) + '/' + s;
+    const agentRoute = () => tenantSuffix('page-agents/' + encodeURIComponent(cvVal('page')));
+
+    async function apiReq(path, method = 'GET', body) {
+      const headers = { Accept: 'application/json' };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12000);
+      try {
+        const res = await fetch(new URL(path, api), {
+          method, headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          cache: 'no-store', signal: ctrl.signal
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok) throw Object.assign(new Error(data?.error || 'Error en STAGE.'), { status: res.status });
+        return data;
+      } catch (err) {
+        if (err?.name === 'AbortError') throw new Error('STAGE tardó más de 12 s.');
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function runBusy(fn) {
+      if (busy) return;
+      busy = true;
+      setStatus('Procesando…');
+      try { await fn(); }
+      catch (err) { setStatus(err.message || 'Error en la operación.'); }
+      finally { busy = false; }
+    }
+
+    const fillSelect = (sel, rows, key, lbl) => {
+      const prev = sel.value;
+      sel.replaceChildren(...rows.map(r => new Option(lbl(r), r[key])));
+      if (rows.some(r => r[key] === prev)) sel.value = prev;
+    };
+    const fillList = (name, rows, lbl, empty) => {
+      cvEl(name).replaceChildren(...(rows.length ? rows.map(lbl) : [empty]).map(t => {
+        const li = document.createElement('li'); li.textContent = t; return li;
+      }));
+    };
+
+    const validSchedule = raw => {
+      if (!raw) return false;
+      const ms = new Date(raw).getTime(), now = Date.now();
+      return !Number.isNaN(ms) && ms >= now + 600000 && ms <= now + 30 * 86400000;
+    };
+    const syncPubBtn = () => {
+      const btn = cvEl('publication-confirm');
+      if (!btn || !selectedCreation || !cvVal('publication-page')) { if (btn) btn.disabled = true; return; }
+      btn.disabled = selectedScheduleMode ? !validSchedule(cvVal('publication-time')) : false;
+    };
+    const openPub = (creation, schedule) => {
+      selectedCreation = creation; selectedScheduleMode = Boolean(schedule);
+      cvEl('publication').hidden = false;
+      cvEl('publication-title').textContent = schedule ? 'Programar en Facebook (Puente Paola)' : 'Publicar en Facebook (Puente Paola)';
+      cvEl('publication-confirm').textContent = schedule ? 'Programar en Facebook' : 'Publicar en Facebook';
+      cvEl('publication-time-label').hidden = !schedule;
+      cvEl('publication-caption').value = creation.fb_caption || creation.idea || '';
+      if (creation.fb_page_id) cvEl('publication-page').value = creation.fb_page_id;
+      cvEl('publication-time').value = '';
+      const iso = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      cvEl('publication-time').min = iso(new Date(Date.now() + 600000));
+      cvEl('publication-time').max = iso(new Date(Date.now() + 30 * 86400000));
+      syncPubBtn();
+    };
+    cvEl('publication-page').onchange = syncPubBtn;
+    cvEl('publication-time').oninput = syncPubBtn;
+    cvEl('publication-confirm').onclick = () => runBusy(async () => {
+      if (!selectedCreation) return;
+      const scheduledFor = selectedScheduleMode && cvVal('publication-time') ? new Date(cvVal('publication-time')).toISOString() : null;
+      await apiReq(tenantSuffix('creations/' + encodeURIComponent(selectedCreation.id) + '/publish'), 'POST', {
+        fbPageId: cvVal('publication-page'), fbCaption: cvVal('publication-caption').trim(), scheduledFor
+      });
+      cvEl('publication').hidden = true; selectedCreation = null;
+      await loadGallery();
+      setStatus(scheduledFor ? 'Programado en Facebook vía puente Paola.' : 'Publicado en Facebook vía puente Paola.');
+    });
+
+    function renderGallery() {
+      const b = cvVal('gallery-brand'), p = cvVal('gallery-page'), st = cvVal('gallery-status');
+      const items = gallery.filter(i => (!b || i.brand_id === b) && (!p || i.fb_page_id === p) && (!st || i.fb_status === st));
+      cvEl('creations').replaceChildren();
+      if (!items.length) { cvEl('creations').textContent = 'Sin piezas en galería.'; return; }
+      const mapSt = { draft: 'Borrador', scheduled: 'Programado', published: 'Publicado', failed: 'Con error' };
+      for (const c of items) {
+        const card = document.createElement('div'); card.className = 'cv-creation';
+        const h = document.createElement('strong'); h.textContent = c.idea || c.fb_caption || 'Pieza';
+        const sp = document.createElement('span'); sp.textContent = mapSt[c.fb_status] || 'Borrador';
+        card.append(h, sp);
+        if (c.image_url && /^(https?:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(c.image_url)) {
+          const img = document.createElement('img'); img.src = c.image_url; img.alt = 'Vista previa'; card.append(img);
+        }
+        const cl = document.createElement('button'); cl.type = 'button'; cl.textContent = 'Clonar como borrador';
+        cl.onclick = () => runBusy(async () => { await apiReq(tenantSuffix('creations/' + encodeURIComponent(c.id) + '/clone'), 'POST'); await loadGallery(); setStatus('Clonada sin gastar créditos.'); });
+        card.append(cl);
+        if (cvEl('publication-page').options.length) {
+          for (const [lbl, sch] of [['Publicar ahora en FB', false], ['Programar en FB', true]]) {
+            const act = document.createElement('button'); act.type = 'button'; act.className = 'secondary'; act.textContent = lbl;
+            act.onclick = () => openPub(c, sch); card.append(act);
+          }
+        }
+        cvEl('creations').append(card);
+      }
+    }
+
+    async function loadGallery() { ({ creations: gallery } = await apiReq(tenantSuffix('creations'))); renderGallery(); }
+    for (const f of ['gallery-brand', 'gallery-page', 'gallery-status']) cvEl(f).onchange = renderGallery;
+
+    byId('vsp-save-gallery').onclick = () => runBusy(async () => {
+      if (!cvVal('tenant')) { setStatus('Inicia sesión para guardar en galería.'); return; }
+      const res = await apiReq(tenantSuffix('creations'), 'POST', {
+        idea: byId('copy').value.trim() || 'Pieza creativa',
+        fbCaption: (byId('copy').value.trim() + ' ' + byId('cta').value.trim()).trim(),
+        aspectRatio: byId('creative-ratio').value,
+        fbPageId: cvVal('page') || '',
+        imageUrl: art && !art.hidden ? art.toDataURL('image/png') : ''
+      });
+      await loadGallery();
+      setStatus(`Guardada (${res.remainingToday ?? 0} guardados nuevos restantes hoy).`);
+    });
+
+    async function loadAgent() {
+      const form = cvEl('agent-form'); form.hidden = true; cvEl('simulate').hidden = true; form.reset();
+      if (!cvVal('page')) { cvEl('agent-status').textContent = 'Vincula una página vía puente Paola.'; return; }
+      try {
+        const { agent } = await apiReq(agentRoute());
+        const map = { businessProfile: 'business_profile', catalogAndPrices: 'catalog_and_prices', faqAndRules: 'faq_and_rules', whatsappHandoff: 'whatsapp_handoff', tone: 'tone', dailyReplyLimit: 'daily_reply_limit' };
+        for (const [k, col] of Object.entries(map)) form.elements[k].value = agent[col] ?? form.elements[k].defaultValue;
+        form.hidden = false; cvEl('simulate').hidden = false; cvEl('agent-status').textContent = 'Agente listo.';
+      } catch (err) {
+        if (err.status !== 404) throw err;
+        form.hidden = false; cvEl('agent-status').textContent = 'Configura el agente de esta página.';
+      }
+    }
+
+    async function loadTenant() {
+      const t = tenants.find(x => x.id === cvVal('tenant'));
+      cvEl('plan').textContent = t ? [t.name, t.max_brands == null ? '' : 'Marcas: ' + t.max_brands, t.credits == null ? '' : 'Créditos: ' + t.credits].filter(Boolean).join(' · ') : '';
+      cvEl('tenant-content').hidden = !t;
+      if (!t) return;
+      cvEl('publication').hidden = true;
+      const [{ brands }, { pages }] = await Promise.all([apiReq(tenantSuffix('brands')), apiReq(tenantSuffix('pages'))]);
+      fillList('brands', brands, b => b.name, 'Sin marcas.');
+      fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
+      const lbl = p => p.page_name || p.fb_page_id;
+      fillSelect(cvEl('page'), pages, 'fb_page_id', lbl);
+      fillSelect(cvEl('publication-page'), pages, 'fb_page_id', lbl);
+      fillSelect(cvEl('gallery-brand'), [{ id: '', name: 'Todas' }, ...brands], 'id', b => b.name);
+      fillSelect(cvEl('gallery-page'), [{ fb_page_id: '', page_name: 'Todas' }, ...pages], 'fb_page_id', lbl);
+      if (pages[0]?.fb_page_id && !byId('vsp-paused-ad-form').elements.fbPageId.value) byId('vsp-paused-ad-form').elements.fbPageId.value = pages[0].fb_page_id;
+      await Promise.all([loadGallery(), loadAgent()]);
+    }
+
+    async function loadTenants() { ({ tenants } = await apiReq('tenants')); fillSelect(cvEl('tenant'), tenants, 'id', t => t.name); await loadTenant(); }
+
+    cvEl('register').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq('register', 'POST', p); cvEl('login').elements.email.value = p.email; e.currentTarget.reset(); setStatus('Negocio registrado. Inicia sesión.'); }); };
+    cvEl('login').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq('login', 'POST', p); token = r.token; localStorage.setItem('vsp_comunity_token', token); e.currentTarget.reset(); cvEl('access').hidden = true; cvEl('workspace').hidden = false; await loadTenants(); setStatus('Sesión iniciada.'); }); };
+    cvEl('logout').onclick = () => runBusy(async () => { await apiReq('logout', 'POST').catch(() => {}); token = ''; localStorage.removeItem('vsp_comunity_token'); cvEl('workspace').hidden = true; cvEl('access').hidden = false; setStatus('Sesión cerrada.'); });
+    cvEl('tenant').onchange = () => runBusy(loadTenant);
+    cvEl('page').onchange = () => runBusy(loadAgent);
+    cvEl('brand').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('brands'), 'POST', p); e.currentTarget.reset(); await loadTenant(); setStatus('Marca agregada.'); }); };
+    cvEl('bridge-connect').onclick = () => runBusy(async () => {
+      const u = new URL('/api/meta/login-url', STAGE_BASE); u.searchParams.set('tenantId', cvVal('tenant'));
+      const r = await fetch(u.toString()); const d = await r.json().catch(() => ({}));
+      if (d.authUrl) { window.open(d.authUrl, 'vsp_paola_bridge', 'width=620,height=720'); setStatus('Puente Meta abierto con sesión de Paola.'); }
+      else setStatus(d.error || 'Usa el vínculo manual del puente de Paola.');
+    });
+    cvEl('bridge-manual').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('meta-pages/bridge'), 'POST', p); e.currentTarget.reset(); await loadTenant(); setStatus('Página vinculada vía puente Paola.'); }); };
+    cvEl('health').onclick = () => runBusy(async () => { const { pages } = await apiReq(tenantSuffix('meta-health')); fillList('pages', pages, p => `${p.name || p.fbPageId} · ${p.detail || (p.connected ? 'Conectada' : 'Sin token')}`, 'Sin páginas.'); setStatus('Estado revisado.'); });
+    cvEl('agent-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(agentRoute(), 'PUT', { ...p, dailyReplyLimit: Number(p.dailyReplyLimit) }); await loadAgent(); setStatus('Agente guardado.'); }); };
+    cvEl('simulate').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const d = await apiReq(agentRoute() + '/simulate', 'POST', p); cvEl('simulation').textContent = d.response || ''; setStatus('Simulación lista.'); }); };
+    byId('vsp-paused-ad-form').onsubmit = e => { e.preventDefault(); const d = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq(tenantSuffix('ads/create-paused'), 'POST', { ...d, dailyBudgetMxn: Number(d.dailyBudgetMxn) }); byId('vsp-paused-ad-result').textContent = `PAUSED · Campaña: ${r.campaignId} · Anuncio: ${r.adId}`; e.currentTarget.reset(); setStatus('Campaña en PAUSED creada vía puente Paola.'); }); };
+
+    async function loadAdmin() {
+      ({ tenants: adminTenants } = await apiReq('super-admin/tenants'));
+      const sel = cvEl('admin-form').elements.tenantId;
+      fillSelect(sel, adminTenants, 'id', t => t.name);
+      cvEl('admin-form').hidden = !adminTenants.length;
+      const t = adminTenants.find(x => x.id === sel.value);
+      cvEl('admin-summary').textContent = t ? `Marcas: ${t.brand_count}/${t.max_brands} · Créditos: ${t.credits}` : '';
+    }
+    cvEl('admin-load').onclick = () => runBusy(loadAdmin);
+    cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const body = { reason: p.reason, addCredits: Number(p.addCredits) }; if (p.maxBrands) body.maxBrands = Number(p.maxBrands); await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); e.currentTarget.reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
+
+    (async () => {
+      busy = true;
+      setStatus('Conectando con STAGE…');
+      try {
+        const st = await apiReq('status');
+        cvEl('access').hidden = Boolean(token);
+        cvEl('workspace').hidden = !token;
+        if (token) await loadTenants().catch(() => {
+          token = ''; localStorage.removeItem('vsp_comunity_token');
+          cvEl('access').hidden = false; cvEl('workspace').hidden = true;
+        });
+        setStatus(st.databaseConfigured ? 'Listo en STAGE.' : 'Falta DATABASE_URL en STAGE.');
+      } catch (err) {
+        cvEl('access').hidden = false; cvEl('workspace').hidden = true;
+        setStatus(err.message || 'Sin conexión a STAGE.');
+      } finally {
+        busy = false;
+      }
+    })();
+  })();
+  </script>
 </body>
 </html>
