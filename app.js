@@ -413,7 +413,7 @@ brief.onsubmit = async event => {
       if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor BytePlus.');
       return data;
     };
-    const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
+    const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value + '\nProporción solicitada: ' + byId('creative-ratio').value + '\nTono comercial: ' + byId('creative-tone').value});
     const imageBlob = dataUrlToBlob(data.imageUrl);
     assetUrl = URL.createObjectURL(imageBlob);
     generatedImg = await loadImage(assetUrl);
@@ -453,3 +453,48 @@ byId('copy').addEventListener('input', event => {
   const field = event.target;
   byId('copy-count').textContent = field.value.length + ' / ' + field.maxLength + ' caracteres';
 });
+
+const referenceInput = byId('vsp-reference-file');
+const referenceImage = byId('vsp-reference-image');
+const referenceVideo = byId('vsp-reference-video');
+const referenceClear = byId('vsp-reference-clear');
+const referenceStatus = byId('vsp-reference-status');
+let referenceUrl = '';
+
+function clearReference() {
+  referenceImage.removeAttribute('src');
+  referenceImage.hidden = true;
+  referenceVideo.pause();
+  referenceVideo.removeAttribute('src');
+  referenceVideo.hidden = true;
+  if (referenceUrl) URL.revokeObjectURL(referenceUrl);
+  referenceUrl = '';
+  referenceClear.disabled = true;
+}
+
+referenceInput.addEventListener('change', () => {
+  clearReference();
+  const file = referenceInput.files[0];
+  if (!file) return;
+  const imageTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  if (!imageTypes.includes(file.type) && file.type !== 'video/mp4') {
+    referenceInput.value = '';
+    referenceStatus.textContent = 'Elige una imagen PNG, JPEG, WebP o un video MP4.';
+    return;
+  }
+  referenceUrl = URL.createObjectURL(file);
+  const preview = file.type === 'video/mp4' ? referenceVideo : referenceImage;
+  preview.src = referenceUrl;
+  preview.hidden = false;
+  referenceClear.disabled = false;
+  referenceStatus.textContent = 'Vista previa local de ' + file.name + '.';
+});
+
+referenceClear.addEventListener('click', () => {
+  clearReference();
+  referenceInput.value = '';
+  referenceStatus.textContent = 'Vista previa eliminada.';
+});
+
+byId('creative-ratio').addEventListener('change', invalidate);
+byId('creative-tone').addEventListener('change', invalidate);

@@ -19,3 +19,30 @@
 .cv-creation { display:grid; gap:8px; margin:12px 0; border:1px solid var(--cv-border); padding:10px; border-radius:8px; }
 .cv-creation img { max-width:min(100%,220px); max-height:150px; object-fit:contain; border:1px solid var(--cv-border); border-radius:8px; }
 @media(max-width:680px) { .cv-grid { grid-template-columns:minmax(0,1fr); } }
+
+/* Panel mejorado de VSP SISTEM */
+body { background:#f3f6fc; color:#15243b; }
+header { background:#101e35; border-bottom:1px solid #486487; gap:12px; }
+header i { background:#a6faf1; color:#142640; }
+.vsp-header-links { display:flex; align-items:center; gap:12px; }
+.vsp-header-links a { color:#fff; border:1px solid #a8b8d1; border-radius:8px; padding:8px 12px; white-space:nowrap; }
+main { max-width:1240px; }
+section, dialog { border-color:#a8b8d1; }
+button:not(.secondary) { background:#254bc0; }
+button:disabled { opacity:.55; cursor:default; }
+:focus-visible { outline:3px solid #3964e6; outline-offset:3px; }
+nav.vsp-carousel { display:flex; flex-wrap:nowrap; gap:8px; overflow:auto; padding:5px 3px; margin:18px 0; }
+nav.vsp-carousel a { flex:none; display:grid; place-items:center; min-height:44px; border:1px solid #a8b8d1; border-radius:10px; background:#edf0fd; color:#132443; padding:9px 13px; }
+nav.vsp-carousel a[aria-current] { background:#101e35; color:#fff; }
+.vsp-field-row { display:flex; flex-wrap:wrap; gap:10px; }
+.vsp-field-row > label { flex:1 1 105px; min-width:0; }
+.vsp-publication { border-top:1px solid #a8b8d1; padding-top:8px; }
+.vsp-reference { margin-top:14px; border:1px solid #a8b8d1; }
+.vsp-reference img, .vsp-reference video { display:block; width:min(100%,360px); max-height:320px; object-fit:contain; background:#f3f6fc; margin:10px 0; border:1px solid #a8b8d1; border-radius:10px; }
+.vsp-shop { grid-template-columns:repeat(3,minmax(0,1fr)); }
+@media (max-width:680px) {
+  .vsp-header-links span { display:none; }
+  .vsp-shop { grid-template-columns:minmax(0,1fr); }
+  input, select, textarea, #studio textarea { font-size:16px; }
+  button, .vsp-header-links a { min-height:44px; }
+}

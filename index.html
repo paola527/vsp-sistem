@@ -3,22 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>VSP SISTEM · Publicidad multicuenta</title>
-  <link rel="stylesheet" href="styles.css?v=comunity-panel-1">
+  <title>Comunity VSP · VSP SISTEM</title>
+  <link rel="stylesheet" href="styles.css?v=comunity-panel-2">
 </head>
 <body>
   <header>
     <strong><i>V</i> VSP SISTEM</strong>
-    <span>Publicidad multicuenta</span>
+    <div class="vsp-header-links"><span>Comunity VSP</span><a href="#tienda">Tienda VSP</a></div>
   </header>
 
   <main>
     <div class="top">
       <div>
-        <small>PANEL DE PUBLICIDAD</small>
-        <h1>Resumen general</h1>
+        <h1>Panel principal</h1>
       </div>
-      <label>Cuenta activa
+      <label>Marca del estudio creativo
         <select id="filter">
           <option value="">Todas las cuentas</option>
           <option>Marca 1</option>
@@ -27,17 +26,22 @@
       </label>
     </div>
 
-    <nav class="channels section-nav" aria-label="Secciones de publicidad">
-      <a href="#comunity" aria-current="location">Registro y Comunity VSP</a>
-      <a href="#alta">Cuentas publicitarias</a>
-      <a href="#studio">Crear flyer o video</a>
+    <nav class="channels section-nav vsp-carousel" aria-label="Módulos de VSP SISTEM">
+      <a href="#comunity" aria-current="location">Regístrate o crea</a>
+      <a href="#cv-accounts">Cuentas y redes</a>
+      <a href="#studio">Estudio creativo</a>
+      <a href="#cv-gallery">Galería</a>
       <a href="#calendario">Calendario</a>
-      <a href="#pagos">Pagar publicidad</a>
+      <a href="#cv-agent">Agente</a>
+      <a href="#publicidad-pausada">Publicidad</a>
+      <a href="#tienda">Tienda</a>
+      <a href="#cv-admin">Súper Admin</a>
     </nav>
 
     <section id="comunity" class="comunity" aria-labelledby="comunity-title">
       <h2 id="comunity-title">Comunity VSP</h2>
       <p id="cv-status" role="status" aria-live="polite">Comprobando conexión con el servidor…</p>
+      <p id="cv-access-note">Entra para abrir el espacio de tu negocio, consultar sus piezas y configurar sus páginas.</p>
       <div class="cv-grid" id="cv-access" hidden>
         <form id="cv-login" class="cv-card">
           <h3>Entrar a Comunity VSP</h3>
@@ -80,7 +84,20 @@
           </div>
           <div id="cv-gallery" class="cv-card">
             <h3>Galería del negocio</h3>
+            <div class="vsp-field-row">
+              <label>Marca<select id="cv-gallery-brand"><option value="">Todas las marcas</option></select></label>
+              <label>Página<select id="cv-gallery-page"><option value="">Todas las páginas</option></select></label>
+              <label>Estado<select id="cv-gallery-status"><option value="">Todos los estados</option><option value="draft">Borrador</option><option value="scheduled">Programado</option><option value="published">Publicado</option><option value="failed">Con error</option></select></label>
+            </div>
             <div id="cv-creations"></div>
+            <form id="cv-publication" class="vsp-publication" hidden>
+              <h4 id="cv-publication-title">Preparar publicación</h4>
+              <label>Página de destino<select id="cv-publication-page" required></select></label>
+              <label>Texto de la publicación<textarea id="cv-publication-caption" maxlength="5000"></textarea></label>
+              <label id="cv-publication-time-label">Fecha y hora local<input id="cv-publication-time" type="datetime-local"></label>
+              <p>Envío a Facebook pendiente de integración. Los cambios de este formulario se muestran en pantalla.</p>
+              <button id="cv-publication-confirm" type="button" disabled>Programar en Facebook</button>
+            </form>
           </div>
           <div id="cv-agent" class="cv-card">
             <h3>Agente por página</h3>
@@ -143,7 +160,11 @@
           </label>
           <label>Llamada a la acción<input id="cta" maxlength="28" value="Conoce más"></label>
           <label>Color de fondo<input id="color" type="color" value="#234c46"></label>
-          <label>Formato<select id="kind"><option>Flyer PNG</option><option disabled>Video de 5 segundos (no disponible)</option></select></label>
+          <label>Formato<select id="kind"><option>Flyer PNG</option><option disabled>Video de 5 segundos (pendiente)</option></select></label>
+          <div class="vsp-field-row">
+            <label>Proporción solicitada<select id="creative-ratio"><option>1:1</option><option>4:5</option><option>9:16</option></select></label>
+            <label>Tono comercial<select id="creative-tone"><option>Profesional</option><option>Cercano</option><option>Promocional</option></select></label>
+          </div>
           <button type="submit">Generar vista previa</button>
         </form>
         <div>
@@ -153,7 +174,34 @@
           <video id="clip" controls playsinline hidden></video>
           <label class="check"><input id="approve" type="checkbox" disabled> Apruebo este resultado</label>
           <a id="export" hidden>Descargar aprobado</a>
+          <p>Guardado directo de nuevas generaciones en la galería: pendiente de integración.</p>
         </div>
+      </div>
+      <div class="cv-card vsp-reference">
+        <h3>Vista previa de archivo</h3>
+        <label>Imagen, logotipo o video MP4<input id="vsp-reference-file" type="file" accept="image/png,image/jpeg,image/webp,video/mp4"></label>
+        <p id="vsp-reference-status" role="status">Vista previa local. El archivo no se envía al generador.</p>
+        <img id="vsp-reference-image" alt="Vista previa de la imagen elegida" hidden>
+        <video id="vsp-reference-video" controls playsinline hidden></video>
+        <button id="vsp-reference-clear" type="button" class="secondary" disabled>Limpiar vista previa</button>
+      </div>
+    </section>
+
+    <section id="publicidad-pausada">
+      <h2>Publicidad en Meta</h2>
+      <div class="cv-grid">
+        <div class="cv-card"><h3>Cuenta publicitaria</h3><a href="#alta">Guardar cuenta y enlaces</a></div>
+        <div class="cv-card"><h3>Campaña en pausa</h3><p>Creación en Meta pendiente de habilitación.</p><button type="button" disabled>Crear campaña en pausa</button></div>
+      </div>
+    </section>
+
+    <section id="tienda">
+      <h2>Tienda VSP</h2>
+      <p>Catálogo en preparación. Pagos y activación automática pendientes de integración.</p>
+      <div class="cv-grid vsp-shop">
+        <div class="cv-card"><h3>Planes</h3><p>Consulta el límite de marcas de tu negocio desde Comunity VSP.</p><a href="#comunity">Ver mi negocio</a></div>
+        <div class="cv-card"><h3>Créditos</h3><p>El saldo del negocio aparece al iniciar sesión.</p><a href="#comunity">Consultar saldo</a></div>
+        <div class="cv-card"><h3>Complementos</h3><p>Disponibilidad pendiente.</p></div>
       </div>
     </section>
 
@@ -251,7 +299,7 @@
     </form>
   </dialog>
 
-  <script src="app.js?v=739b5eb"></script>
-  <script src="comunity-panel.js?v=1" defer></script>
+  <script src="app.js?v=comunity-panel-2"></script>
+  <script src="comunity-panel.js?v=2" defer></script>
 </body>
 </html>

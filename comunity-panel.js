@@ -6,6 +6,7 @@
   let token = '';
   let tenants = [];
   let adminTenants = [];
+  let gallery = [];
   let busy = false;
   const status = message => { element('status').textContent = message; };
   const value = name => element(name).value;
@@ -70,16 +71,38 @@
     }));
   };
 
-  async function loadGallery() {
-    const { creations } = await request(tenantPath('creations'));
+  function setPublication(creation, schedule) {
+    element('publication').hidden = false;
+    element('publication-title').textContent = schedule ? 'Preparar programación' : 'Preparar publicación';
+    element('publication-confirm').textContent = schedule ? 'Programar en Facebook' : 'Publicar en Facebook';
+    element('publication-time-label').hidden = !schedule;
+    element('publication-caption').value = creation.fb_caption || '';
+    if (creation.fb_page_id) element('publication-page').value = creation.fb_page_id;
+    element('publication-time').value = '';
+    const localDate = date => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    element('publication-time').min = localDate(new Date(Date.now() + 600000));
+    element('publication-time').max = localDate(new Date(Date.now() + 30 * 86400000));
+    element('publication-page').focus();
+  }
+
+  function renderGallery() {
+    element('publication').hidden = true;
+    const brand = value('gallery-brand');
+    const page = value('gallery-page');
+    const state = value('gallery-status');
+    const creations = gallery.filter(item => (!brand || item.brand_id === brand) &&
+      (!page || item.fb_page_id === page) && (!state || item.fb_status === state));
     element('creations').replaceChildren();
-    if (!creations.length) element('creations').textContent = 'No hay piezas guardadas en este negocio.';
+    if (!creations.length) element('creations').textContent = gallery.length ? 'No hay piezas con esos filtros.' : 'No hay piezas guardadas en este negocio.';
     for (const creation of creations) {
       const card = document.createElement('div');
       card.className = 'cv-creation';
       const title = document.createElement('strong');
       title.textContent = creation.idea || creation.fb_caption || 'Pieza guardada';
-      card.append(title);
+      const stateLabel = document.createElement('span');
+      const statuses = { draft: 'Borrador', scheduled: 'Programado', published: 'Publicado', failed: 'Con error' };
+      stateLabel.textContent = statuses[creation.fb_status] || 'Estado sin confirmar';
+      card.append(title, stateLabel);
       try {
         const url = new URL(creation.image_url);
         if (url.protocol === 'https:' && !url.username && !url.password) {
@@ -88,7 +111,12 @@
           img.loading = 'lazy';
           img.referrerPolicy = 'no-referrer';
           img.src = url.href;
-          card.append(img);
+          const open = document.createElement('a');
+          open.textContent = 'Abrir imagen';
+          open.href = url.href;
+          open.target = '_blank';
+          open.rel = 'noopener noreferrer';
+          card.append(img, open);
         }
       } catch {
         // A saved piece can be a video or have no public preview URL.
@@ -102,8 +130,27 @@
         status('Pieza clonada sin consumir créditos.');
       }));
       card.append(button);
+      if (creation.image_url && element('publication-page').options.length) {
+        for (const [label, schedule] of [['Preparar publicación', false], ['Preparar programación', true]]) {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'secondary';
+          action.textContent = label;
+          action.addEventListener('click', () => setPublication(creation, schedule));
+          card.append(action);
+        }
+      }
       element('creations').append(card);
     }
+  }
+
+  async function loadGallery() {
+    ({ creations: gallery } = await request(tenantPath('creations')));
+    renderGallery();
+  }
+
+  for (const filter of ['gallery-brand', 'gallery-page', 'gallery-status']) {
+    element(filter).addEventListener('change', renderGallery);
   }
 
   async function loadAgent() {
@@ -147,6 +194,7 @@
     element('brands').replaceChildren();
     element('pages').replaceChildren();
     element('creations').replaceChildren();
+    element('publication').hidden = true;
     element('page').replaceChildren();
     element('agent-form').hidden = true;
     element('simulate').hidden = true;
@@ -156,7 +204,11 @@
     ]);
     list('brands', brands, brand => brand.name, 'No hay marcas registradas.');
     list('pages', pages, page => page.page_name || page.fb_page_id, 'No hay páginas vinculadas.');
-    options(element('page'), pages, 'fb_page_id', page => page.page_name || page.fb_page_id);
+    const pageLabel = page => page.page_name || page.fb_page_id;
+    options(element('page'), pages, 'fb_page_id', pageLabel);
+    options(element('publication-page'), pages, 'fb_page_id', pageLabel);
+    options(element('gallery-brand'), [{ id: '', name: 'Todas las marcas' }, ...brands], 'id', brand => brand.name);
+    options(element('gallery-page'), [{ fb_page_id: '', page_name: 'Todas las páginas' }, ...pages], 'fb_page_id', pageLabel);
     await Promise.all([loadGallery(), loadAgent()]);
   }
 
@@ -186,6 +238,9 @@
     token = '';
     tenants = [];
     adminTenants = [];
+    gallery = [];
+    element('publication').reset();
+    element('publication').hidden = true;
     for (const name of ['brands', 'pages', 'creations', 'page', 'tenant', 'simulation']) element(name).replaceChildren();
     for (const name of ['agent-form', 'simulate', 'brand', 'admin-form']) element(name).reset();
     element('plan').textContent = '';
@@ -253,6 +308,14 @@
     form.elements.maxBrands.value = '';
     await Promise.all([loadAdmin(), loadTenants()]);
     status('Ajuste guardado.');
+  });
+
+  document.querySelectorAll('.vsp-carousel a[href^="#cv-"]').forEach(link => {
+    link.addEventListener('click', event => {
+      if (!element('workspace').hidden) return;
+      event.preventDefault();
+      document.getElementById('comunity').scrollIntoView();
+    });
   });
 
   run(async () => {
