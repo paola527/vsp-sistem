@@ -19,6 +19,14 @@ function createStageApp() {
     geminiApiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''
   });
 
+  // Explicit allowlist: expose only the STAGE adapter, not repository files.
+  app.get('/vsp-comunity-reorganization-stage.js', (_req, res) => {
+    res.set('Cache-Control','no-store');
+    res.set('X-Content-Type-Options','nosniff');
+    res.type('application/javascript');
+    res.sendFile(path.join(__dirname,'vsp-comunity-reorganization-stage.js'));
+  });
+
   // Serve only the existing public interface; never expose the repository root.
   app.get(['/', '/index.html'], (_req, res) => {
     res.set('Cache-Control', 'no-store');
