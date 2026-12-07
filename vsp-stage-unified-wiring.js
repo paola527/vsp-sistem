@@ -331,6 +331,26 @@ function attachFlootAuth(app, auth) {
       addCredits:b.addCredits,expectedMax:b.expectedMax,expectedCredits:b.expectedCredits
     }});
   });
+  // Page inventory is always scoped to the Floot-authenticated business.
+  app.get(base+'/meta-page-inventory',authenticate,access,(req,res)=>{
+    if(forbidQa(req,res))return;
+    return forward(req,res,'meta_inventory',{tenantId:req.params.tenantId});
+  });
+  app.post(base+'/meta-page-selection',authenticate,access,(req,res)=>{
+    if(forbidQa(req,res))return;
+    const ids=req.body?.selectedPageIds;
+    if(!Array.isArray(ids)||ids.length>100||
+      ids.some(id=>typeof id!=='string'||!/^\d{1,32}$/.test(id))||
+      new Set(ids).size!==ids.length)
+      return stageFail(res,400,'pages','INVALID_PAGE_SELECTION');
+    return forward(req,res,'meta_select',{tenantId:req.params.tenantId,selectedPageIds:ids});
+  });
+  app.post('/api/comunity/super-admin/tenants/:tenantId/page-limit',authenticate,strictAdmin,(req,res)=>{
+    if(!/^[1-9]\d{0,18}$/.test(req.params.tenantId)||
+      !Number.isInteger(req.body?.maxPages)||req.body.maxPages<0||req.body.maxPages>100)
+      return stageFail(res,400,'page_plan','INVALID_LIMIT');
+    return forward(req,res,'meta_page_limit_set',{tenantId:req.params.tenantId,maxPages:req.body.maxPages});
+  });
   app.post(base+'/brands',authenticate,access,(req,res)=>{
     if(forbidQa(req,res))return;
     return forward(req,res,'action',{payload:{action:'create_brand',tenantId:req.params.tenantId,name:String(req.body?.name||'').trim()}});
@@ -499,6 +519,7 @@ function attachFlootAuth(app, auth) {
       return stageFail(res,403,'meta_oauth','MEMBERSHIP_OR_BRAND_REVOKED');
     const version=metaVersion();
     let pages=[];
+    let metaOwner=null;
     const instagram=new Map();
     try{
       const tokenParams=new URLSearchParams({client_id:process.env.META_APP_ID,
@@ -510,6 +531,14 @@ function attachFlootAuth(app, auth) {
       const tokenJson=await tokenResponse.json();
       const token=typeof tokenJson.access_token==='string'?tokenJson.access_token:'';
       if(!token)return stageFail(res,502,'meta_oauth','META_TOKEN_MISSING');
+      const profileResponse=await fetch('https://graph.facebook.com/'+version+'/me?fields=id,name',{
+        headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
+      if(!profileResponse.ok)throw Error('META_OWNER_FETCH_FAILED');
+      const profile=await profileResponse.json();
+      if(!/^\d{1,32}$/.test(String(profile.id||''))||typeof profile.name!=='string'||
+        !profile.name.trim()||profile.name.trim().length>150)
+        throw Error('INVALID_META_OWNER');
+      metaOwner={id:String(profile.id),name:profile.name.trim()};
       let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,instagram_business_account{id,username}&limit=100';
       const collected=new Map();
       for(let n=0;next&&n<10;n++){
@@ -542,13 +571,13 @@ function attachFlootAuth(app, auth) {
     }catch{return stageFail(res,502,'meta_oauth','META_PAGE_DISCOVERY_FAILED')}
     // Only data received directly over the validated Meta Graph API can be imported.
     const synced=await call('comunity',{operation:'meta_import',session:context.session,
-      tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()]});
+      tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()],metaOwner});
     if(synced.status!==200||synced.data?.ok!==true)
       return stageFail(res,[400,401,403,409].includes(synced.status)?synced.status:502,
         'meta_import',synced.data?.code||'FLOOT_IMPORT_FAILED');
     const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
-      .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas autorizadas: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
+      .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas disponibles para elegir: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
   });
 
   app.get('/api/comunity/auth-bridge-health',async(_req,res)=>{

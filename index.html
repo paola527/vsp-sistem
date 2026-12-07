@@ -111,19 +111,23 @@
           <label>Contraseña<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
           <button type="submit">Registrar negocio</button>
         </form>
-        <form id="cv-activate-identity" class="cv-card">
-          <h3>Ya existe mi negocio: activar mi cuenta</h3>
-          <p>Crea solo tu acceso personal, sin duplicar Ommi mx.</p>
+        <button id="cv-open-external-activation" type="button" class="secondary">Activar cuenta externa</button>
+        <form id="cv-activate-identity" class="cv-card" hidden>
+          <h3>Activar identidad externa</h3>
+          <p>Activa únicamente tu identidad personal. La incorporación a un negocio ya existente exige invitación verificada de su propietario; nunca se asigna por nombre.</p>
           <label>Nombre<input name="displayName" required minlength="2" maxlength="140"></label>
           <label>Correo personal<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
           <label>Contraseña para Comunity<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
-          <button type="submit">Activar cuenta sin crear negocio</button>
+          <button type="submit">Activar identidad externa</button>
+          <button id="cv-cancel-external-activation" type="button" class="secondary">Volver</button>
         </form>
       </div>
 
       <div id="cv-workspace" hidden>
         <div class="top">
           <label>Negocio activo<select id="cv-tenant"></select></label>
+          <button id="cv-external-business" type="button" class="secondary">¿No aparece tu negocio? Activar cuenta externa</button>
+          <p id="cv-external-help" hidden>Para entrar a un negocio existente pide una invitación de su propietario. No se asignan negocios por escribir su nombre. Puedes cambiar tu identidad con «Cerrar sesión / Cambiar cuenta».</p>
           <p id="cv-plan"></p>
           <button id="cv-logout" type="button" class="secondary">Cerrar sesión / Cambiar cuenta</button>
           <button id="cv-isolation" type="button" class="secondary">Validar aislamiento</button>
@@ -160,8 +164,9 @@
               <button id="cv-bridge-connect" type="button">Conectar mi cuenta de Facebook</button>
               <button id="cv-health" class="secondary" type="button">Estado de páginas</button>
             </div>
-            <p>Las páginas se importan automáticamente desde Meta después de autorizar tu cuenta. No introduzcas IDs ni tokens.</p>
+            <p>Las páginas verificadas se muestran para que selecciones cuáles administrar. Meta no activa automáticamente todas las páginas.</p>
             <label>Marca autorizada para las páginas<select id="cv-bridge-brand"></select></label>
+            <div id="cv-page-inventory-section"><h4>Páginas de la cuenta de Facebook</h4><p id="cv-meta-account">Conecta Meta para consultar al titular.</p><p id="cv-page-quota"></p><div id="cv-page-inventory"></div><button id="cv-save-page-selection" type="button" disabled>Administrar páginas seleccionadas</button><h4>Carpetas de páginas administradas</h4><div id="cv-page-folders"></div></div>
           </div>
 
           <div class="cv-card" id="cv-instagram-card">
@@ -210,6 +215,7 @@
           <div id="cv-admin" class="cv-card">
             <h3>Súper Admin</h3>
             <button id="cv-admin-load" type="button">Consultar negocios</button>
+            <form id="cv-page-limit-admin" hidden><h4>Cupo independiente de páginas</h4><label>Negocio<select name="tenantId" required></select></label><label>Máximo de páginas<input name="maxPages" type="number" min="0" max="100" required></label><button type="submit">Guardar cupo de páginas</button></form>
             <form id="cv-admin-form" hidden>
               <label>Negocio<select name="tenantId" required></select></label>
               <p id="cv-admin-summary"></p>
@@ -665,6 +671,45 @@
       }
     }
 
+    function renderPageInventory(data){
+      const root=cvEl('page-inventory'),folders=cvEl('page-folders'),save=cvEl('save-page-selection');
+      root.replaceChildren();folders.replaceChildren();
+      const pages=Array.isArray(data?.pages)?data.pages:[];
+      const cap=Number.isInteger(data?.planPageLimit)?data.planPageLimit:null;
+      const existing=pages.filter(p=>p.selected);
+      cvEl('meta-account').textContent=data?.metaAccount?'Titular Meta verificado: '+data.metaAccount:'Meta aún no ha verificado un titular para este negocio.';
+      if(!pages.length)root.textContent='No hay páginas disponibles. Conecta Meta para descubrirlas.';
+      for(const p of pages){
+        const line=document.createElement('label');line.className='cv-page-choice';
+        const check=document.createElement('input');check.type='checkbox';check.value=String(p.fb_page_id);
+        check.checked=!!p.selected;check.disabled=!!p.selected||cap===null;
+        const name=document.createElement('span');name.textContent=' '+p.page_name+(p.selected?' · Administrada':' · Disponible')+(p.ig_username?' · Instagram @'+p.ig_username:'');
+        line.append(check,name);root.append(line);
+      }
+      for(const p of existing){
+        const card=document.createElement('div');card.className='cv-card';
+        const title=document.createElement('strong');title.textContent='📁 '+(p.folderName||p.page_name);
+        const caption=document.createElement('p');caption.textContent='Página '+p.fb_page_id+' · Galería · Agente · Calendario · Publicidad PAUSED';
+        const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Administrar esta página';
+        btn.onclick=()=>{cvEl('page').value=p.fb_page_id;cvEl('gallery-page').value=p.fb_page_id;cvEl('publication-page').value=p.fb_page_id;document.getElementById('cv-agent').scrollIntoView({block:'start',behavior:'smooth'});runBusy(loadAgent);};
+        card.append(title,caption,btn);folders.append(card);
+      }
+      if(!existing.length)folders.textContent='Sin carpetas activadas.';
+      const update=()=>{
+        const newly=[...root.querySelectorAll('input[type=checkbox]')].filter(c=>c.checked&&!c.disabled);
+        const total=existing.length+newly.length;
+        save.disabled=cap===null||!newly.length||total>cap;
+        cvEl('page-quota').textContent=cap===null?'Sin cupo configurado por Súper Admin; las páginas existentes permanecen.':
+          'Páginas seleccionadas '+total+' / '+cap+(total>cap?' · Excede tu plan':'');
+      };
+      root.onchange=update;update();
+    }
+    cvEl('save-page-selection').onclick=()=>runBusy(async()=>{
+      const ids=[...cvEl('page-inventory').querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+      const result=await apiReq(tenantSuffix('meta-page-selection'),'POST',{selectedPageIds:ids});
+      renderPageInventory(result);await loadTenants();
+      setStatus('Páginas activadas con carpetas lógicas. Tus demás páginas siguen intactas.');
+    });
     async function loadTenant() {
       const t = tenants.find(x => String(x.id) === cvVal('tenant'));
       cvEl('qa-note').hidden = cvVal('tenant') !== 'qa-ommi-001';
@@ -677,6 +722,8 @@
       fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
       cvEl('bridge-connect').disabled = !brands.length || cvVal('tenant')==='qa-ommi-001';
       fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
+      if(cvVal('tenant')==='qa-ommi-001')renderPageInventory({pages:[],planPageLimit:null});
+      else try{renderPageInventory(await apiReq(tenantSuffix('meta-page-inventory')));}catch(err){renderPageInventory({pages:[],planPageLimit:null});cvEl('meta-account').textContent='Error al consultar inventario: HTTP '+(err.status||'red');}
       try {
         const {instagram}=await apiReq(tenantSuffix('instagram'));
         fillList('instagram-accounts',instagram,a=>'@'+a.ig_username+' · Facebook '+a.fb_page_id,'Sin cuentas profesionales de Instagram autorizadas.');
@@ -694,8 +741,10 @@
     }
 
     async function loadTenants() {
+      const previousTenant=cvVal('tenant');
       ({tenants}=await apiReq('tenants'));
       fillSelect(cvEl('tenant'),tenants,'id',t=>t.name);
+      if(tenants.some(t=>String(t.id)===previousTenant))cvEl('tenant').value=previousTenant;
       try {await loadTenant();}
       catch(err){setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
     }
@@ -704,7 +753,8 @@
       cvEl('password-reset').hidden=!show;
       cvEl('login').hidden=show;
       cvEl('register').hidden=show;
-      cvEl('activate-identity').hidden=show;
+      cvEl('activate-identity').hidden=true;
+      cvEl('open-external-activation').hidden=show;
     }
     cvEl('forgot-password').onclick=()=>{
       const existing=cvEl('login').elements.email.value.trim();
@@ -740,8 +790,11 @@
         setStatus('Contraseña restablecida. Inicia sesión con la nueva contraseña.');
       });
     };
+    cvEl('open-external-activation').onclick=()=>{cvEl('activate-identity').hidden=false;cvEl('open-external-activation').hidden=true;setStatus('Activar cuenta externa: crea identidad sin duplicar negocios.');};
+    cvEl('cancel-external-activation').onclick=()=>{cvEl('activate-identity').hidden=true;cvEl('open-external-activation').hidden=false;};
+    cvEl('external-business').onclick=()=>{cvEl('external-help').hidden=!cvEl('external-help').hidden;};
     cvEl('activate-identity').onsubmit = e => {e.preventDefault();const f=e.currentTarget;const p=cvFields(f);runBusy(async()=>{
-      await apiReq('activate-identity','POST',p);f.reset();await loadTenants();cvEl('access').hidden=true;cvEl('workspace').hidden=false;
+      await apiReq('activate-identity','POST',p);f.reset();cvEl('activate-identity').hidden=true;cvEl('open-external-activation').hidden=false;await loadTenants();cvEl('access').hidden=true;cvEl('workspace').hidden=false;
       setStatus('Cuenta activada sin crear negocio. Ahora recibe una invitación de Súper Admin.');
     });};
     cvEl('transfer-prepare').onsubmit = e => {e.preventDefault();const p=cvFields(e.currentTarget);runBusy(async()=>{
@@ -818,13 +871,13 @@
           const result = await apiReq(tenantSuffix('meta/connect'),'POST',{brandId:cvVal('bridge-brand')});
           if(popup && !popup.closed) popup.location.assign(result.authUrl);
           else location.assign(result.authUrl);
-          setStatus('Autoriza Meta. Las páginas se importarán automáticamente sin ingresar IDs ni tokens.');
+          setStatus('Autoriza Meta. Las páginas verificadas aparecerán para que elijas cuáles administrar.');
         } catch(err) { if(popup && !popup.closed) popup.close(); throw err; }
       });
     };
     window.addEventListener('message',event=>{
       if(event.origin!==STAGE_BASE || event.data?.type!=='VSP_META_SYNCED')return;
-      runBusy(async()=>{ await loadTenants();setStatus('Meta verificado. Páginas importadas: '+Number(event.data.count||0)); });
+      runBusy(async()=>{ await loadTenants();setStatus('Meta verificado. Páginas disponibles: '+Number(event.data.count||0)); });
     });
     cvEl('health').onclick = () => runBusy(async () => {
       await loadTenant();
@@ -839,6 +892,8 @@
       const sel = cvEl('admin-form').elements.tenantId;
       fillSelect(sel, adminTenants, 'id', t => t.name);
       cvEl('admin-form').hidden = !adminTenants.length;
+      cvEl('page-limit-admin').hidden = !adminTenants.length;
+      fillSelect(cvEl('page-limit-admin').elements.tenantId,adminTenants,'id',t=>t.name);
       const t = adminTenants.find(x => String(x.id) === sel.value);
       cvEl('admin-summary').textContent = t ? `Marcas: ${t.brand_count}/${t.max_brands} · Créditos: ${t.credits}` : '';
     }
@@ -850,7 +905,7 @@
       for (const id of ['tenant','page','bridge-brand','gallery-brand','gallery-page','publication-page']) {
         const el = cvEl(id); if(el)el.replaceChildren();
       }
-      for (const id of ['brands','pages','instagram-accounts','creations']) {
+      for (const id of ['brands','pages','instagram-accounts','creations','page-inventory','page-folders']) {
         const el = cvEl(id); if(el)el.replaceChildren();
       }
       for (const id of ['plan','admin-summary','agent-status','simulation','isolation-result','transfer-code','transfer-result']) {
@@ -867,6 +922,7 @@
       cvEl('workspace').hidden = true;
       cvEl('access').hidden = false;
       showReset(false);
+      cvEl('external-help').hidden=true;
       cvEl('reset-request').reset();cvEl('reset-confirm').reset();
       try { localStorage.removeItem('vsp_comunity_token'); } catch {}
     }
@@ -887,6 +943,7 @@
         }
       } finally { button.disabled=false; }
     });
+    cvEl('page-limit-admin').onsubmit=e=>{e.preventDefault();const p=cvFields(e.currentTarget);runBusy(async()=>{await apiReq('super-admin/tenants/'+encodeURIComponent(p.tenantId)+'/page-limit','POST',{maxPages:Number(p.maxPages)});await loadTenant();setStatus('Cupo de páginas configurado por Súper Admin.');});};
     cvEl('admin-load').onclick = () => runBusy(loadAdmin);
     cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const t = adminTenants.find(x => String(x.id)===String(p.tenantId)); if(!t)throw new Error('Negocio no autorizado.'); const body = {reason:p.reason,addCredits:Number(p.addCredits),maxBrands:p.maxBrands?Number(p.maxBrands):t.max_brands,expectedMax:t.expectedMax,expectedCredits:t.expectedCredits}; await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); e.currentTarget.reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
 
