@@ -115,13 +115,8 @@
               <button id="cv-bridge-connect" type="button">Conectar Meta vía Paola</button>
               <button id="cv-health" class="secondary" type="button">Estado de páginas</button>
             </div>
-            <form id="cv-bridge-manual" class="cv-card">
-              <h4>Vincular página puente</h4>
-              <label>ID de página Facebook<input name="fbPageId" maxlength="120" required></label>
-              <label>Nombre de la página<input name="pageName" maxlength="160" required></label>
-              <label>Token de página (puente Paola)<input name="pageAccessToken" type="password" required></label>
-              <button type="submit" class="secondary">Guardar vínculo puente</button>
-            </form>
+            <p>Las páginas se importan automáticamente desde Meta después de autorizar tu cuenta. No introduzcas IDs ni tokens.</p>
+            <label>Marca autorizada para las páginas<select id="cv-bridge-brand"></select></label>
           </div>
 
           <div id="cv-gallery" class="cv-card">
@@ -629,6 +624,8 @@
       cvEl('publication').hidden = true;
       const [{ brands }, { pages }] = await Promise.all([apiReq(tenantSuffix('brands')), apiReq(tenantSuffix('pages'))]);
       fillList('brands', brands, b => b.name, 'Sin marcas.');
+      fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
+      cvEl('bridge-connect').disabled = !brands.length || cvVal('tenant')==='qa-ommi-001';
       fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
       const lbl = p => p.page_name || p.fb_page_id;
       fillSelect(cvEl('page'), pages, 'fb_page_id', lbl);
@@ -691,14 +688,26 @@
       box.textContent = out.join('\n');
       setStatus('Validación de aislamiento completada.');
     });
-    cvEl('bridge-connect').onclick = () => runBusy(async () => {
-      const u = new URL('/api/meta/login-url', STAGE_BASE); u.searchParams.set('tenantId', cvVal('tenant'));
-      const r = await fetch(u.toString()); const d = await r.json().catch(() => ({}));
-      if (d.authUrl) { window.open(d.authUrl, 'vsp_paola_bridge', 'width=620,height=720'); setStatus('Puente Meta abierto con sesión de Paola.'); }
-      else setStatus(d.error || 'Usa el vínculo manual del puente de Paola.');
+    cvEl('bridge-connect').onclick = () => {
+      // Open synchronously to avoid Safari popup blocking after the OAuth start request.
+      const popup = window.open('about:blank','vsp_meta_oauth','width=620,height=720');
+      runBusy(async () => {
+        try {
+          const result = await apiReq(tenantSuffix('meta/connect'),'POST',{brandId:cvVal('bridge-brand')});
+          if(popup && !popup.closed) popup.location.assign(result.authUrl);
+          else location.assign(result.authUrl);
+          setStatus('Autoriza Meta. Las páginas se importarán automáticamente sin ingresar IDs ni tokens.');
+        } catch(err) { if(popup && !popup.closed) popup.close(); throw err; }
+      });
+    };
+    window.addEventListener('message',event=>{
+      if(event.origin!==STAGE_BASE || event.data?.type!=='VSP_META_SYNCED')return;
+      runBusy(async()=>{ await loadTenants();setStatus('Meta verificado. Páginas importadas: '+Number(event.data.count||0)); });
     });
-    cvEl('bridge-manual').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('meta-pages/bridge'), 'POST', p); e.currentTarget.reset(); await loadTenant(); setStatus('Página vinculada vía puente Paola.'); }); };
-    cvEl('health').onclick = () => runBusy(async () => { const { pages } = await apiReq(tenantSuffix('meta-health')); fillList('pages', pages, p => `${p.name || p.fbPageId} · ${p.detail || (p.connected ? 'Conectada' : 'Sin token')}`, 'Sin páginas.'); setStatus('Estado revisado.'); });
+    cvEl('health').onclick = () => runBusy(async () => {
+      await loadTenant();
+      setStatus('Se actualizaron las páginas verificadas asociadas a este negocio.');
+    });
     cvEl('agent-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(agentRoute(), 'PUT', { ...p, dailyReplyLimit: Number(p.dailyReplyLimit) }); await loadAgent(); setStatus('Agente guardado.'); }); };
     cvEl('simulate').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const d = await apiReq(agentRoute() + '/simulate', 'POST', p); cvEl('simulation').textContent = d.response || ''; setStatus('Simulación lista.'); }); };
     byId('vsp-paused-ad-form').onsubmit = e => { e.preventDefault(); const d = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq(tenantSuffix('ads/create-paused'), 'POST', { ...d, dailyBudgetMxn: Number(d.dailyBudgetMxn) }); byId('vsp-paused-ad-result').textContent = `PAUSED · Campaña: ${r.campaignId} · Anuncio: ${r.adId}`; e.currentTarget.reset(); setStatus('Campaña en PAUSED creada vía puente Paola.'); }); };

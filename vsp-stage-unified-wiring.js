@@ -312,6 +312,127 @@ function attachFlootAuth(app, auth) {
     }
     return stageFail(res,503,'authority','OPERATION_NOT_WIRED');
   });
+
+  // HTTPS OAuth tied to the Floot-authenticated tenant and an existing authorized brand.
+  // State contains an encrypted, short-lived context; no Meta token reaches the browser or Floot.
+  const metaOrigin='https://vsp-sistem-bridge-stage.onrender.com';
+  const metaRedirect=metaOrigin+'/api/meta/callback';
+  const metaSecret=process.env.VSP_SOCIAL_BRIDGE_SECRET||'';
+  const metaReady=()=>Boolean(process.env.META_APP_ID&&process.env.META_APP_SECRET&&
+    metaSecret.length>=32&&process.env.META_REDIRECT_URI===metaRedirect);
+  const metaKey=crypto.createHash('sha256').update('vsp-stage-meta-state-v1:'+metaSecret).digest();
+  const metaVersion=()=>/^v\d+\.\d+$/.test(process.env.META_GRAPH_VERSION||'')?
+    process.env.META_GRAPH_VERSION:'v22.0';
+  const stateStore=async()=>{
+    const pool=app.locals.vspQaPool;
+    if(!pool)throw Error('STAGE_DB_UNAVAILABLE');
+    await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_meta_oauth_states (state_hash TEXT PRIMARY KEY, context_encrypted TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL)");
+    return pool;
+  };
+  const seal=ctx=>{
+    const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',metaKey,iv);
+    const data=Buffer.concat([cipher.update(JSON.stringify(ctx),'utf8'),cipher.final()]);
+    return [iv.toString('base64url'),cipher.getAuthTag().toString('base64url'),data.toString('base64url')].join('.');
+  };
+  const unseal=raw=>{
+    const [i,t,c]=String(raw||'').split('.');
+    if(!i||!t||!c)throw Error('OAUTH_STATE_CORRUPT');
+    const decipher=crypto.createDecipheriv('aes-256-gcm',metaKey,Buffer.from(i,'base64url'));
+    decipher.setAuthTag(Buffer.from(t,'base64url'));
+    return JSON.parse(Buffer.concat([decipher.update(Buffer.from(c,'base64url')),decipher.final()]).toString('utf8'));
+  };
+  app.post('/api/comunity/tenants/:tenantId/meta/connect',authenticate,access,async(req,res)=>{
+    if(req.vspSession.source!=='comunity')return stageFail(res,403,'meta_oauth','QA_META_DISABLED');
+    if(!metaReady())return stageFail(res,503,'meta_oauth','META_OAUTH_NOT_CONFIGURED');
+    const tenant=req.vspSession.tenants.find(t=>String(t.id)===String(req.params.tenantId));
+    if(!tenant||!Array.isArray(tenant.brands)||!tenant.brands.length)
+      return stageFail(res,409,'meta_oauth','AUTHORIZED_BRAND_REQUIRED');
+    const brandId=String(req.body?.brandId||'');
+    const brand=tenant.brands.find(b=>String(b.id)===brandId);
+    if(!brand)return stageFail(res,403,'meta_oauth','BRAND_NOT_AUTHORIZED');
+    const raw=crypto.randomBytes(32).toString('hex');
+    const stateHash=crypto.createHash('sha256').update(raw).digest('hex');
+    const ctx={session:parse(req).session,source:'comunity',tenantId:String(tenant.id),
+      brandId:String(brand.id),issued:Date.now()};
+    try{
+      const pool=await stateStore();
+      await pool.query('INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL \'10 minutes\')',[stateHash,seal(ctx)]);
+    }catch{return stageFail(res,503,'meta_oauth','STATE_STORAGE_UNAVAILABLE')}
+    const url=new URL('https://www.facebook.com/'+metaVersion()+'/dialog/oauth');
+    url.searchParams.set('client_id',process.env.META_APP_ID);
+    url.searchParams.set('redirect_uri',metaRedirect);
+    url.searchParams.set('scope','pages_show_list,pages_read_engagement');
+    url.searchParams.set('response_type','code');
+    url.searchParams.set('state',raw);
+    return res.set('Cache-Control','no-store').json({ok:true,authUrl:url.toString()});
+  });
+  app.get('/api/meta/callback',async(req,res)=>{
+    const state=typeof req.query.state==='string'?req.query.state:'';
+    const code=typeof req.query.code==='string'?req.query.code:'';
+    if(!/^[a-f0-9]{64}$/.test(state)||!metaReady())
+      return stageFail(res,400,'meta_oauth','INVALID_OR_UNCONFIGURED_STATE');
+    let context;
+    try{
+      const pool=await stateStore();
+      const hash=crypto.createHash('sha256').update(state).digest('hex');
+      const q=await pool.query('DELETE FROM vsp_stage_meta_oauth_states WHERE state_hash=$1 AND expires_at>NOW() RETURNING context_encrypted',[hash]);
+      if(q.rows.length!==1)return stageFail(res,400,'meta_oauth','EXPIRED_OR_REUSED_STATE');
+      context=unseal(q.rows[0].context_encrypted);
+      if(context.source!=='comunity'||Date.now()-context.issued>600000)
+        return stageFail(res,400,'meta_oauth','INVALID_STATE_CONTEXT');
+    }catch{return stageFail(res,503,'meta_oauth','STATE_RECOVERY_FAILED')}
+    if(req.query.error||!code)return stageFail(res,400,'meta_oauth','META_AUTHORIZATION_DECLINED');
+    // Re-check the original Floot session and tenant/brand after the Meta authorization.
+    const overview=await call('comunity',{operation:'overview',session:context.session});
+    if(overview.status!==200||overview.data?.ok!==true||!Array.isArray(overview.data.tenants))
+      return stageFail(res,401,'meta_oauth','SESSION_EXPIRED');
+    const tenant=overview.data.tenants.find(t=>String(t.id)===context.tenantId);
+    if(!tenant||!tenant.brands?.some(b=>String(b.id)===context.brandId))
+      return stageFail(res,403,'meta_oauth','MEMBERSHIP_OR_BRAND_REVOKED');
+    const version=metaVersion();
+    let pages=[];
+    try{
+      const tokenParams=new URLSearchParams({client_id:process.env.META_APP_ID,
+        client_secret:process.env.META_APP_SECRET,redirect_uri:metaRedirect,code});
+      const tokenResponse=await fetch('https://graph.facebook.com/'+version+'/oauth/access_token',{
+        method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+        body:tokenParams.toString(),redirect:'error',signal:AbortSignal.timeout(15000)});
+      if(!tokenResponse.ok)return stageFail(res,502,'meta_oauth','META_TOKEN_EXCHANGE_FAILED');
+      const tokenJson=await tokenResponse.json();
+      const token=typeof tokenJson.access_token==='string'?tokenJson.access_token:'';
+      if(!token)return stageFail(res,502,'meta_oauth','META_TOKEN_MISSING');
+      let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name&limit=100';
+      const collected=new Map();
+      for(let n=0;next&&n<10;n++){
+        const url=new URL(next);
+        if(url.protocol!=='https:'||url.hostname!=='graph.facebook.com'||
+          !url.pathname.startsWith('/'+version+'/'))throw Error('INVALID_META_PAGING_ORIGIN');
+        const r=await fetch(url,{headers:{Authorization:'Bearer '+token},
+          redirect:'error',signal:AbortSignal.timeout(15000)});
+        if(!r.ok)throw Error('META_PAGE_READ_FAILED');
+        const json=await r.json();
+        if(!Array.isArray(json.data))throw Error('INVALID_META_PAGE_LIST');
+        for(const entry of json.data){
+          const id=String(entry.id||''),name=String(entry.name||'').trim();
+          if(!/^\d{1,32}$/.test(id)||!name||name.length>160)throw Error('INVALID_META_PAGE');
+          collected.set(id,{id,name});
+        }
+        next=typeof json.paging?.next==='string'?json.paging.next:'';
+        if(n===9&&next)throw Error('META_PAGINATION_LIMIT');
+      }
+      pages=[...collected.values()];
+    }catch{return stageFail(res,502,'meta_oauth','META_PAGE_DISCOVERY_FAILED')}
+    // Only data received directly over the validated Meta Graph API can be imported.
+    const synced=await call('comunity',{operation:'meta_import',session:context.session,
+      tenantId:context.tenantId,brandId:context.brandId,pages});
+    if(synced.status!==200||synced.data?.ok!==true)
+      return stageFail(res,[400,401,403,409].includes(synced.status)?synced.status:502,
+        'meta_import',synced.data?.code||'FLOOT_IMPORT_FAILED');
+    const count=pages.length;
+    return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
+      .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas autorizadas: '+count+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
+  });
+
   app.get('/api/comunity/auth-bridge-health',async(_req,res)=>{
     const results=await Promise.all(Object.keys(origins).map(async source=>({source,status:(await call(source,{operation:'health'})).status})));
     res.status(results.every(x=>x.status===200)?200:503).json({ok:results.every(x=>x.status===200),results});
