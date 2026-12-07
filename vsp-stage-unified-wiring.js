@@ -334,6 +334,15 @@ function attachFlootAuth(app, auth) {
     if(r.status!==200||r.data?.ok!==true)return stageFail(res,[400,401,403,404,409].includes(r.status)?r.status:502,'agent','UPSTREAM_'+r.status);
     return res.json({ok:true,...r.data,...(op==='simulate'?{response:r.data.reply||'',simulation:true,metaPublished:false}:{saved:true})});
   }
+  // Instagram linked to Meta-verified Facebook pages; no manual IG identifiers.
+  app.get(base+'/instagram',authenticate,access,async(req,res)=>{
+    if(req.vspSession.source!=='comunity')return stageFail(res,403,'instagram','QA_META_DISABLED');
+    const p=parse(req);
+    const r=await call('comunity',{operation:'instagram_list',session:p.session,tenantId:req.params.tenantId});
+    if(r.status!==200||r.data?.ok!==true||!Array.isArray(r.data.instagram))
+      return stageFail(res,[401,403].includes(r.status)?r.status:502,'instagram',r.data?.code||'UPSTREAM_UNAVAILABLE');
+    return res.set('Cache-Control','no-store').json({ok:true,instagram:r.data.instagram});
+  });
   app.get(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'read'));
   app.put(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'save'));
   app.post(base+'/page-agents/:fbPageId/simulate',authenticate,access,(req,res)=>agent(req,res,'simulate'));
@@ -393,7 +402,7 @@ function attachFlootAuth(app, auth) {
     const url=new URL('https://www.facebook.com/'+metaVersion()+'/dialog/oauth');
     url.searchParams.set('client_id',process.env.META_APP_ID);
     url.searchParams.set('redirect_uri',metaRedirect);
-    url.searchParams.set('scope','pages_show_list,pages_read_engagement');
+    url.searchParams.set('scope','pages_show_list,pages_read_engagement,instagram_basic');
     url.searchParams.set('response_type','code');
     url.searchParams.set('state',raw);
     return res.set('Cache-Control','no-store').json({ok:true,authUrl:url.toString()});
@@ -433,8 +442,9 @@ function attachFlootAuth(app, auth) {
       const tokenJson=await tokenResponse.json();
       const token=typeof tokenJson.access_token==='string'?tokenJson.access_token:'';
       if(!token)return stageFail(res,502,'meta_oauth','META_TOKEN_MISSING');
-      let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name&limit=100';
+      let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,instagram_business_account{id,username}&limit=100';
       const collected=new Map();
+      const instagram=new Map();
       for(let n=0;next&&n<10;n++){
         const url=new URL(next);
         if(url.protocol!=='https:'||url.hostname!=='graph.facebook.com'||
@@ -448,6 +458,15 @@ function attachFlootAuth(app, auth) {
           const id=String(entry.id||''),name=String(entry.name||'').trim();
           if(!/^\d{1,32}$/.test(id)||!name||name.length>160)throw Error('INVALID_META_PAGE');
           collected.set(id,{id,name});
+          const ig=entry.instagram_business_account;
+          if(ig&&typeof ig==='object'&&ig.id){
+            const igId=String(ig.id),username=String(ig.username||'').trim();
+            if(!/^\d{1,32}$/.test(igId)||!username||username.length>100)
+              throw Error('INVALID_INSTAGRAM_ACCOUNT');
+            if(instagram.has(igId)&&instagram.get(igId).fbPageId!==id)
+              throw Error('INSTAGRAM_LINK_CONFLICT');
+            instagram.set(igId,{id:igId,username,fbPageId:id});
+          }
         }
         next=typeof json.paging?.next==='string'?json.paging.next:'';
         if(n===9&&next)throw Error('META_PAGINATION_LIMIT');
@@ -456,13 +475,13 @@ function attachFlootAuth(app, auth) {
     }catch{return stageFail(res,502,'meta_oauth','META_PAGE_DISCOVERY_FAILED')}
     // Only data received directly over the validated Meta Graph API can be imported.
     const synced=await call('comunity',{operation:'meta_import',session:context.session,
-      tenantId:context.tenantId,brandId:context.brandId,pages});
+      tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()]});
     if(synced.status!==200||synced.data?.ok!==true)
       return stageFail(res,[400,401,403,409].includes(synced.status)?synced.status:502,
         'meta_import',synced.data?.code||'FLOOT_IMPORT_FAILED');
-    const count=pages.length;
+    const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
-      .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas autorizadas: '+count+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
+      .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas autorizadas: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
   });
 
   app.get('/api/comunity/auth-bridge-health',async(_req,res)=>{

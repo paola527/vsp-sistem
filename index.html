@@ -120,7 +120,12 @@
             <label>Marca autorizada para las páginas<select id="cv-bridge-brand"></select></label>
           </div>
 
-          <div id="cv-gallery" class="cv-card">
+          <div class="cv-card" id="cv-instagram-card">
+        <h3>Instagram profesional</h3>
+        <p>Solo cuentas profesionales que Meta confirme vinculadas a tus páginas autorizadas.</p>
+        <ul id="cv-instagram-accounts"></ul>
+      </div>
+      <div id="cv-gallery" class="cv-card">
             <h3>Galería del negocio</h3>
             <div class="vsp-field-row">
               <label>Marca<select id="cv-gallery-brand"><option value="">Todas</option></select></label>
@@ -628,6 +633,12 @@
       fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
       cvEl('bridge-connect').disabled = !brands.length || cvVal('tenant')==='qa-ommi-001';
       fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
+      try {
+        const {instagram}=await apiReq(tenantSuffix('instagram'));
+        fillList('instagram-accounts',instagram,a=>'@'+a.ig_username+' · Facebook '+a.fb_page_id,'Sin cuentas profesionales de Instagram autorizadas.');
+      } catch(err) {
+        fillList('instagram-accounts',[],()=>'', 'Instagram: consulta no disponible (HTTP '+(err.status||'red')+').');
+      }
       const lbl = p => p.page_name || p.fb_page_id;
       fillSelect(cvEl('page'), pages, 'fb_page_id', lbl);
       fillSelect(cvEl('publication-page'), pages, 'fb_page_id', lbl);
