@@ -92,6 +92,14 @@
           <label>Contraseña<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
           <button type="submit">Registrar negocio</button>
         </form>
+        <form id="cv-activate-identity" class="cv-card">
+          <h3>Ya existe mi negocio: activar mi cuenta</h3>
+          <p>Crea solo tu acceso personal, sin duplicar Ommi mx.</p>
+          <label>Nombre<input name="displayName" required minlength="2" maxlength="140"></label>
+          <label>Correo personal<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+          <label>Contraseña para Comunity<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
+          <button type="submit">Activar cuenta sin crear negocio</button>
+        </form>
       </div>
 
       <div id="cv-workspace" hidden>
@@ -101,6 +109,23 @@
           <button id="cv-logout" type="button" class="secondary">Cerrar sesión</button>
           <button id="cv-isolation" type="button" class="secondary">Validar aislamiento</button>
           <pre id="cv-isolation-result" aria-live="polite" style="white-space:pre-wrap"></pre>
+        </div>
+        <div class="cv-grid">
+          <form id="cv-transfer-accept" class="cv-card">
+            <h3>Aceptar acceso a Ommi mx</h3>
+            <p>Introduce la invitación recibida de Súper Admin desde tu propia cuenta.</p>
+            <label>Código de invitación<input name="inviteCode" required minlength="64" maxlength="64"></label>
+            <button type="submit">Aceptar acceso a Ommi mx</button>
+            <p id="cv-transfer-result" role="status"></p>
+          </form>
+          <form id="cv-transfer-prepare" class="cv-card">
+            <h3>Súper Admin: autorizar transferencia</h3>
+            <p>Genera invitación para una cuenta de Eduardo ya activada; Paola conserva el negocio hasta la verificación.</p>
+            <label>Correo de destino<input name="targetEmail" type="email" required maxlength="254"></label>
+            <button type="submit">Generar invitación</button>
+            <p id="cv-transfer-code" role="status"></p>
+            <button id="cv-transfer-finalize" class="secondary" type="button">Finalizar transferencia verificada</button>
+          </form>
         </div>
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
@@ -656,6 +681,24 @@
       catch(err){setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
     }
 
+    cvEl('activate-identity').onsubmit = e => {e.preventDefault();const f=e.currentTarget;const p=cvFields(f);runBusy(async()=>{
+      await apiReq('activate-identity','POST',p);f.reset();await loadTenants();cvEl('access').hidden=true;cvEl('workspace').hidden=false;
+      setStatus('Cuenta activada sin crear negocio. Ahora recibe una invitación de Súper Admin.');
+    });};
+    cvEl('transfer-prepare').onsubmit = e => {e.preventDefault();const p=cvFields(e.currentTarget);runBusy(async()=>{
+      const r=await apiReq('ommi-transfer/prepare','POST',p);
+      cvEl('transfer-code').textContent='Código para entregar únicamente a Eduardo: '+r.inviteCode;
+      setStatus('Invitación creada, sin modificar membresías.');
+    });};
+    cvEl('transfer-accept').onsubmit = e => {e.preventDefault();const f=e.currentTarget;const p=cvFields(f);runBusy(async()=>{
+      await apiReq('ommi-transfer/accept','POST',p);f.reset();
+      cvEl('transfer-result').textContent='Acceso aceptado. Cierra sesión y vuelve a iniciar sesión para verificarlo.';
+      await loadTenants();
+    });};
+    cvEl('transfer-finalize').onclick=()=>runBusy(async()=>{
+      await apiReq('ommi-transfer/finalize','POST',{});
+      await loadTenants();setStatus('Transferencia finalizada tras comprobación de acceso.');
+    });
     cvEl('register').onsubmit = e => { e.preventDefault(); const form=e.currentTarget; const p = cvFields(form); runBusy(async () => {
       await apiReq('register', 'POST', p);
       form.reset();
@@ -673,6 +716,7 @@
         try { form?.reset(); } catch {}
         try { localStorage.removeItem('vsp_comunity_token'); } catch {}
         await loadTenants();
+        if(tenants.some(t=>String(t.id)==='3'))await apiReq('ommi-transfer/verify','POST',{}).catch(()=>{});
         cvEl('access').hidden = true;
         cvEl('workspace').hidden = false;
         setStatus('Sesión iniciada en STAGE.');

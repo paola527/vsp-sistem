@@ -183,6 +183,42 @@ function attachFlootAuth(app, auth) {
       return stageFail(res,[400,401,403,409].includes(r.status)?r.status:503,'onboarding',r.data?.code||'UPSTREAM_FAILED');
     return res.json({ok:true,tenantId:String(r.data.tenantId)});
   });
+  app.post('/api/comunity/activate-identity',async(req,res)=>{
+    const {email,password,displayName}=req.body||{};
+    if(typeof email!=='string'||typeof password!=='string'||typeof displayName!=='string'||
+       email.trim().length>254||!email.includes('@')||password.length<12||password.length>256||
+       displayName.trim().length<2||displayName.trim().length>140)
+      return stageFail(res,400,'activation','INVALID_IDENTITY_INPUT');
+    const r=await call('comunity',{operation:'register_identity',email:email.trim().toLowerCase(),password,displayName:displayName.trim()});
+    if(r.status!==200||r.data?.ok!==true||!r.data.session)
+      return stageFail(res,[400,409].includes(r.status)?r.status:502,'activation',r.data?.code||'UPSTREAM_UNAVAILABLE');
+    if(!/^floot_built_app_session=[A-Za-z0-9_.-]+$/.test(r.data.session))
+      return stageFail(res,502,'activation','INVALID_SESSION');
+    const v=await call('comunity',{operation:'overview',session:r.data.session});
+    if(v.status!==200||v.data?.ok!==true||!Array.isArray(v.data.tenants))
+      return stageFail(res,503,'activation','SESSION_NOT_VERIFIED');
+    setCookie(res,{source:'comunity',session:r.data.session});
+    return res.status(201).set('Cache-Control','no-store').json({ok:true,hasBusiness:false});
+  });
+  function transfer(operation,checkAdmin=false){
+    return [authenticate,async(req,res)=>{
+      if(req.vspSession.source!=='comunity')
+        return stageFail(res,403,'transfer','QA_NOT_ALLOWED');
+      if(checkAdmin&&(req.vspSession.role!=='super_admin'||req.vspSession.roleAuthority!=='floot'))
+        return stageFail(res,403,'transfer','SUPER_ADMIN_REQUIRED');
+      const payload={operation,session:parse(req).session,tenantId:'3'};
+      if(operation==='transfer_prepare')payload.targetEmail=String(req.body?.targetEmail||'').trim().toLowerCase();
+      if(operation==='transfer_accept')payload.inviteCode=String(req.body?.inviteCode||'');
+      const r=await call('comunity',payload);
+      if(r.status!==200||r.data?.ok!==true)
+        return stageFail(res,[400,401,403,404,409].includes(r.status)?r.status:502,'transfer',r.data?.code||'UPSTREAM_UNAVAILABLE');
+      return res.set('Cache-Control','no-store').json(r.data);
+    }];
+  }
+  app.post('/api/comunity/ommi-transfer/prepare',...transfer('transfer_prepare',true));
+  app.post('/api/comunity/ommi-transfer/accept',...transfer('transfer_accept'));
+  app.post('/api/comunity/ommi-transfer/verify',...transfer('transfer_verify'));
+  app.post('/api/comunity/ommi-transfer/finalize',...transfer('transfer_finalize',true));
   app.post('/api/comunity/login',async(req,res)=>{
     const {email,password}=req.body||{};
     if(typeof email!=='string'||typeof password!=='string'||email.length>254||password.length>1024) return fail(res,400);
