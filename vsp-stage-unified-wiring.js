@@ -249,11 +249,17 @@ function attachFlootAuth(app, auth) {
   });
   app.post('/api/comunity/logout',async(req,res)=>{
     const p=parse(req);
-    if(!p){clearCookie(res);return fail(res,401);}
+    // An already-expired session is safely logged out (idempotent).
+    if(!p){
+      clearCookie(res);
+      return res.set('Cache-Control','no-store').json({ok:true,alreadyLoggedOut:true});
+    }
     const r=await call(p.source,{operation:'logout',session:p.session});
+    // Always expire the STAGE browser cookie, including on upstream failure.
     clearCookie(res);
-    if(r.status!==200)return fail(res,r.status===401?401:502);
-    res.set('Cache-Control','no-store').json({ok:true});
+    if(r.status===200||r.status===401)
+      return res.set('Cache-Control','no-store').json({ok:true,alreadyLoggedOut:r.status===401});
+    return stageFail(res,502,'logout','UPSTREAM_SESSION_REVOCATION_UNCONFIRMED');
   });
   app.get('/api/comunity/tenants',authenticate,(req,res)=>res.json({ok:true,tenants:req.vspSession.tenants}));
   for(const key of ['brands','pages','creations']) {

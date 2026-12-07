@@ -106,7 +106,7 @@
         <div class="top">
           <label>Negocio activo<select id="cv-tenant"></select></label>
           <p id="cv-plan"></p>
-          <button id="cv-logout" type="button" class="secondary">Cerrar sesión</button>
+          <button id="cv-logout" type="button" class="secondary">Cerrar sesión / Cambiar cuenta</button>
           <button id="cv-isolation" type="button" class="secondary">Validar aislamiento</button>
           <pre id="cv-isolation-result" aria-live="polite" style="white-space:pre-wrap"></pre>
         </div>
@@ -783,6 +783,49 @@
       const t = adminTenants.find(x => String(x.id) === sel.value);
       cvEl('admin-summary').textContent = t ? `Marcas: ${t.brand_count}/${t.max_brands} · Créditos: ${t.credits}` : '';
     }
+    // Real logout (including Floot revocation) and a fresh account switch.
+    // No navigation, business deletion, password changes or shared-site storage wipe.
+    function resetComunitySessionUI() {
+      tenants = []; adminTenants = []; gallery = [];
+      selectedCreation = null; selectedScheduleMode = false;
+      for (const id of ['tenant','page','bridge-brand','gallery-brand','gallery-page','publication-page']) {
+        const el = cvEl(id); if(el)el.replaceChildren();
+      }
+      for (const id of ['brands','pages','instagram-accounts','creations']) {
+        const el = cvEl(id); if(el)el.replaceChildren();
+      }
+      for (const id of ['plan','admin-summary','agent-status','simulation','isolation-result','transfer-code','transfer-result']) {
+        const el = cvEl(id); if(el)el.textContent = '';
+      }
+      for (const id of ['login','register','activate-identity','transfer-accept','transfer-prepare','agent-form','simulate']) {
+        const el=cvEl(id); if(el && typeof el.reset==='function')el.reset();
+      }
+      cvEl('agent-form').hidden = true;
+      cvEl('simulate').hidden = true;
+      cvEl('publication').hidden = true;
+      cvEl('admin-form').hidden = true;
+      cvEl('tenant-content').hidden = true;
+      cvEl('workspace').hidden = true;
+      cvEl('access').hidden = false;
+      try { localStorage.removeItem('vsp_comunity_token'); } catch {}
+    }
+    cvEl('logout').onclick = () => runBusy(async () => {
+      const button=cvEl('logout');button.disabled=true;
+      try {
+        // Backend revokes Floot session and expires the HttpOnly STAGE cookie.
+        await apiReq('logout','POST',{});
+        resetComunitySessionUI();
+        setStatus('Sesión cerrada. Puedes iniciar sesión o activar otra cuenta.');
+      } catch (err) {
+        // Do not claim server-side revocation when Floot rejects logout.
+        if (err.status===401) {
+          resetComunitySessionUI();
+          setStatus('La sesión ya había caducado. Puedes entrar con otra cuenta.');
+        } else {
+          setStatus('No se pudo confirmar el cierre de sesión: '+(err.message||'Error de servidor')+'. Inténtalo de nuevo.');
+        }
+      } finally { button.disabled=false; }
+    });
     cvEl('admin-load').onclick = () => runBusy(loadAdmin);
     cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const t = adminTenants.find(x => String(x.id)===String(p.tenantId)); if(!t)throw new Error('Negocio no autorizado.'); const body = {reason:p.reason,addCredits:Number(p.addCredits),maxBrands:p.maxBrands?Number(p.maxBrands):t.max_brands,expectedMax:t.expectedMax,expectedCredits:t.expectedCredits}; await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); e.currentTarget.reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
 
