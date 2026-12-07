@@ -84,7 +84,26 @@
           <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
           <label>Contraseña<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
           <button type="submit">Entrar</button>
+          <button type="button" class="secondary" id="cv-forgot-password">Olvidé mi contraseña</button>
         </form>
+        <div id="cv-password-reset" class="cv-card" hidden>
+          <h3>Recuperar contraseña</h3>
+          <form id="cv-reset-request">
+            <p>Te enviaremos un código de 8 dígitos al correo de tu cuenta. Caduca a los 15 minutos.</p>
+            <label>Correo electrónico<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+            <button type="submit">Enviar código</button>
+          </form>
+          <form id="cv-reset-confirm" hidden>
+            <p>Introduce el código recibido y establece una contraseña nueva.</p>
+            <label>Correo electrónico<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+            <label>Código de 8 dígitos<input name="code" inputmode="numeric" autocomplete="one-time-code" minlength="8" maxlength="8" pattern="[0-9]{8}" required></label>
+            <label>Contraseña nueva<input type="password" name="newPassword" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+            <label>Confirmar contraseña<input type="password" name="confirmPassword" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+            <button type="submit">Restablecer contraseña</button>
+            <button type="button" class="secondary" id="cv-resend-code">Solicitar otro código</button>
+          </form>
+          <button type="button" class="secondary" id="cv-reset-back">Volver al acceso</button>
+        </div>
         <form id="cv-register" class="cv-card">
           <h3>Registrar negocio</h3>
           <label>Nombre del negocio<input name="name" required maxlength="160"></label>
@@ -681,6 +700,46 @@
       catch(err){setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
     }
 
+    function showReset(show){
+      cvEl('password-reset').hidden=!show;
+      cvEl('login').hidden=show;
+      cvEl('register').hidden=show;
+      cvEl('activate-identity').hidden=show;
+    }
+    cvEl('forgot-password').onclick=()=>{
+      const existing=cvEl('login').elements.email.value.trim();
+      if(existing){cvEl('reset-request').elements.email.value=existing;cvEl('reset-confirm').elements.email.value=existing;}
+      cvEl('reset-request').hidden=false;cvEl('reset-confirm').hidden=true;
+      showReset(true);setStatus('Recuperación de cuenta: solicita tu código por correo.');
+    };
+    cvEl('reset-back').onclick=()=>{
+      cvEl('reset-confirm').reset();
+      showReset(false);
+      setStatus('Puedes iniciar sesión o activar una cuenta.');
+    };
+    cvEl('reset-request').onsubmit=e=>{
+      e.preventDefault();const form=e.currentTarget;const email=form.elements.email.value.trim().toLowerCase();
+      runBusy(async()=>{
+        await apiReq('password-reset/request','POST',{email});
+        cvEl('reset-confirm').elements.email.value=email;
+        cvEl('reset-request').hidden=true;cvEl('reset-confirm').hidden=false;
+        setStatus('Si existe esa cuenta y el envío está habilitado, recibirás un código. También puedes introducir un código ya recibido.');
+      });
+    };
+    cvEl('resend-code').onclick=()=>runBusy(async()=>{
+      const email=cvEl('reset-confirm').elements.email.value.trim().toLowerCase();
+      await apiReq('password-reset/request','POST',{email});
+      setStatus('Solicitud recibida. Si el correo está habilitado, se enviará un código nuevo.');
+    });
+    cvEl('reset-confirm').onsubmit=e=>{
+      e.preventDefault();const form=e.currentTarget;const values=cvFields(form);
+      if(values.newPassword!==values.confirmPassword){setStatus('Las contraseñas no coinciden.');return;}
+      runBusy(async()=>{
+        await apiReq('password-reset/confirm','POST',{email:values.email.trim().toLowerCase(),code:values.code.trim(),newPassword:values.newPassword});
+        form.reset();cvEl('reset-request').reset();showReset(false);
+        setStatus('Contraseña restablecida. Inicia sesión con la nueva contraseña.');
+      });
+    };
     cvEl('activate-identity').onsubmit = e => {e.preventDefault();const f=e.currentTarget;const p=cvFields(f);runBusy(async()=>{
       await apiReq('activate-identity','POST',p);f.reset();await loadTenants();cvEl('access').hidden=true;cvEl('workspace').hidden=false;
       setStatus('Cuenta activada sin crear negocio. Ahora recibe una invitación de Súper Admin.');
@@ -807,6 +866,8 @@
       cvEl('tenant-content').hidden = true;
       cvEl('workspace').hidden = true;
       cvEl('access').hidden = false;
+      showReset(false);
+      cvEl('reset-request').reset();cvEl('reset-confirm').reset();
       try { localStorage.removeItem('vsp_comunity_token'); } catch {}
     }
     cvEl('logout').onclick = () => runBusy(async () => {

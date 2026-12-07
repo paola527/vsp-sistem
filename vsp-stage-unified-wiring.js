@@ -219,6 +219,29 @@ function attachFlootAuth(app, auth) {
   app.post('/api/comunity/ommi-transfer/accept',...transfer('transfer_accept'));
   app.post('/api/comunity/ommi-transfer/verify',...transfer('transfer_verify'));
   app.post('/api/comunity/ommi-transfer/finalize',...transfer('transfer_finalize',true));
+  // Password recovery is strictly routed to the Comunity identity authority.
+  // Public response never reveals account existence or exposes reset codes.
+  app.post('/api/comunity/password-reset/request',async(req,res)=>{
+    const email=typeof req.body?.email==='string'?req.body.email.trim().toLowerCase():'';
+    if(email.length>254||!/^\S+@\S+\.\S+$/.test(email))
+      return stageFail(res,400,'password_reset','INVALID_EMAIL');
+    const r=await call('comunity',{operation:'password_reset_request',email});
+    if(r.status!==200||r.data?.ok!==true)
+      return stageFail(res,r.status===400?400:502,'password_reset',r.data?.code||'UPSTREAM_UNAVAILABLE');
+    return res.set('Cache-Control','no-store').json({ok:true,message:'Si la cuenta existe, recibirás un código cuando el correo esté habilitado.'});
+  });
+  app.post('/api/comunity/password-reset/confirm',async(req,res)=>{
+    const {email,code,newPassword}=req.body||{};
+    if(typeof email!=='string'||email.trim().length>254||!/^\S+@\S+\.\S+$/.test(email.trim())||
+       typeof code!=='string'||!/^\d{8}$/.test(code.trim())||
+       typeof newPassword!=='string'||newPassword.length<12||newPassword.length>256)
+      return stageFail(res,400,'password_reset','INVALID_RESET_INPUT');
+    const r=await call('comunity',{operation:'password_reset_confirm',email:email.trim().toLowerCase(),code:code.trim(),newPassword});
+    if(r.status!==200||r.data?.ok!==true)
+      return stageFail(res,r.status===400?400:502,'password_reset',r.data?.code||'CODE_INVALID_OR_EXPIRED');
+    clearCookie(res);
+    return res.set('Cache-Control','no-store').json({ok:true,passwordReset:true});
+  });
   app.post('/api/comunity/login',async(req,res)=>{
     const {email,password}=req.body||{};
     if(typeof email!=='string'||typeof password!=='string'||email.length>254||password.length>1024) return fail(res,400);
