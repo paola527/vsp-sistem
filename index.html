@@ -576,7 +576,7 @@
     }
 
     // ESPN CP-003 M34: consume the authenticated catalog, never grant credits client-side.
-    function createStoreView({ request, el, doc, authenticated }) {
+    function createStoreView({ request, el, doc, authenticated, getTenantId, redirect = () => {} , crypto = {randomUUID:()=>''} }) {
       let revision = 0;
       const plans = el('vsp-store-plans'), status = el('vsp-store-status'), button = el('vsp-store-load');
       function reset() {
@@ -597,6 +597,8 @@
         status.textContent = 'Consultando catálogo…';
         try {
           const data = await request('store/catalog');
+          const readiness = await request('stripe-test/readiness').catch(() => ({enabled:false}));
+          const stripeReady = readiness.mode === 'test' && readiness.enabled === true && readiness.grantsCredits === false;
           if (current !== revision || !authenticated()) return;
           if (data.currency !== 'MXN' || data.interval !== 'month' ||
               data.pricingStatus !== 'proposal' || data.checkoutAvailable !== false ||
@@ -615,13 +617,30 @@
             quota.textContent = plan.flyers + ' flyers · ' + plan.animations + ' animaciones al mes';
             const purchase = doc.createElement('button');
             purchase.type = 'button';
-            purchase.disabled = true;
-            purchase.textContent = 'Contratación TEST pendiente';
+            purchase.disabled = !stripeReady || !getTenantId?.();
+            purchase.textContent = 'Probar contratación Stripe TEST';
+            purchase.addEventListener('click', async () => {
+              const tenantId = getTenantId?.();
+              if (!tenantId || !stripeReady || !authenticated()) return;
+              purchase.disabled = true;
+              status.textContent = 'Creando Checkout de prueba…';
+              try {
+                const requestId = crypto.randomUUID();
+                const response = await request('tenants/' + encodeURIComponent(tenantId) + '/stripe-test/checkout', 'POST', {planId:plan.id,requestId});
+                if (current !== revision || !authenticated()) return;
+                if (response.mode !== 'test' || !response.checkoutUrl) throw new Error('Checkout TEST inválido.');
+                const target = new URL(response.checkoutUrl);
+                if (target.protocol !== 'https:' || target.hostname !== 'checkout.stripe.com') throw new Error('Destino de Checkout inválido.');
+                redirect(target.href);
+              } catch(err) {
+                if(current===revision) status.textContent=err.message || 'No se pudo preparar Checkout TEST.';
+              } finally {if(current===revision)purchase.disabled=!stripeReady || !authenticated();}
+            });
             card.append(heading, quota, purchase);
             return card;
           });
           plans.replaceChildren(...cards);
-          status.textContent = 'Precios de propuesta. Stripe TEST aún no está validado; no se realizará ningún cobro.';
+          status.textContent = stripeReady ? 'Stripe en modo TEST: sólo tarjetas de prueba. Los créditos NO se activan por pagar.' : 'Precios de propuesta. Stripe TEST aún no está configurado; no se realizará ningún cobro.';
         } catch (err) {
           if (current !== revision) return;
           plans.replaceChildren();
@@ -634,7 +653,8 @@
       return { load, reset };
     }
     const storeView = createStoreView({
-      request: apiReq, el: byId, doc: document, authenticated: () => !cvEl('workspace').hidden
+      request: apiReq, el: byId, doc: document, authenticated: () => !cvEl('workspace').hidden,
+      getTenantId:()=>cvVal('tenant'),redirect:url=>window.location.assign(url),crypto:window.crypto
     });
     navLinks.find(a => a.getAttribute('href') === '#tienda')?.addEventListener('click', () => storeView.load());
     // END ESPN CP-003 M34

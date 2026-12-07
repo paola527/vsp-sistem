@@ -5,11 +5,12 @@ const { attachUnifiedStage } = require('./vsp-stage-unified-wiring');
 
 function createStageApp() {
   const app = express();
-  app.use(express.json({ limit: '15mb' }));
-
   const pool = process.env.DATABASE_URL
     ? new Pool({ connectionString: process.env.DATABASE_URL, ssl: { rejectUnauthorized: false } })
     : null;
+  // Stripe signatures require the exact raw bytes, before any JSON parser.
+  require('./comunity/stripe-test').mountWebhook(app, pool);
+  app.use(express.json({ limit: '15mb' }));
 
   attachUnifiedStage({
     app,

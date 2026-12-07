@@ -152,6 +152,9 @@ function attachFlootAuth(app, auth) {
   auth.requireTenantAccess=access;
   // M34: authenticated, read-only commercial proposal. M35 remains disabled.
   app.get('/api/comunity/store/catalog',authenticate,require('./comunity/store-catalog').storeCatalogHandler);
+  const stripeTest = require('./comunity/stripe-test');
+  app.get('/api/comunity/stripe-test/readiness',authenticate,stripeTest.readinessHandler(app.locals.vspQaPool));
+  app.post('/api/comunity/tenants/:tenantId/stripe-test/checkout',authenticate,access,stripeTest.checkoutHandler(app.locals.vspQaPool));
   // New clients register in Comunity Floot, never in the QA identity store.
   app.post('/api/comunity/register',async(req,res)=>{
     const {email,password,name}=req.body||{};
