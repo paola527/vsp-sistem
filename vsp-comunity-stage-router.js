@@ -48,6 +48,15 @@ function resolveAuthStore(req, fallbackStore) {
 function createComunityStageRouter({ pool, bridgeBaseUrl, bridgeToken, auth }) {
   const router = express.Router();
   const localAuth = auth || createFallbackSessionStore();
+  // Keep legacy Render SQL handlers isolated from Floot tenant identifiers.
+  // Forward creative routes to the Gemini router that is mounted after this one.
+  router.use((req,res,next)=>{
+    if(!req.app?.locals?.vspFlootAuthoritative || req.path==='/status' ||
+      /^\/tenants\/[^/]+\/creative\/(gemini-prompt|animate-5s)$/.test(req.path))return next();
+    if(req.path.startsWith('/tenants/'))
+      return res.status(503).json({ok:false,stage:'authority',code:'LEGACY_TENANT_SQL_DISABLED'});
+    return next();
+  });
   const requireAuth = (req, res, next) => resolveAuthStore(req, localAuth).requireAuth(req, res, next);
   const requireTenantAccess = (req, res, next) => resolveAuthStore(req, localAuth).requireTenantAccess(req, res, next);
 

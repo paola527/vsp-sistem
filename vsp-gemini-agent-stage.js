@@ -31,10 +31,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
 
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
     if (!key) {
-      return ok(res, {
-        source: 'fallback_local',
-        refinedPrompt: `${idea.trim()}. Estilo ${tone}, formato ${aspectRatio}, composición limpia y alto contraste${mode === 'video' ? ', movimiento suave de cámara de 5 segundos' : ', diseño publicitario claro'}.`
-      });
+      return fail(res, 503, 'Gemini no configurado en STAGE.');
     }
 
     try {
@@ -46,22 +43,17 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
       const resp = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(20000),
         body: JSON.stringify({ contents: [{ parts: [{ text: instruction }] }] })
       });
       const json = await resp.json().catch(() => null);
       const text = json?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
       if (!resp.ok || !text) {
-        return ok(res, {
-          source: 'fallback_local',
-          refinedPrompt: `${idea.trim()} (${tone}, ${aspectRatio})`
-        });
+        return fail(res, 502, 'Gemini no devolvió una respuesta válida (HTTP ' + resp.status + ').');
       }
       return ok(res, { source: 'gemini', refinedPrompt: text.slice(0, 130) });
     } catch {
-      return ok(res, {
-        source: 'fallback_local',
-        refinedPrompt: `${idea.trim()} (${tone}, ${aspectRatio})`
-      });
+      return fail(res, 502, 'No se pudo contactar a Gemini.');
     }
   });
 

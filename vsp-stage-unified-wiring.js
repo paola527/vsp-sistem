@@ -136,7 +136,9 @@ function attachFlootAuth(app, auth) {
     if (r.status!==200 || r.data.ok!==true || !Array.isArray(r.data.tenants)) return stageFail(res,502,'membership_lookup','UPSTREAM_'+r.status+'_OR_INVALID_RESPONSE');
     trace('jwt_verification',200,'SESSION_ACCEPTED');
     trace('membership_lookup',200,'MEMBERSHIPS_LOADED');
-    req.vspSession={tenantId:null,role:'tenant',source:p.source,tenants:r.data.tenants};
+    const tenants=r.data.tenants.slice();
+    if(p.source==='qa'&&!tenants.some(t=>String(t.id)==='qa-ommi-001'))tenants.push({id:'qa-ommi-001',name:'Ommi — Agente QA',brands:[],pages:[{fbPageId:'qa-ommi-001',pageName:'Ommi — Agente QA'}],creations:[]});
+    req.vspSession={tenantId:null,role:r.data.role==='super_admin'?'super_admin':'tenant',roleAuthority:r.data.roleAuthority==='floot'?'floot':null,source:p.source,tenants};
     req.vspToken=getToken(req);
     next();
   }
@@ -165,7 +167,9 @@ function attachFlootAuth(app, auth) {
     trace('membership_lookup',200,'MEMBERSHIPS_LOADED');
     trace('session_transfer',200,'LOGIN_RESPONSE_READY');
     setCookie(res,{source,session:r.data.session});
-    res.set('Cache-Control','no-store').json({ok:true,tenant:o.data.tenants[0]||null,tenants:o.data.tenants});
+    const tenants=o.data.tenants.slice();
+    if(source==='qa'&&!tenants.some(t=>String(t.id)==='qa-ommi-001'))tenants.push({id:'qa-ommi-001',name:'Ommi — Agente QA',brands:[],pages:[{fbPageId:'qa-ommi-001',pageName:'Ommi — Agente QA'}],creations:[]});
+    res.set('Cache-Control','no-store').json({ok:true,tenant:tenants[0]||null,tenants});
   });
   // One-time, validated migration of a legacy token already owned by this browser.
   app.post('/api/comunity/session-transfer',(req,res,next)=>{
@@ -187,13 +191,126 @@ function attachFlootAuth(app, auth) {
   for(const key of ['brands','pages','creations']) {
     app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,(req,res)=>{
       const t=req.vspSession.tenants.find(x=>String(x.id)===req.params.tenantId);
-      res.json({ok:true,[key]:Array.isArray(t[key])?t[key]:[]});
+      const arr=Array.isArray(t[key])?t[key]:[];
+      return res.json({ok:true,[key]:key==='pages'?arr.map(p=>({fb_page_id:p.fbPageId,page_name:p.pageName,brand_id:p.brandId})):key==='creations'?arr.map(c=>({id:String(c.id),brand_id:c.brandId,idea:c.idea,fb_caption:c.fbCaption,fb_status:c.fbStatus,cloned_from:c.clonedFrom})):arr});
     });
   }
-  // Do not send branch-scoped numeric identifiers to an unrelated local database.
-  app.use('/api/comunity/tenants/:tenantId',authenticate,access,(req,res,next)=>{
-    if(req.method==='POST' && req.path==='/creative/animate-5s')return next();
-    return fail(res,503);
+  // Floot is the source of truth for numeric tenant IDs; Render SQL never receives those IDs.
+  const base='/api/comunity/tenants/:tenantId';
+  const qa=req=>req.vspSession.source==='qa'&&req.params.tenantId==='qa-ommi-001';
+  const current=req=>req.vspSession.tenants.find(t=>String(t.id)===String(req.params.tenantId));
+  const hasBrand=(req,id)=>current(req)?.brands?.some(b=>String(b.id)===String(id));
+  const hasPage=(req,id)=>current(req)?.pages?.some(p=>String(p.fbPageId)===String(id));
+  async function forward(req,res,operation,extra={}) {
+    const p=parse(req);
+    const r=await call(p.source,{operation,session:p.session,...extra});
+    if(r.status!==200||r.data?.ok!==true)
+      return stageFail(res,[400,401,403,404,409,429].includes(r.status)?r.status:502,'floot_authority','UPSTREAM_'+r.status);
+    return res.set('Cache-Control','no-store').json({ok:true,...r.data});
+  }
+  const forbidQa=(req,res)=>qa(req)?stageFail(res,403,'qa_isolation','QA_LIVE_MUTATION_DISABLED'):false;
+  const strictAdmin=(req,res,next)=>{
+    if(req.vspSession.roleAuthority!=='floot')return stageFail(res,503,'role_authority','ROLE_AUTHORITY_NOT_CONFIGURED');
+    if(req.vspSession.role!=='super_admin')return stageFail(res,403,'role_authority','SUPER_ADMIN_REQUIRED');
+    next();
+  };
+  app.get('/api/comunity/super-admin/tenants',authenticate,strictAdmin,async(req,res)=>{
+    const p=parse(req),r=await call(p.source,{operation:'super_admin_tenants',session:p.session});
+    if(r.status!==200||r.data?.ok!==true||!Array.isArray(r.data.tenants))
+      return stageFail(res,r.status===403?403:503,'role_authority','SUPER_ADMIN_LIST_UNAVAILABLE');
+    return res.set('Cache-Control','no-store').json({ok:true,tenants:r.data.tenants.map(t=>({
+      id:String(t.id),name:t.name,max_brands:t.maxBrands,credits:t.credits,brand_count:t.brands,
+      expectedMax:t.maxBrands,expectedCredits:t.credits
+    }))});
+  });
+  app.post('/api/comunity/super-admin/tenants/:tenantId/adjust',authenticate,strictAdmin,(req,res)=>{
+    const b=req.body||{};
+    if(!/^[1-9]\d{0,18}$/.test(req.params.tenantId)||![1,2,3,10].includes(b.maxBrands)||
+      !Number.isInteger(b.addCredits)||!Number.isInteger(b.expectedMax)||!Number.isInteger(b.expectedCredits)||
+      typeof b.reason!=='string'||b.reason.trim().length<10)
+      return stageFail(res,400,'super_admin','INVALID_ADJUSTMENT');
+    return forward(req,res,'super_admin_adjust',{payload:{
+      action:'adjust_plan',tenantId:req.params.tenantId,maxBrands:b.maxBrands,
+      addCredits:b.addCredits,expectedMax:b.expectedMax,expectedCredits:b.expectedCredits
+    }});
+  });
+  app.post(base+'/brands',authenticate,access,(req,res)=>{
+    if(forbidQa(req,res))return;
+    return forward(req,res,'action',{payload:{action:'create_brand',tenantId:req.params.tenantId,name:String(req.body?.name||'').trim()}});
+  });
+  app.post(base+'/creations',authenticate,access,(req,res)=>{
+    if(forbidQa(req,res))return;
+    const b=req.body||{};
+    if(!hasBrand(req,b.brandId))return stageFail(res,400,'creative','SELECT_AUTHORIZED_BRAND');
+    return forward(req,res,'action',{payload:{
+      action:'create_draft',tenantId:req.params.tenantId,brandId:String(b.brandId),
+      idea:String(b.idea||''),caption:String(b.fbCaption||'')
+    }});
+  });
+  app.post(base+'/creations/:creationId/clone',authenticate,access,(req,res)=>{
+    if(forbidQa(req,res))return;
+    return forward(req,res,'action',{payload:{action:'clone_creation',tenantId:req.params.tenantId,creationId:req.params.creationId}});
+  });
+  app.post(base+'/ads/create-paused',authenticate,access,async(req,res)=>{
+    if(forbidQa(req,res))return;
+    const b=req.body||{},cents=Math.round(Number(b.dailyBudgetMxn)*100);
+    if(!hasBrand(req,b.brandId)||!Number.isInteger(cents)||cents<100||cents>100000000)
+      return stageFail(res,400,'ads','INVALID_BRAND_OR_BUDGET');
+    const p=parse(req),r=await call(p.source,{operation:'action',session:p.session,payload:{
+      action:'create_paused_campaign',tenantId:req.params.tenantId,brandId:String(b.brandId),
+      name:String(b.campaignName||''),dailyBudgetCents:cents
+    }});
+    if(r.status!==200||r.data?.ok!==true)return stageFail(res,[400,401,403,409].includes(r.status)?r.status:502,'ads','UPSTREAM_'+r.status);
+    return res.json({ok:true,status:'PAUSED',execution:'LOCAL_DRAFT',metaPublished:false,campaignId:r.data.id});
+  });
+  // Ommi has an isolated QA-only table. No actual Meta pages, campaigns or user records.
+  async function qaDb(req) {
+    const pool=req.app.locals.vspQaPool;
+    if(!pool)throw Error('QA_STORAGE_NOT_CONFIGURED');
+    await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_qa_agents (id TEXT PRIMARY KEY, business_profile TEXT NOT NULL DEFAULT '', catalog_and_prices TEXT NOT NULL DEFAULT '', faq_and_rules TEXT NOT NULL DEFAULT '', whatsapp_handoff TEXT NOT NULL DEFAULT '', tone TEXT NOT NULL DEFAULT 'Amable y directo')");
+    return pool;
+  }
+  async function agent(req,res,op) {
+    const b=req.body||{},p=parse(req);
+    if(qa(req)){
+      if(req.params.fbPageId!=='qa-ommi-001')return stageFail(res,404,'qa','UNKNOWN_QA_PAGE');
+      try{
+        const pool=await qaDb(req);
+        if(op==='save'){
+          await pool.query("INSERT INTO vsp_stage_qa_agents (id,business_profile,catalog_and_prices,faq_and_rules,whatsapp_handoff,tone) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO UPDATE SET business_profile=EXCLUDED.business_profile,catalog_and_prices=EXCLUDED.catalog_and_prices,faq_and_rules=EXCLUDED.faq_and_rules,whatsapp_handoff=EXCLUDED.whatsapp_handoff,tone=EXCLUDED.tone",['qa-ommi-001',String(b.businessProfile||'').slice(0,8000),String(b.catalogAndPrices||'').slice(0,16000),String(b.faqAndRules||'').slice(0,8000),String(b.whatsappHandoff||'').slice(0,250),String(b.tone||'Amable y directo').slice(0,120)]);
+          return res.json({ok:true,saved:true,metaPublished:false});
+        }
+        const q=await pool.query('SELECT * FROM vsp_stage_qa_agents WHERE id=$1',['qa-ommi-001']);
+        if(!q.rows.length)return stageFail(res,404,'qa','QA_AGENT_NOT_CONFIGURED');
+        if(op==='read')return res.json({ok:true,agent:{...q.rows[0],daily_reply_limit:0}});
+        if(typeof b.message!=='string'||!b.message.trim()||b.message.length>2000)
+          return stageFail(res,400,'qa','INVALID_MESSAGE');
+        return res.json({ok:true,response:'Ommi QA ('+q.rows[0].tone+'): '+(q.rows[0].faq_and_rules||q.rows[0].business_profile||'Atención de prueba.').slice(0,240),source:'qa_local',simulation:true,metaPublished:false});
+      }catch{return stageFail(res,503,'qa','QA_STORAGE_UNAVAILABLE')}
+    }
+    if(!hasPage(req,req.params.fbPageId))return stageFail(res,404,'agent','PAGE_NOT_AUTHORIZED');
+    if(op==='read'){
+      const r=await call(p.source,{operation:'agent_config',session:p.session,tenantId:req.params.tenantId,pageId:req.params.fbPageId});
+      if(r.status!==200||r.data?.ok!==true)return stageFail(res,[401,403,404].includes(r.status)?r.status:502,'agent','UPSTREAM_'+r.status);
+      if(!r.data.agent)return stageFail(res,404,'agent','NOT_CONFIGURED');
+      const a=r.data.agent;
+      return res.json({ok:true,agent:{business_profile:a.businessProfile,catalog_and_prices:a.catalogAndPrices,faq_and_rules:a.faqAndRules,whatsapp_handoff:a.whatsappHandoff,tone:a.tone,daily_reply_limit:a.dailyReplyLimit}});
+    }
+    const action=op==='save'?{action:'save_agent',tenantId:req.params.tenantId,pageId:req.params.fbPageId,businessProfile:String(b.businessProfile||''),catalogAndPrices:String(b.catalogAndPrices||''),faqAndRules:String(b.faqAndRules||''),whatsappHandoff:String(b.whatsappHandoff||''),tone:String(b.tone||'Amable y directo'),dailyReplyLimit:Number(b.dailyReplyLimit)}:
+      {action:'simulate_agent',tenantId:req.params.tenantId,pageId:req.params.fbPageId,message:String(b.message||'')};
+    const r=await call(p.source,{operation:'action',session:p.session,payload:action});
+    if(r.status!==200||r.data?.ok!==true)return stageFail(res,[400,401,403,404,409].includes(r.status)?r.status:502,'agent','UPSTREAM_'+r.status);
+    return res.json({ok:true,...r.data,...(op==='simulate'?{response:r.data.reply||'',simulation:true,metaPublished:false}:{saved:true})});
+  }
+  app.get(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'read'));
+  app.put(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'save'));
+  app.post(base+'/page-agents/:fbPageId/simulate',authenticate,access,(req,res)=>agent(req,res,'simulate'));
+  app.use(base,authenticate,access,(req,res,next)=>{
+    if(req.method==='POST'&&['/creative/animate-5s','/creative/gemini-prompt'].includes(req.path)){
+      if(qa(req)&&req.path==='/creative/animate-5s')return stageFail(res,403,'qa','QA_VIDEO_DISABLED');
+      return next();
+    }
+    return stageFail(res,503,'authority','OPERATION_NOT_WIRED');
   });
   app.get('/api/comunity/auth-bridge-health',async(_req,res)=>{
     const results=await Promise.all(Object.keys(origins).map(async source=>({source,status:(await call(source,{operation:'health'})).status})));
@@ -204,6 +321,8 @@ function attachFlootAuth(app, auth) {
 function attachUnifiedStage({ app, pool, bridgeBaseUrl, bridgeToken, geminiApiKey }) {
   const auth = createSharedSessionRegistry();
   app.locals.vspAuth = auth;
+  app.locals.vspQaPool = pool;
+  app.locals.vspFlootAuthoritative = true;
   attachFlootAuth(app, auth);
 
   const protectedRouter = express.Router();

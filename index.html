@@ -143,6 +143,7 @@
 
           <div id="cv-agent" class="cv-card">
             <h3>Agente por página</h3>
+            <p id="cv-qa-note" role="status" hidden>Ommi — Agente QA (qa-ommi-001). Pruebas aisladas, sin publicaciones en Meta.</p>
             <label>Página de Facebook<select id="cv-page"></select></label>
             <p id="cv-agent-status"></p>
             <form id="cv-agent-form" hidden>
@@ -598,6 +599,7 @@
         fbCaption: (byId('copy').value.trim() + ' ' + byId('cta').value.trim()).trim(),
         aspectRatio: byId('creative-ratio').value,
         fbPageId: cvVal('page') || '',
+        brandId: cvVal('gallery-brand') || '',
         imageUrl: art && !art.hidden ? art.toDataURL('image/png') : ''
       });
       await loadGallery();
@@ -619,7 +621,8 @@
     }
 
     async function loadTenant() {
-      const t = tenants.find(x => x.id === cvVal('tenant'));
+      const t = tenants.find(x => String(x.id) === cvVal('tenant'));
+      cvEl('qa-note').hidden = cvVal('tenant') !== 'qa-ommi-001';
       cvEl('plan').textContent = t ? [t.name, t.max_brands == null ? '' : 'Marcas: ' + t.max_brands, t.credits == null ? '' : 'Créditos: ' + t.credits].filter(Boolean).join(' · ') : '';
       cvEl('tenant-content').hidden = !t;
       if (!t) return;
@@ -705,11 +708,11 @@
       const sel = cvEl('admin-form').elements.tenantId;
       fillSelect(sel, adminTenants, 'id', t => t.name);
       cvEl('admin-form').hidden = !adminTenants.length;
-      const t = adminTenants.find(x => x.id === sel.value);
+      const t = adminTenants.find(x => String(x.id) === sel.value);
       cvEl('admin-summary').textContent = t ? `Marcas: ${t.brand_count}/${t.max_brands} · Créditos: ${t.credits}` : '';
     }
     cvEl('admin-load').onclick = () => runBusy(loadAdmin);
-    cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const body = { reason: p.reason, addCredits: Number(p.addCredits) }; if (p.maxBrands) body.maxBrands = Number(p.maxBrands); await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); e.currentTarget.reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
+    cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const t = adminTenants.find(x => String(x.id)===String(p.tenantId)); if(!t)throw new Error('Negocio no autorizado.'); const body = {reason:p.reason,addCredits:Number(p.addCredits),maxBrands:p.maxBrands?Number(p.maxBrands):t.max_brands,expectedMax:t.expectedMax,expectedCredits:t.expectedCredits}; await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); e.currentTarget.reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
 
     (async () => {
       busy = true;
