@@ -53,7 +53,7 @@
   <header>
     <strong><i>V</i> VSP SISTEM</strong>
     <div style="display:flex;align-items:center;gap:10px;font-size:.88rem;">
-      <span>Puente Paola</span>
+      <span>Conexión Meta</span>
       <button type="button" id="vsp-show-all" class="secondary" style="color:#fff;border-color:rgba(255,255,255,.45);padding:5px 10px;">Ver todo</button>
     </div>
   </header>
@@ -104,15 +104,16 @@
         </div>
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
-            <h3>Marcas y páginas (Puente Paola)</h3>
+            <h3>Marcas y páginas de este negocio</h3>
             <ul id="cv-brands"></ul>
             <form id="cv-brand">
               <label>Nombre de la marca<input name="name" maxlength="160" required></label>
               <button type="submit">Agregar marca</button>
             </form>
             <ul id="cv-pages"></ul>
+            <p>Estas páginas pertenecen a la cuenta de Facebook autorizada para el negocio seleccionado. No se pueden introducir IDs ni tokens manualmente.</p>
             <div class="vsp-field-row">
-              <button id="cv-bridge-connect" type="button">Conectar Meta vía Paola</button>
+              <button id="cv-bridge-connect" type="button">Conectar mi cuenta de Facebook</button>
               <button id="cv-health" class="secondary" type="button">Estado de páginas</button>
             </div>
             <p>Las páginas se importan automáticamente desde Meta después de autorizar tu cuenta. No introduzcas IDs ni tokens.</p>
@@ -202,7 +203,7 @@
     </section>
 
     <section id="publicidad-pausada">
-      <h2>Publicidad segura en PAUSED (Puente Paola)</h2>
+      <h2>Publicidad segura en PAUSED</h2>
       <form id="vsp-paused-ad-form" class="cv-card">
         <label>ID de cuenta publicitaria<input name="adAccountId" placeholder="act_1234567890" required></label>
         <label>Página de Facebook<input name="fbPageId" placeholder="ID de página" required></label>
@@ -454,7 +455,7 @@
       syncStudio();
     };
 
-    /* Comunity VSP + Puente Paola + STAGE */
+    /* Comunity VSP + conexión Meta autenticada + STAGE */
     // Migrate prior localStorage Bearer once, only after verifying it with Floot.
     async function migrateLegacySession() {
       let old = '';
@@ -533,7 +534,7 @@
     const openPub = (creation, schedule) => {
       selectedCreation = creation; selectedScheduleMode = Boolean(schedule);
       cvEl('publication').hidden = false;
-      cvEl('publication-title').textContent = schedule ? 'Programar en Facebook (Puente Paola)' : 'Publicar en Facebook (Puente Paola)';
+      cvEl('publication-title').textContent = schedule ? 'Programar en Facebook' : 'Publicar en Facebook';
       cvEl('publication-confirm').textContent = schedule ? 'Programar en Facebook' : 'Publicar en Facebook';
       cvEl('publication-time-label').hidden = !schedule;
       cvEl('publication-caption').value = creation.fb_caption || creation.idea || '';
@@ -554,7 +555,7 @@
       });
       cvEl('publication').hidden = true; selectedCreation = null;
       await loadGallery();
-      setStatus(scheduledFor ? 'Programado en Facebook vía puente Paola.' : 'Publicado en Facebook vía puente Paola.');
+      setStatus(scheduledFor ? 'Programación solicitada para Facebook.' : 'Publicación solicitada para Facebook.');
     });
 
     function renderGallery() {
@@ -603,7 +604,7 @@
 
     async function loadAgent() {
       const form = cvEl('agent-form'); form.hidden = true; cvEl('simulate').hidden = true; form.reset();
-      if (!cvVal('page')) { cvEl('agent-status').textContent = 'Vincula una página vía puente Paola.'; return; }
+      if (!cvVal('page')) { cvEl('agent-status').textContent = 'Conecta la cuenta de Facebook de este negocio para importar sus páginas autorizadas.'; return; }
       try {
         const { agent } = await apiReq(agentRoute());
         const map = { businessProfile: 'business_profile', catalogAndPrices: 'catalog_and_prices', faqAndRules: 'faq_and_rules', whatsappHandoff: 'whatsapp_handoff', tone: 'tone', dailyReplyLimit: 'daily_reply_limit' };
@@ -710,7 +711,7 @@
     });
     cvEl('agent-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(agentRoute(), 'PUT', { ...p, dailyReplyLimit: Number(p.dailyReplyLimit) }); await loadAgent(); setStatus('Agente guardado.'); }); };
     cvEl('simulate').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const d = await apiReq(agentRoute() + '/simulate', 'POST', p); cvEl('simulation').textContent = d.response || ''; setStatus('Simulación lista.'); }); };
-    byId('vsp-paused-ad-form').onsubmit = e => { e.preventDefault(); const d = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq(tenantSuffix('ads/create-paused'), 'POST', { ...d, dailyBudgetMxn: Number(d.dailyBudgetMxn) }); byId('vsp-paused-ad-result').textContent = `PAUSED · Campaña: ${r.campaignId} · Anuncio: ${r.adId}`; e.currentTarget.reset(); setStatus('Campaña en PAUSED creada vía puente Paola.'); }); };
+    byId('vsp-paused-ad-form').onsubmit = e => { e.preventDefault(); const d = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq(tenantSuffix('ads/create-paused'), 'POST', { ...d, dailyBudgetMxn: Number(d.dailyBudgetMxn) }); byId('vsp-paused-ad-result').textContent = `PAUSED · Campaña: ${r.campaignId} · Anuncio: ${r.adId}`; e.currentTarget.reset(); setStatus('Campaña local creada en PAUSED, sin publicación en Meta.'); }); };
 
     async function loadAdmin() {
       ({ tenants: adminTenants } = await apiReq('super-admin/tenants'));
