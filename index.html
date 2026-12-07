@@ -645,7 +645,14 @@
       catch(err){setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
     }
 
-    cvEl('register').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq('register', 'POST', p); cvEl('login').elements.email.value = p.email; e.currentTarget.reset(); setStatus('Negocio registrado. Inicia sesión.'); }); };
+    cvEl('register').onsubmit = e => { e.preventDefault(); const form=e.currentTarget; const p = cvFields(form); runBusy(async () => {
+      await apiReq('register', 'POST', p);
+      form.reset();
+      await loadTenants();
+      cvEl('access').hidden=true;
+      cvEl('workspace').hidden=false;
+      setStatus('Cuenta y negocio registrados. Tu sesión es independiente y tus redes sociales todavía requieren autorización de Meta.');
+    }); };
         cvEl('login').onsubmit = e => {
       e.preventDefault();
       const form = e.currentTarget;

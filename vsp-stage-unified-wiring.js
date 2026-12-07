@@ -150,7 +150,39 @@ function attachFlootAuth(app, auth) {
   }
   auth.requireAuth=authenticate;
   auth.requireTenantAccess=access;
-  app.post('/api/comunity/register',(_req,res)=>fail(res,403));
+  // New clients register in Comunity Floot, never in the QA identity store.
+  app.post('/api/comunity/register',async(req,res)=>{
+    const {email,password,name}=req.body||{};
+    if(typeof email!=='string'||typeof password!=='string'||typeof name!=='string'||
+       email.length>254||password.length<12||password.length>256||
+       name.trim().length<2||name.trim().length>140||
+       /@example\.test$/i.test(email))return stageFail(res,400,'registration','INVALID_REGISTRATION');
+    const r=await call('comunity',{operation:'register',email:email.trim().toLowerCase(),password,name:name.trim()});
+    if(r.status!==200||r.data?.ok!==true||!r.data.session){
+      const status=[400,409,503].includes(r.status)?r.status:502;
+      return stageFail(res,status,'registration',r.data?.code||'UPSTREAM_'+r.status);
+    }
+    if(!/^floot_built_app_session=[A-Za-z0-9_.-]+$/.test(r.data.session))
+      return stageFail(res,502,'registration','INVALID_SESSION');
+    const overview=await call('comunity',{operation:'overview',session:r.data.session});
+    if(overview.status!==200||overview.data?.ok!==true||
+       !overview.data.tenants?.some(t=>String(t.id)===String(r.data.tenantId)))
+      return stageFail(res,503,'registration','TENANT_NOT_CONFIRMED');
+    setCookie(res,{source:'comunity',session:r.data.session});
+    return res.set('Cache-Control','no-store').status(201).json({ok:true,tenantId:String(r.data.tenantId)});
+  });
+  // Safe recovery for a legitimate newly-registered account without a tenant,
+  // using its existing Floot identity and creating at most one initial business.
+  app.post('/api/comunity/onboard',authenticate,async(req,res)=>{
+    if(req.vspSession.source!=='comunity')return stageFail(res,403,'onboarding','QA_NOT_ALLOWED');
+    const name=typeof req.body?.name==='string'?req.body.name.trim():'';
+    if(name.length<2||name.length>140)return stageFail(res,400,'onboarding','INVALID_BUSINESS_NAME');
+    if(req.vspSession.tenants.length)return stageFail(res,409,'onboarding','ALREADY_HAS_BUSINESS');
+    const p=parse(req),r=await call('comunity',{operation:'onboard',session:p.session,name});
+    if(r.status!==200||r.data?.ok!==true)
+      return stageFail(res,[400,401,403,409].includes(r.status)?r.status:503,'onboarding',r.data?.code||'UPSTREAM_FAILED');
+    return res.json({ok:true,tenantId:String(r.data.tenantId)});
+  });
   app.post('/api/comunity/login',async(req,res)=>{
     const {email,password}=req.body||{};
     if(typeof email!=='string'||typeof password!=='string'||email.length>254||password.length>1024) return fail(res,400);
