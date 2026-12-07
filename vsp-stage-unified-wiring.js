@@ -291,7 +291,7 @@ function attachFlootAuth(app, auth) {
     app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,(req,res)=>{
       const t=req.vspSession.tenants.find(x=>String(x.id)===req.params.tenantId);
       const arr=Array.isArray(t[key])?t[key]:[];
-      return res.json({ok:true,[key]:key==='pages'?arr.map(p=>({fb_page_id:p.fbPageId,page_name:p.pageName,brand_id:p.brandId})):key==='creations'?arr.map(c=>({id:String(c.id),brand_id:c.brandId,idea:c.idea,fb_caption:c.fbCaption,fb_status:c.fbStatus,cloned_from:c.clonedFrom})):arr});
+      return res.set('Cache-Control','no-store').json({ok:true,[key]:key==='pages'?arr.map(p=>({fb_page_id:p.fbPageId,page_name:p.pageName,brand_id:p.brandId})):key==='creations'?arr.map(c=>({id:String(c.id),brand_id:c.brandId,idea:c.idea,fb_caption:c.fbCaption,fb_status:c.fbStatus,fb_page_id:c.fbPageId||null,image_url:c.imageUrl||null,cloned_from:c.clonedFrom})):arr});
     });
   }
   // Floot is the source of truth for numeric tenant IDs; Render SQL never receives those IDs.

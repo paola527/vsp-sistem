@@ -242,7 +242,7 @@
         <video id="vsp-animate-preview" controls playsinline hidden></video>
         <a id="vsp-animate-download" hidden download="vsp-animacion-5s.mp4">Descargar MP4</a>
       </form>
-      <p id="creative-access" role="status">Conectando con Google…</p>
+      <p id="creative-access" role="status">Editor gráfico local. No es generación de imágenes por IA.</p>
       <div class="split">
         <form id="brief">
           <label>Prompt del anuncio<textarea id="copy" rows="4" maxlength="130" required></textarea><small id="copy-count">0 / 130</small></label>
@@ -439,10 +439,12 @@
 
     function render() {
       const brand = byId('filter').value;
-      byId('filter').replaceChildren(new Option('Todas las cuentas', ''), ...state.brands.map(b => new Option(b, b)));
-      byId('filter').value = state.brands.includes(brand) ? brand : '';
-      byId('form').elements.brand.replaceChildren(...state.brands.map(b => new Option(b, b)));
-      const rows = state.rows.filter(r => !byId('filter').value || r.brand === byId('filter').value);
+      byId('filter').replaceChildren(new Option('Todas las cuentas', ''), ...state.brands.map(b => new Option(b.name, String(b.id))));
+      byId('filter').value = state.brands.some(b=>String(b.id)===brand) ? brand : '';
+      const sel=byId('form').elements.brand, selected=sel.value;
+      sel.replaceChildren(...state.brands.map(b=>new Option(b.name,String(b.id))));
+      if(state.brands.some(b=>String(b.id)===selected))sel.value=selected;
+      const rows = state.rows.filter(r => !byId('filter').value || String(r.brandId) === byId('filter').value);
       const fmt = n => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', currencyDisplay: 'code' }).format(n);
       const cost = rows.reduce((s, r) => s + Number(r.cost || 0), 0);
       byId('spend').textContent = fmt(cost);
@@ -545,7 +547,7 @@
       } catch {/* Preserve only for a transient network failure. */}
     }
     let tenants = [], adminTenants = [], gallery = [], selectedCreation = null, selectedScheduleMode = false, busy = false;
-    const setStatus = m => { cvEl('status').textContent = m; };
+    const setStatus = m => { cvEl('status').textContent = m; byId('status').textContent=m; };
     const cvVal = n => cvEl(n).value;
     const cvFields = f => Object.fromEntries(new FormData(f));
     const tenantSuffix = s => 'tenants/' + encodeURIComponent(cvVal('tenant')) + '/' + s;
@@ -731,7 +733,7 @@
 
     function renderGallery() {
       const b = cvVal('gallery-brand'), p = cvVal('gallery-page'), st = cvVal('gallery-status');
-      const items = gallery.filter(i => (!b || i.brand_id === b) && (!p || i.fb_page_id === p) && (!st || i.fb_status === st));
+      const items = gallery.filter(i => (!b || String(i.brand_id) === b) && (!p || String(i.fb_page_id) === p) && (!st || i.fb_status === st));
       cvEl('creations').replaceChildren();
       if (!items.length) { cvEl('creations').textContent = 'Sin piezas en galería.'; return; }
       const mapSt = { draft: 'Borrador', scheduled: 'Programado', published: 'Publicado', failed: 'Con error' };
@@ -828,12 +830,16 @@
     });
     async function loadTenant() {
       const t = tenants.find(x => String(x.id) === cvVal('tenant'));
+      state={rows:[],brands:[]};byId('new').disabled=true;render();
+      gallery=[];cvEl('creations').replaceChildren();selectedCreation=null;
+      resetVideo();byId('vsp-animate-status').textContent='';
       cvEl('qa-note').hidden = cvVal('tenant') !== 'qa-ommi-001';
       cvEl('plan').textContent = t ? [t.name, t.max_brands == null ? '' : 'Marcas: ' + t.max_brands, t.credits == null ? '' : 'Créditos: ' + t.credits].filter(Boolean).join(' · ') : '';
       cvEl('tenant-content').hidden = !t;
       if (!t) return;
       cvEl('publication').hidden = true;
       const [{ brands }, { pages }] = await Promise.all([apiReq(tenantSuffix('brands')), apiReq(tenantSuffix('pages'))]);
+      t.brands=brands;
       fillList('brands', brands, b => b.name, 'Sin marcas.');
       fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
       fillSelect(byId('vsp-paused-ad-form').elements.brandId,brands,'id',b=>b.name);
@@ -853,7 +859,7 @@
       fillSelect(cvEl('gallery-brand'), [{ id: '', name: 'Todas' }, ...brands], 'id', b => b.name);
       fillSelect(cvEl('gallery-page'), [{ fb_page_id: '', page_name: 'Todas' }, ...pages], 'fb_page_id', lbl);
       if (pages[0]?.fb_page_id && !byId('vsp-paused-ad-form').elements.fbPageId.value) byId('vsp-paused-ad-form').elements.fbPageId.value = pages[0].fb_page_id;
-      await loadGallery();
+      await loadGallery().catch(err=>{cvEl('creations').textContent='Galería no disponible: '+err.message;});
       await loadCalendar().catch(err => {
         byId('new').disabled=true;
         byId('vsp-calendar-status').textContent='Calendario no disponible: '+(err.message||'error STAGE');
@@ -880,7 +886,7 @@
       byId('form').elements.brand.replaceChildren(...brands.map(b=>new Option(b.name,String(b.id))));
       const data=await apiReq('tenants/'+encodeURIComponent(tenantId)+'/calendar');
       if(cvVal('tenant')!==tenantId)return;
-      state={brands:brands.map(b=>b.name),rows:(data.rows||[]).map(v=>({
+      state={brands,rows:(data.rows||[]).map(v=>({
         ...v,brand:String(v.brand||''),scheduled:v.scheduledAt?toLocalInput(v.scheduledAt):''
       }))};
       byId('form').elements.brand.replaceChildren(...brands.map(b=>new Option(b.name,String(b.id))));
@@ -976,7 +982,7 @@
     };
     cvEl('tenant').onchange = () => runBusy(loadTenant);
     cvEl('page').onchange = () => runBusy(loadAgent);
-    cvEl('brand').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('brands'), 'POST', p); e.currentTarget.reset(); await loadTenant(); setStatus('Marca agregada.'); }); };
+    cvEl('brand').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('brands'), 'POST', p); cvEl('brand').reset(); await loadTenants(); setStatus('Marca agregada.'); }); };
         cvEl('isolation').onclick = () => runBusy(async () => {
       const box = cvEl('isolation-result');
       box.textContent = 'Validando aislamiento BT-31 / BT-32...';
@@ -1025,7 +1031,7 @@
     });
     cvEl('agent-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(agentRoute(), 'PUT', { ...p, dailyReplyLimit: Number(p.dailyReplyLimit) }); await loadAgent(); setStatus('Agente guardado.'); }); };
     cvEl('simulate').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const d = await apiReq(agentRoute() + '/simulate', 'POST', p); cvEl('simulation').textContent = d.response || ''; setStatus('Simulación lista.'); }); };
-    byId('vsp-paused-ad-form').onsubmit = e => { e.preventDefault(); const d = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq(tenantSuffix('ads/create-paused'), 'POST', { ...d, dailyBudgetMxn: Number(d.dailyBudgetMxn) }); byId('vsp-paused-ad-result').textContent = `PAUSED · Campaña: ${r.campaignId} · Anuncio: ${r.adId}`; e.currentTarget.reset(); setStatus('Campaña local creada en PAUSED, sin publicación en Meta.'); }); };
+    byId('vsp-paused-ad-form').onsubmit = e => { e.preventDefault(); const d = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq(tenantSuffix('ads/create-paused'), 'POST', { ...d, dailyBudgetMxn: Number(d.dailyBudgetMxn) }); byId('vsp-paused-ad-result').textContent = `Borrador local PAUSED · Campaña: ${r.campaignId} · Sin publicación en Meta`; byId('vsp-paused-ad-form').reset(); setStatus('Campaña local creada en PAUSED, sin publicación en Meta.'); }); };
 
     async function loadAdmin() {
       ({ tenants: adminTenants } = await apiReq('super-admin/tenants'));
@@ -1034,8 +1040,8 @@
       cvEl('admin-form').hidden = !adminTenants.length;
       cvEl('page-limit-admin').hidden = !adminTenants.length;
       fillSelect(cvEl('page-limit-admin').elements.tenantId,adminTenants,'id',t=>t.name);
-      const t = adminTenants.find(x => String(x.id) === sel.value);
-      cvEl('admin-summary').textContent = t ? `Marcas: ${t.brand_count}/${t.max_brands} · Créditos: ${t.credits}` : '';
+      sel.onchange=()=>{const t=adminTenants.find(x=>String(x.id)===sel.value);cvEl('admin-summary').textContent=t?`Marcas: ${t.brand_count}/${t.max_brands} · Créditos: ${t.credits}`:'';};
+      sel.onchange();
     }
     // Real logout (including Floot revocation) and a fresh account switch.
     // No navigation, business deletion, password changes or shared-site storage wipe.
@@ -1062,6 +1068,10 @@
       cvEl('simulate').hidden = true;
       cvEl('publication').hidden = true;
       cvEl('admin-form').hidden = true;
+      cvEl('page-limit-admin').hidden=true;
+      cvEl('admin-form').elements.tenantId.replaceChildren();
+      cvEl('page-limit-admin').elements.tenantId.replaceChildren();
+      byId('vsp-paused-ad-form').reset();byId('vsp-paused-ad-result').textContent='';
       cvEl('tenant-content').hidden = true;
       cvEl('workspace').hidden = true;
       cvEl('access').hidden = false;
@@ -1089,7 +1099,7 @@
     });
     cvEl('page-limit-admin').onsubmit=e=>{e.preventDefault();const p=cvFields(e.currentTarget);runBusy(async()=>{await apiReq('super-admin/tenants/'+encodeURIComponent(p.tenantId)+'/page-limit','POST',{maxPages:Number(p.maxPages)});await loadTenant();setStatus('Cupo de páginas configurado por Súper Admin.');});};
     cvEl('admin-load').onclick = () => runBusy(loadAdmin);
-    cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const t = adminTenants.find(x => String(x.id)===String(p.tenantId)); if(!t)throw new Error('Negocio no autorizado.'); const body = {reason:p.reason,addCredits:Number(p.addCredits),maxBrands:p.maxBrands?Number(p.maxBrands):t.max_brands,expectedMax:t.expectedMax,expectedCredits:t.expectedCredits}; await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); e.currentTarget.reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
+    cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const t = adminTenants.find(x => String(x.id)===String(p.tenantId)); if(!t)throw new Error('Negocio no autorizado.'); const body = {reason:p.reason,addCredits:Number(p.addCredits),maxBrands:p.maxBrands?Number(p.maxBrands):t.max_brands,expectedMax:t.expectedMax,expectedCredits:t.expectedCredits}; await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); cvEl('admin-form').reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
 
     (async () => {
       busy = true;

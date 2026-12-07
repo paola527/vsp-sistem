@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 // ESPN CP-003: stage-only storage, separate from Floot's authoritative identities.
 // Mounted only after real session authentication and tenant membership.
 function createStageCalendarRouter(pool) {
-  const router = express.Router();
+  const router = express.Router({ mergeParams: true });
   let ready;
   const noStore = res => res.set('Cache-Control', 'no-store');
   function ensureDb() {
@@ -29,7 +29,7 @@ function createStageCalendarRouter(pool) {
   const fail = (res,status,code) => noStore(res).status(status).json({ok:false,stage:'calendar',code});
   const ownTenant = req => req.vspSession?.tenants?.find(t=>String(t.id)===String(req.params.tenantId));
   router.get('/', async(req,res)=>{
-    if(!ownTenant(req))return fail(res,403,'TENANT_NOT_AUTHORIZED');
+    if(!ownTenant(req)||req.vspSession?.source==='qa')return fail(res,403,'TENANT_NOT_AUTHORIZED');
     try {
       await ensureDb();
       const {rows}=await pool.query(`
@@ -54,7 +54,7 @@ function createStageCalendarRouter(pool) {
       !['Meta Ads','Instagram','Google Ads','TikTok Ads'].includes(b.network)||
       (scheduled!==null && (!Number.isFinite(scheduled.getTime())||String(b.scheduledAt).length>40))||
       !Number.isSafeInteger(conversions)||conversions<0||conversions>1000000||
-      ![cost,income].every(n=>Number.isFinite(n)&&n>=0&&n<=100000000&&Math.round(n*100)===n*100))
+      ![cost,income].every(n=>Number.isFinite(n)&&n>=0&&n<=100000000&&Math.abs(Math.round(n*100)-n*100)<1e-6))
       return fail(res,400,'INVALID_CAMPAIGN');
     try {
       await ensureDb();
