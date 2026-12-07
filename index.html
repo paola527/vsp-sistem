@@ -232,6 +232,16 @@
     <section id="studio">
       <h2>Crear flyer o video</h2>
       <div id="creative-login"></div>
+      <form id="vsp-animate-form" class="cv-card">
+        <h3>Animación tipográfica (MP4 · 5 segundos)</h3>
+        <p>Generación local en Render STAGE; no utiliza un motor de video IA externo.</p>
+        <label>Texto para el video<textarea name="prompt" minlength="1" maxlength="300" required></textarea></label>
+        <label>Proporción<select name="aspectRatio"><option>1:1</option><option>4:5</option><option>9:16</option></select></label>
+        <button type="submit">Generar MP4 de prueba</button>
+        <p id="vsp-animate-status" role="status"></p>
+        <video id="vsp-animate-preview" controls playsinline hidden></video>
+        <a id="vsp-animate-download" hidden download="vsp-animacion-5s.mp4">Descargar MP4</a>
+      </form>
       <p id="creative-access" role="status">Conectando con Google…</p>
       <div class="split">
         <form id="brief">
@@ -260,6 +270,8 @@
     <section id="publicidad-pausada">
       <h2>Publicidad segura en PAUSED</h2>
       <form id="vsp-paused-ad-form" class="cv-card">
+        <p>Esta operación guarda un borrador local PAUSED. No crea una campaña en Meta sin verificación real.</p>
+        <label>Marca autorizada<select name="brandId" required></select></label>
         <label>ID de cuenta publicitaria<input name="adAccountId" placeholder="act_1234567890" required></label>
         <label>Página de Facebook<input name="fbPageId" placeholder="ID de página" required></label>
         <label>Nombre de la campaña<input name="campaignName" maxlength="160" required></label>
@@ -289,7 +301,7 @@
     <section id="calendario">
       <div class="top">
         <h2>Calendario de campañas</h2>
-        <button type="button" id="new">＋ Registrar campaña</button>
+        <button type="button" id="new" disabled>＋ Registrar campaña</button>
       </div>
       <div class="monthNav">
         <button type="button" id="prevMonth" aria-label="Mes anterior">‹</button>
@@ -303,6 +315,7 @@
         <label>Fecha<input type="date" id="day"></label>
         <button type="button" id="allDays" class="secondary">Ver todas</button>
       </div>
+      <p id="vsp-calendar-status" role="status">Accede a tu negocio para consultar el calendario.</p>
       <h3 id="agendaTitle"></h3>
       <div id="rows"></div>
     </section>
@@ -380,21 +393,14 @@
     byId('vsp-show-all')?.addEventListener('click', () => expandTarget('', true));
     expandTarget(location.hash || '#comunity', false);
 
-    /* Calendario y datos locales */
-    const defaultBrands = ['Marca 1', 'Marca 2'];
-    const seed = [
-      { title: 'Colección de temporada', brand: 'Marca 1', network: 'Instagram', conversions: 0, cost: 4500, income: 13500 },
-      { title: 'Búsqueda de marca', brand: 'Marca 2', network: 'Google Ads', conversions: 0, cost: 3200, income: 12800 }
-    ];
-    const storeKey = 'vsp-sistem.panel.v1';
-    let state = { rows: seed.slice(), brands: defaultBrands.slice() };
-    try {
-      const saved = JSON.parse(localStorage.getItem(storeKey) || 'null');
-      if (saved && Array.isArray(saved.rows)) state = { rows: saved.rows, brands: Array.isArray(saved.brands) && saved.brands.length ? saved.brands : defaultBrands.slice() };
-    } catch {}
-
-    const saveLocal = () => { try { localStorage.setItem(storeKey, JSON.stringify(state)); } catch {} };
+    /* Calendario: no hay datos falsos ni localStorage como autoridad. */
+    let state = { rows: [], brands: [] };
     const pad = n => String(n).padStart(2, '0');
+    const toLocalInput = date => {
+      const d=new Date(date);
+      return Number.isFinite(d.getTime())?
+        [d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')+'T'+pad(d.getHours())+':'+pad(d.getMinutes()):'';
+    };
     const calKey = d => [d.getFullYear(), pad(d.getMonth() + 1), pad(d.getDate())].join('-');
     const nowD = new Date();
     let month = new Date(nowD.getFullYear(), nowD.getMonth(), 1);
@@ -472,8 +478,16 @@
       e.preventDefault();
       const d = Object.fromEntries(new FormData(e.target));
       if (!d.title?.trim()) return;
-      state.rows.unshift({ ...d, title: d.title.trim(), conversions: Number(d.conversions || 0), cost: Number(d.cost || 0), income: Number(d.income || 0) });
-      saveLocal(); render(); byId('modal').close();
+      runBusy(async () => {
+        await apiReq(tenantSuffix('calendar'),'POST',{
+          title:d.title.trim(), brandId:d.brand, network:d.network,
+          scheduledAt:d.scheduled?new Date(d.scheduled).toISOString():null,
+          conversions:Number(d.conversions),cost:Number(d.cost),income:Number(d.income)
+        });
+        await loadCalendar();
+        byId('modal').close();
+        setStatus('Campaña guardada en el calendario STAGE.');
+      });
     };
     render();
     /* Estudio creativo */
@@ -623,6 +637,41 @@
     navLinks.find(a => a.getAttribute('href') === '#tienda')?.addEventListener('click', () => storeView.load());
     // END ESPN CP-003 M34
 
+    let videoBlobUrl=null;
+    function resetVideo() {
+      if(videoBlobUrl){URL.revokeObjectURL(videoBlobUrl);videoBlobUrl=null;}
+      byId('vsp-animate-preview').hidden=true;
+      byId('vsp-animate-download').hidden=true;
+      byId('vsp-animate-preview').removeAttribute('src');
+    }
+    byId('vsp-animate-form').onsubmit=e=>{
+      e.preventDefault();
+      const form=e.currentTarget;
+      runBusy(async()=>{
+        resetVideo();
+        const id=cvVal('tenant');
+        if(!id || id==='qa-ommi-001')throw new Error('Selecciona un negocio autorizado para generar video.');
+        const d=Object.fromEntries(new FormData(form));
+        const response=await fetch(new URL(tenantSuffix('creative/animate-5s'),api),{
+          method:'POST',credentials:'same-origin',cache:'no-store',
+          headers:{'Content-Type':'application/json','Accept':'video/mp4, application/json'},
+          body:JSON.stringify({prompt:d.prompt,aspectRatio:d.aspectRatio}),
+          signal:AbortSignal.timeout(40000)
+        });
+        if(!response.ok || !(response.headers.get('content-type')||'').includes('video/mp4')){
+          const err=await response.json().catch(()=>({}));
+          throw new Error('Video no disponible · HTTP '+response.status+' · '+(err.error||err.code||'Proveedor no configurado'));
+        }
+        const blob=await response.blob();
+        if(!blob.size || blob.size>20000000)throw new Error('Archivo MP4 inválido.');
+        videoBlobUrl=URL.createObjectURL(blob);
+        byId('vsp-animate-preview').src=videoBlobUrl;
+        byId('vsp-animate-preview').hidden=false;
+        byId('vsp-animate-download').href=videoBlobUrl;
+        byId('vsp-animate-download').hidden=false;
+        byId('vsp-animate-status').textContent='MP4 generado en STAGE. Revísalo antes de descargar.';
+      });
+    };
     async function runBusy(fn) {
       if (busy) return;
       busy = true;
@@ -787,6 +836,7 @@
       const [{ brands }, { pages }] = await Promise.all([apiReq(tenantSuffix('brands')), apiReq(tenantSuffix('pages'))]);
       fillList('brands', brands, b => b.name, 'Sin marcas.');
       fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
+      fillSelect(byId('vsp-paused-ad-form').elements.brandId,brands,'id',b=>b.name);
       cvEl('bridge-connect').disabled = !brands.length || cvVal('tenant')==='qa-ommi-001';
       fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
       if(cvVal('tenant')==='qa-ommi-001')renderPageInventory({pages:[],planPageLimit:null});
@@ -804,6 +854,10 @@
       fillSelect(cvEl('gallery-page'), [{ fb_page_id: '', page_name: 'Todas' }, ...pages], 'fb_page_id', lbl);
       if (pages[0]?.fb_page_id && !byId('vsp-paused-ad-form').elements.fbPageId.value) byId('vsp-paused-ad-form').elements.fbPageId.value = pages[0].fb_page_id;
       await loadGallery();
+      await loadCalendar().catch(err => {
+        byId('new').disabled=true;
+        byId('vsp-calendar-status').textContent='Calendario no disponible: '+(err.message||'error STAGE');
+      });
       await loadAgent().catch(err => { cvEl('agent-status').textContent = 'Agente no disponible: HTTP ' + (err.status || 'sin respuesta'); });
     }
 
@@ -814,6 +868,25 @@
       if(tenants.some(t=>String(t.id)===previousTenant))cvEl('tenant').value=previousTenant;
       try {await loadTenant();}
       catch(err){setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
+    }
+
+    async function loadCalendar() {
+      const tenantId=cvVal('tenant');
+      state={rows:[],brands:[]};byId('new').disabled=true;render();
+      if(!tenantId){byId('vsp-calendar-status').textContent='Selecciona un negocio autorizado.';return;}
+      const t=tenants.find(v=>String(v.id)===String(tenantId));
+      if(!t){byId('vsp-calendar-status').textContent='Negocio no autorizado.';return;}
+      const brands=(t.brands||[]).filter(b=>b.id&&b.name);
+      byId('form').elements.brand.replaceChildren(...brands.map(b=>new Option(b.name,String(b.id))));
+      const data=await apiReq('tenants/'+encodeURIComponent(tenantId)+'/calendar');
+      if(cvVal('tenant')!==tenantId)return;
+      state={brands:brands.map(b=>b.name),rows:(data.rows||[]).map(v=>({
+        ...v,brand:String(v.brand||''),scheduled:v.scheduledAt?toLocalInput(v.scheduledAt):''
+      }))};
+      byId('form').elements.brand.replaceChildren(...brands.map(b=>new Option(b.name,String(b.id))));
+      byId('new').disabled=!brands.length || tenantId==='qa-ommi-001';
+      byId('vsp-calendar-status').textContent='Calendario persistido en Render STAGE · '+state.rows.length+' registros.';
+      render();
     }
 
     function showReset(show){
@@ -968,8 +1041,11 @@
     // No navigation, business deletion, password changes or shared-site storage wipe.
     function resetComunitySessionUI() {
       storeView.reset();
+      resetVideo();byId('vsp-animate-status').textContent='';
+      state={rows:[],brands:[]};byId('new').disabled=true;byId('vsp-calendar-status').textContent='Accede a tu negocio para consultar el calendario.';render();
       tenants = []; adminTenants = []; gallery = [];
       selectedCreation = null; selectedScheduleMode = false;
+      byId('vsp-paused-ad-form').elements.brandId.replaceChildren();
       for (const id of ['tenant','page','bridge-brand','gallery-brand','gallery-page','publication-page']) {
         const el = cvEl(id); if(el)el.replaceChildren();
       }

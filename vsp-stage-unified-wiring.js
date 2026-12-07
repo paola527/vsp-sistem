@@ -296,6 +296,8 @@ function attachFlootAuth(app, auth) {
   }
   // Floot is the source of truth for numeric tenant IDs; Render SQL never receives those IDs.
   const base='/api/comunity/tenants/:tenantId';
+  // Authenticated tenant-scoped STAGE calendar. Floot business records remain untouched.
+  app.use(base+'/calendar',authenticate,access,require('./comunity/stage-calendar').createStageCalendarRouter(app.locals.vspQaPool));
   const qa=req=>req.vspSession.source==='qa'&&req.params.tenantId==='qa-ommi-001';
   const current=req=>req.vspSession.tenants.find(t=>String(t.id)===String(req.params.tenantId));
   const hasBrand=(req,id)=>current(req)?.brands?.some(b=>String(b.id)===String(id));
