@@ -36,7 +36,7 @@ test('M34 no session or malformed catalog does not display offers', async () => 
 });
 test('M34 logout invalidates pending catalog requests', async () => {
   let resolve;
-  const f=fixture(()=>new Promise(r=>{resolve=r;}));
+  const f=fixture(route=>route==='store/catalog' ? new Promise(r=>{resolve=r;}) : Promise.resolve({ok:true,mode:'test',enabled:false,grantsCredits:false}));
   const pending=f.view.load();
   f.view.reset();
   resolve(getStoreCatalog());
