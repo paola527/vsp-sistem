@@ -494,7 +494,7 @@
           cache: 'no-store', signal: ctrl.signal
         });
         const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.ok) throw Object.assign(new Error(data?.error || 'Error en STAGE.'), { status: res.status });
+        if (!res.ok || !data?.ok) throw Object.assign(new Error([`HTTP ${res.status}`, data?.stage, data?.code, data?.error || 'Error en STAGE.'].filter(Boolean).join(' · ')), { status: res.status, stage: data?.stage, code: data?.code });
         return data;
       } catch (err) {
         if (err?.name === 'AbortError') throw new Error('STAGE tardó más de 40 s.');
