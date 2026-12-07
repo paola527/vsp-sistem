@@ -273,7 +273,10 @@
 
     <section id="tienda">
       <h2>Tienda VSP</h2>
-      <p>Revisa marcas, créditos y disponibilidad desde Comunity VSP sin salir del panel.</p>
+      <p>Planes mensuales y cupos de creación. Consulta la propuesta comercial desde tu sesión autorizada.</p>
+      <button type="button" id="vsp-store-load">Consultar planes</button>
+      <p id="vsp-store-status" role="status" aria-live="polite">Inicia sesión para consultar los planes.</p>
+      <div id="vsp-store-plans" class="cv-grid"></div>
     </section>
 
     <div class="cards">
@@ -555,6 +558,70 @@
         clearTimeout(timer);
       }
     }
+
+    // ESPN CP-003 M34: consume the authenticated catalog, never grant credits client-side.
+    function createStoreView({ request, el, doc, authenticated }) {
+      let revision = 0;
+      const plans = el('vsp-store-plans'), status = el('vsp-store-status'), button = el('vsp-store-load');
+      function reset() {
+        revision++;
+        plans.replaceChildren();
+        status.textContent = 'Inicia sesión para consultar los planes.';
+        button.disabled = false;
+      }
+      async function load() {
+        const current = ++revision;
+        plans.replaceChildren();
+        if (!authenticated()) {
+          status.textContent = 'Inicia sesión en Comunity VSP para consultar los planes.';
+          button.disabled = false;
+          return;
+        }
+        button.disabled = true;
+        status.textContent = 'Consultando catálogo…';
+        try {
+          const data = await request('store/catalog');
+          if (current !== revision || !authenticated()) return;
+          if (data.currency !== 'MXN' || data.interval !== 'month' ||
+              data.pricingStatus !== 'proposal' || data.checkoutAvailable !== false ||
+              !Array.isArray(data.plans) || !data.plans.length ||
+              !data.plans.every(p => typeof p.id === 'string' &&
+                [p.priceMinor, p.flyers, p.animations].every(n => Number.isSafeInteger(n) && n >= 0))) {
+            throw new Error('Catálogo no compatible; contratación bloqueada.');
+          }
+          const money = new Intl.NumberFormat('es-MX', { style: 'currency', currency: data.currency });
+          const cards = data.plans.map(plan => {
+            const card = doc.createElement('article');
+            card.className = 'cv-card';
+            const heading = doc.createElement('h3');
+            heading.textContent = 'Plan ' + money.format(plan.priceMinor / 100) + ' MXN / mes';
+            const quota = doc.createElement('p');
+            quota.textContent = plan.flyers + ' flyers · ' + plan.animations + ' animaciones al mes';
+            const purchase = doc.createElement('button');
+            purchase.type = 'button';
+            purchase.disabled = true;
+            purchase.textContent = 'Contratación TEST pendiente';
+            card.append(heading, quota, purchase);
+            return card;
+          });
+          plans.replaceChildren(...cards);
+          status.textContent = 'Precios de propuesta. Stripe TEST aún no está validado; no se realizará ningún cobro.';
+        } catch (err) {
+          if (current !== revision) return;
+          plans.replaceChildren();
+          status.textContent = err.message || 'No se pudo consultar el catálogo.';
+        } finally {
+          if (current === revision) button.disabled = false;
+        }
+      }
+      button.addEventListener('click', load);
+      return { load, reset };
+    }
+    const storeView = createStoreView({
+      request: apiReq, el: byId, doc: document, authenticated: () => !cvEl('workspace').hidden
+    });
+    navLinks.find(a => a.getAttribute('href') === '#tienda')?.addEventListener('click', () => storeView.load());
+    // END ESPN CP-003 M34
 
     async function runBusy(fn) {
       if (busy) return;
@@ -900,6 +967,7 @@
     // Real logout (including Floot revocation) and a fresh account switch.
     // No navigation, business deletion, password changes or shared-site storage wipe.
     function resetComunitySessionUI() {
+      storeView.reset();
       tenants = []; adminTenants = []; gallery = [];
       selectedCreation = null; selectedScheduleMode = false;
       for (const id of ['tenant','page','bridge-brand','gallery-brand','gallery-page','publication-page']) {
@@ -958,6 +1026,7 @@
           cvEl('access').hidden = true;
           cvEl('workspace').hidden = false;
           setStatus('Sesión autenticada en STAGE.');
+          if (location.hash === '#tienda') void storeView.load();
         } catch(err) {
           if(err.status!==401) throw err;
           cvEl('access').hidden = false;
