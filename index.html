@@ -1050,7 +1050,7 @@
       setStatus('Se actualizaron las páginas verificadas asociadas a este negocio.');
     });
     cvEl('agent-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(agentRoute(), 'PUT', { ...p, dailyReplyLimit: Number(p.dailyReplyLimit) }); await loadAgent(); setStatus('Agente guardado.'); }); };
-    cvEl('simulate').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const d = await apiReq(agentRoute() + '/simulate', 'POST', p); cvEl('simulation').textContent = d.response || ''; setStatus('Simulación lista.'); }); };
+    cvEl('simulate').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const d = await apiReq(agentRoute() + '/simulate', 'POST', {...p, engine:'gemini'}); cvEl('simulation').textContent = d.response || ''; setStatus('Simulación lista.'); }); };
     byId('vsp-paused-ad-form').onsubmit = e => { e.preventDefault(); const d = cvFields(e.currentTarget); runBusy(async () => { const r = await apiReq(tenantSuffix('ads/create-paused'), 'POST', { ...d, dailyBudgetMxn: Number(d.dailyBudgetMxn) }); byId('vsp-paused-ad-result').textContent = `Borrador local PAUSED · Campaña: ${r.campaignId} · Sin publicación en Meta`; byId('vsp-paused-ad-form').reset(); setStatus('Campaña local creada en PAUSED, sin publicación en Meta.'); }); };
 
     async function loadAdmin() {
