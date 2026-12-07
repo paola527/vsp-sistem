@@ -150,6 +150,8 @@ function attachFlootAuth(app, auth) {
   }
   auth.requireAuth=authenticate;
   auth.requireTenantAccess=access;
+  // M34: authenticated, read-only commercial proposal. M35 remains disabled.
+  app.get('/api/comunity/store/catalog',authenticate,require('./comunity/store-catalog').storeCatalogHandler);
   // New clients register in Comunity Floot, never in the QA identity store.
   app.post('/api/comunity/register',async(req,res)=>{
     const {email,password,name}=req.body||{};

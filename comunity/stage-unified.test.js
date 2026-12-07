@@ -84,6 +84,13 @@ test('ESPN STAGE: real Express integration, strict roles, tenant isolation, QA p
     const noAuthority = 'comunity.floot_built_app_session=noauthority_token';
     const qa = 'qa.floot_built_app_session=qa_token';
 
+    assert.equal((await request('GET', '/api/comunity/store/catalog')).status, 401);
+    const store = await request('GET', '/api/comunity/store/catalog', tenant);
+    assert.equal(store.status, 200);
+    assert.equal(store.data.checkoutAvailable, false);
+    assert.equal(store.data.pricingStatus, 'proposal');
+    assert.deepEqual(store.data.plans.map(p => p.priceMinor), [19900, 39900]);
+
     assert.equal((await request('GET', '/api/comunity/super-admin/tenants')).status, 401);
     assert.equal((await request('GET', '/api/comunity/super-admin/tenants', tenant)).status, 403);
     assert.equal((await request('GET', '/api/comunity/super-admin/tenants', noAuthority)).status, 503);
