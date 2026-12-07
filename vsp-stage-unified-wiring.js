@@ -347,6 +347,8 @@ function attachFlootAuth(app, auth) {
   app.put(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'save'));
   app.post(base+'/page-agents/:fbPageId/simulate',authenticate,access,(req,res)=>agent(req,res,'simulate'));
   app.use(base,authenticate,access,(req,res,next)=>{
+    // OAuth route is registered below; let the exact authorized endpoint proceed.
+    if(req.method==='POST'&&req.path==='/meta/connect')return next();
     if(req.method==='POST'&&['/creative/animate-5s','/creative/gemini-prompt'].includes(req.path)){
       if(qa(req)&&req.path==='/creative/animate-5s')return stageFail(res,403,'qa','QA_VIDEO_DISABLED');
       return next();
