@@ -432,6 +432,7 @@ function attachFlootAuth(app, auth) {
       return stageFail(res,403,'meta_oauth','MEMBERSHIP_OR_BRAND_REVOKED');
     const version=metaVersion();
     let pages=[];
+    const instagram=new Map();
     try{
       const tokenParams=new URLSearchParams({client_id:process.env.META_APP_ID,
         client_secret:process.env.META_APP_SECRET,redirect_uri:metaRedirect,code});
@@ -444,7 +445,6 @@ function attachFlootAuth(app, auth) {
       if(!token)return stageFail(res,502,'meta_oauth','META_TOKEN_MISSING');
       let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,instagram_business_account{id,username}&limit=100';
       const collected=new Map();
-      const instagram=new Map();
       for(let n=0;next&&n<10;n++){
         const url=new URL(next);
         if(url.protocol!=='https:'||url.hostname!=='graph.facebook.com'||
