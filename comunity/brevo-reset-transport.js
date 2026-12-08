@@ -1,7 +1,7 @@
 'use strict';
 // STAGE-only Brevo transport. The caller retains ownership of reset codes.
 async function sendResetEmail({email,code}, {env=process.env, fetchImpl=globalThis.fetch}={}) {
-  const key=env.BREVO_API_KEY, sender=env.BREVO_SENDER_EMAIL;
+  const key=env.VSP_RESET_MAIL_API_KEY, sender=env.BREVO_SENDER_EMAIL;
   const validEmail=v=>typeof v==='string'&&v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
   if(!key||!validEmail(sender)) return {ok:false,code:'BREVO_NOT_CONFIGURED'};
   if(!validEmail(email)||typeof code!=='string'||!/^\d{8}$/.test(code)) return {ok:false,code:'INVALID_RESET_MAIL'};
