@@ -242,6 +242,18 @@ function attachFlootAuth(app, auth, geminiApiKey) {
   app.post('/api/comunity/ommi-transfer/accept',...transfer('transfer_accept'));
   app.post('/api/comunity/ommi-transfer/verify',...transfer('transfer_verify'));
   app.post('/api/comunity/ommi-transfer/finalize',...transfer('transfer_finalize',true));
+  // Private transport, callable only by the existing Comunity authority.
+  app.post('/api/internal/comunity/password-reset-mail',async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    const secret=process.env.VSP_SOCIAL_BRIDGE_SECRET||'';
+    const supplied=String(req.headers['x-vsp-stage-secret']||'');
+    const a=Buffer.from(secret),b=Buffer.from(supplied);
+    if(a.length<32)return res.status(503).json({ok:false});
+    if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({ok:false});
+    const result=await require('./comunity/brevo-reset-transport').sendResetEmail(req.body||{});
+    console.info(JSON.stringify({event:'password_reset_mail',accepted:result.ok,code:result.ok?'ACCEPTED':result.code}));
+    return res.status(result.ok?200:502).json({ok:result.ok});
+  });
   // Password recovery is strictly routed to the Comunity identity authority.
   // Public response never reveals account existence or exposes reset codes.
   app.post('/api/comunity/password-reset/request',async(req,res)=>{
