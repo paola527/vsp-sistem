@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const { getStoreCatalog } = require('./store-catalog');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const source = html.slice(html.indexOf('    function createStoreView('), html.indexOf('    const storeView = createStoreView('));
-const createStoreView = vm.runInNewContext(source + '\ncreateStoreView');
+const createStoreView = vm.runInNewContext(source + '\ncreateStoreView', { URL });
 function fixture(request, authenticated = () => true) {
   const node = () => ({children: [], textContent:'', disabled:false, append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},addEventListener(name, fn){this[name]=fn;}});
   const els = Object.fromEntries(['vsp-store-plans','vsp-store-status','vsp-store-load'].map(id=>[id,node()]));
