@@ -25,7 +25,7 @@ function mountMetaWebhook(app, { env = process.env, logger = console, dispatch }
     let body;
     try { body = JSON.parse(req.body.toString('utf8')); }
     catch { return res.sendStatus(400); }
-    if (!body || body.object !== 'page' || !Array.isArray(body.entry))
+    if (!body || !['page','instagram'].includes(body.object) || !Array.isArray(body.entry))
       return res.sendStatus(400);
     const events = extractMetaEvents(body);
     logger.info(JSON.stringify({ event: 'stage_meta_webhook_diagnostic', comments: events.filter(x => x.channel === 'comment').length, messenger: events.filter(x => x.channel === 'messenger').length, automaticReplies: Boolean(dispatch && env.VSP_META_AGENT_REPLIES_ENABLED === 'true') }));
