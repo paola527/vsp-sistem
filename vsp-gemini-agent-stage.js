@@ -57,6 +57,26 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     }
   });
 
+  // Internal provider, not a public route: credit authority must settle each request.
+  router.generateFlyerImage = async ({idea, aspectRatio = '1:1'}) => {
+    if (typeof idea !== 'string' || !idea.trim() || idea.length > 2000 || !['1:1','4:5','9:16','16:9'].includes(aspectRatio))
+      throw Object.assign(new Error('INVALID_FLYER_INPUT'), {status:400});
+    const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    const model = process.env.VSP_GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+    if (!key || !/^gemini-[a-z0-9.-]+$/.test(model)) throw Object.assign(new Error('IMAGE_PROVIDER_NOT_CONFIGURED'), {status:503});
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
+      method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({contents:[{parts:[{text:'Genera una imagen de flyer publicitario. Proporción '+aspectRatio+'. '+idea.trim()}]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio}}})
+    });
+    if(!response.ok) throw Object.assign(new Error('IMAGE_PROVIDER_HTTP_'+response.status),{status:502});
+    const data=await response.json();
+    const image=data?.candidates?.flatMap(c=>c.content?.parts||[]).find(p=>p.inlineData?.data)?.inlineData;
+    if(!image || !['image/png','image/jpeg','image/webp'].includes(image.mimeType) || typeof image.data!=='string' || image.data.length>12000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data))
+      throw Object.assign(new Error('INVALID_IMAGE_PROVIDER_RESPONSE'),{status:502});
+    return {mimeType:image.mimeType,base64:image.data};
+  };
+
   router.post('/tenants/:tenantId/creative/animate-5s', async (req, res) => {
     const { prompt = '', aspectRatio = '1:1', fbPageId = '' } = req.body || {};
     if (!prompt.trim()) return fail(res, 400, 'Falta prompt para animar 5 segundos.');
