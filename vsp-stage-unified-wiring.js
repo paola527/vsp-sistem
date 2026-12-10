@@ -420,6 +420,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       return stageFail(res,[400,503].includes(e?.status)?e.status:502,'creative_provider','IMAGE_GENERATION_FAILED');
     }
   });
+  require('./comunity/stage-video').attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail});
   for(const op of ['approve','save']){
     app.post(base+'/creative/flyer/:creationId/'+op,authenticate,access,(req,res)=>{
       if(req.vspSession.source!=='comunity')return stageFail(res,403,'creative','LIVE_SOURCE_REQUIRED');

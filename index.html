@@ -233,11 +233,12 @@
       <h2>Crear flyer o video</h2>
       <div id="creative-login"></div>
       <form id="vsp-animate-form" class="cv-card">
-        <h3>Animación tipográfica (MP4 · 5 segundos)</h3>
-        <p>Generación local en Render STAGE; no utiliza un motor de video IA externo.</p>
+        <h3>Animación IA de flyer (MP4 · 5 segundos)</h3>
+        <p id="vsp-video-config">Verificando proveedor y tarifa autorizada.</p>
+        <label>Flyer aprobado<select id="vsp-video-source" required></select></label>
         <label>Texto para el video<textarea name="prompt" minlength="1" maxlength="300" required></textarea></label>
-        <label>Proporción<select name="aspectRatio"><option>1:1</option><option>4:5</option><option>9:16</option></select></label>
-        <button type="submit">Generar MP4 de prueba</button>
+        <label>Proporción<select name="aspectRatio"><option>9:16</option><option>16:9</option></select></label>
+        <button id="vsp-video-start" type="submit" disabled>Animar imagen</button><button id="vsp-video-regenerate" type="button" disabled>Regenerar video</button><button id="vsp-video-approve" type="button" disabled>Aprobar video</button><button id="vsp-video-save" type="button" disabled>Guardar video en galería</button>
         <p id="vsp-animate-status" role="status"></p>
         <video id="vsp-animate-preview" controls playsinline hidden></video>
         <a id="vsp-animate-download" hidden download="vsp-animacion-5s.mp4">Descargar MP4</a>
@@ -545,7 +546,7 @@
         item.approved=result.approved===true;if(op==='save')item.saved=result.saved===true;
         updateCreativeCredits(item.tenant,result.credits);
         byId('hint').textContent=op==='save'?'Guardado en galería.':'Aprobación registrada.';
-        if(op==='save')await loadGallery();
+        if(op==='save')await loadGallery();else refreshVideoSources();
       }catch(e){if(epoch===studioEpoch)byId('hint').textContent=e.message;}
       finally{if(epoch===studioEpoch){studioBusy=false;syncStudio();}}
     }
@@ -681,41 +682,70 @@
     navLinks.find(a => a.getAttribute('href') === '#tienda')?.addEventListener('click', () => storeView.load());
     // END ESPN CP-003 M34
 
-    let videoBlobUrl=null;
-    function resetVideo() {
-      if(videoBlobUrl){URL.revokeObjectURL(videoBlobUrl);videoBlobUrl=null;}
-      byId('vsp-animate-preview').hidden=true;
-      byId('vsp-animate-download').hidden=true;
-      byId('vsp-animate-preview').removeAttribute('src');
+    let videoJob=null,videoEpoch=0,videoBusy=false,videoEnabled=false;
+    const videoForm=byId('vsp-animate-form'),videoStatus=byId('vsp-animate-status');
+    function syncVideo(){
+      const available=videoEnabled&&!!byId('vsp-video-source').value;
+      byId('vsp-video-start').disabled=videoBusy||!available;
+      byId('vsp-video-regenerate').disabled=videoBusy||!available||!videoJob||!['ready','failed'].includes(videoJob.state);
+      byId('vsp-video-approve').disabled=videoBusy||videoJob?.state!=='ready'||videoJob.approved;
+      byId('vsp-video-save').disabled=videoBusy||!videoJob?.approved||videoJob.saved;
+      for(const el of videoForm.querySelectorAll('select,textarea'))el.disabled=videoBusy;
     }
-    byId('vsp-animate-form').onsubmit=e=>{
-      e.preventDefault();
-      const form=e.currentTarget;
-      runBusy(async()=>{
-        resetVideo();
-        const id=cvVal('tenant');
-        if(!id || id==='qa-ommi-001')throw new Error('Selecciona un negocio autorizado para generar video.');
-        const d=Object.fromEntries(new FormData(form));
-        const response=await fetch(new URL(tenantSuffix('creative/animate-5s'),api),{
-          method:'POST',credentials:'same-origin',cache:'no-store',
-          headers:{'Content-Type':'application/json','Accept':'video/mp4, application/json'},
-          body:JSON.stringify({prompt:d.prompt,aspectRatio:d.aspectRatio}),
-          signal:AbortSignal.timeout(40000)
-        });
-        if(!response.ok || !(response.headers.get('content-type')||'').includes('video/mp4')){
-          const err=await response.json().catch(()=>({}));
-          throw new Error('Video no disponible · HTTP '+response.status+' · '+(err.error||err.code||'Proveedor no configurado'));
+    function resetVideo(){
+      videoEpoch++;videoJob=null;videoBusy=false;videoEnabled=false;
+      byId('vsp-animate-preview').hidden=true;byId('vsp-animate-preview').removeAttribute('src');
+      byId('vsp-animate-download').hidden=true;byId('vsp-animate-download').removeAttribute('href');
+      byId('vsp-video-source').replaceChildren();syncVideo();
+    }
+    function refreshVideoSources(){
+      const rows=gallery.filter(c=>c.approved===true&&c.image_url&&!c.video_url).map(c=>({id:String(c.id),name:c.idea||'Flyer'}));
+      if(studio?.approved&&studio.tenant===cvVal('tenant')&&!rows.some(c=>c.id===studio.id))rows.push({id:studio.id,name:'Flyer aprobado actual'});
+      fillSelect(byId('vsp-video-source'),rows,'id',r=>r.name);syncVideo();
+    }
+    async function loadVideoConfig(){
+      const tenant=cvVal('tenant'),epoch=videoEpoch;
+      try{const d=await apiReq('tenants/'+encodeURIComponent(tenant)+'/creative/video/config');if(epoch!==videoEpoch)return;
+      videoEnabled=d.enabled===true;byId('vsp-video-config').textContent=videoEnabled?'Costo: '+d.cost+' créditos por video exitoso.':'Motor pendiente de habilitación y tarifa autorizada.';}
+      catch{if(epoch!==videoEpoch)return;videoEnabled=false;byId('vsp-video-config').textContent='Proveedor no disponible.';}
+      refreshVideoSources();
+    }
+    async function generateVideo(regenerate=false){
+      if(videoBusy||!videoEnabled||!videoForm.reportValidity())return;
+      const tenant=cvVal('tenant'),epoch=videoEpoch;
+      if(regenerate||!videoJob)videoJob={tenant,requestId:crypto.randomUUID(),creationId:byId('vsp-video-source').value,prompt:videoForm.elements.prompt.value.trim(),aspectRatio:videoForm.elements.aspectRatio.value,state:'new'};
+      const job=videoJob;videoBusy=true;syncVideo();
+      try{
+        const base='tenants/'+encodeURIComponent(tenant)+'/creative/video';
+        let d=job.state==='new'?await apiReq(base,'POST',job,45000):await apiReq(base+'/'+job.requestId,'GET',undefined,45000);
+        for(let n=0;n<60;n++){
+          if(epoch!==videoEpoch)return;
+          job.state=d.state;videoStatus.textContent='Estado: '+d.state;
+          if(d.state==='ready'){
+            if(!d.id||!/^data:video\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(d.videoUrl||''))throw Error('MP4 inválido.');
+            job.id=String(d.id);byId('vsp-animate-preview').src=d.videoUrl;byId('vsp-animate-preview').hidden=false;byId('vsp-animate-download').href=d.videoUrl;byId('vsp-animate-download').hidden=false;
+            updateCreativeCredits(tenant,d.credits);videoStatus.textContent='Video generado. Aprueba para guardar.';break;
+          }
+          if(!['processing','starting'].includes(d.state))break;
+          await new Promise(r=>setTimeout(r,3000));if(epoch!==videoEpoch)return;
+          d=await apiReq(base+'/'+job.requestId,'GET',undefined,45000);
         }
-        const blob=await response.blob();
-        if(!blob.size || blob.size>20000000)throw new Error('Archivo MP4 inválido.');
-        videoBlobUrl=URL.createObjectURL(blob);
-        byId('vsp-animate-preview').src=videoBlobUrl;
-        byId('vsp-animate-preview').hidden=false;
-        byId('vsp-animate-download').href=videoBlobUrl;
-        byId('vsp-animate-download').hidden=false;
-        byId('vsp-animate-status').textContent='MP4 generado en STAGE. Revísalo antes de descargar.';
-      });
-    };
+      }catch(e){if(epoch===videoEpoch)videoStatus.textContent=e.message+' · Reintenta con Animar imagen para consultar la misma solicitud.';}
+      finally{if(epoch===videoEpoch){videoBusy=false;syncVideo();}}
+    }
+    videoForm.onsubmit=e=>{e.preventDefault();void generateVideo();};
+    byId('vsp-video-regenerate').onclick=()=>void generateVideo(true);
+    async function videoAction(op){
+      if(videoBusy||!videoJob?.id||videoJob.tenant!==cvVal('tenant'))return;
+      const job=videoJob,epoch=videoEpoch;videoBusy=true;syncVideo();
+      try{const d=await apiReq('tenants/'+encodeURIComponent(job.tenant)+'/creative/flyer/'+encodeURIComponent(job.id)+'/'+op,'POST',{});
+       if(epoch!==videoEpoch)return;job.approved=d.approved===true;if(op==='save'){job.saved=d.saved===true;await loadGallery();}videoStatus.textContent=op==='save'?'Video guardado.':'Video aprobado.';
+      }catch(e){if(epoch===videoEpoch)videoStatus.textContent=e.message;}
+      finally{if(epoch===videoEpoch){videoBusy=false;syncVideo();}}
+    }
+    byId('vsp-video-approve').onclick=()=>void videoAction('approve');
+    byId('vsp-video-save').onclick=()=>void videoAction('save');
+    byId('vsp-video-source').onchange=syncVideo;
     async function runBusy(fn) {
       if (busy) return;
       busy = true;
@@ -787,6 +817,7 @@
         if (c.image_url && /^(https?:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(c.image_url)) {
           const img = document.createElement('img'); img.src = c.image_url; img.alt = 'Vista previa'; card.append(img);
         }
+        if(c.video_url&&/^data:video\/mp4;base64,/.test(c.video_url)){const v=document.createElement('video');v.controls=true;v.playsInline=true;v.preload='none';v.src=c.video_url;card.append(v);}
         const cl = document.createElement('button'); cl.type = 'button'; cl.textContent = 'Clonar como borrador';
         cl.onclick = () => runBusy(async () => { await apiReq(tenantSuffix('creations/' + encodeURIComponent(c.id) + '/clone'), 'POST'); await loadGallery(); setStatus('Clonada sin gastar créditos.'); });
         card.append(cl);
@@ -800,7 +831,7 @@
       }
     }
 
-    async function loadGallery() { ({ creations: gallery } = await apiReq(tenantSuffix('creations'))); renderGallery(); }
+    async function loadGallery() { ({ creations: gallery } = await apiReq(tenantSuffix('creations'))); renderGallery(); refreshVideoSources(); }
     for (const f of ['gallery-brand', 'gallery-page', 'gallery-status']) cvEl(f).onchange = renderGallery;
 
     byId('vsp-save-gallery').onclick=()=>void studioAction('save');
@@ -871,7 +902,7 @@
       cvEl('publication').hidden = true;
       const [{ brands }, { pages }] = await Promise.all([apiReq(tenantSuffix('brands')), apiReq(tenantSuffix('pages'))]);
       t.brands=brands;
-      fillSelect(byId('creative-brand'),brands,'id',b=>b.name);syncStudio();
+      fillSelect(byId('creative-brand'),brands,'id',b=>b.name);syncStudio();void loadVideoConfig();
       fillList('brands', brands, b => b.name, 'Sin marcas.');
       fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
       fillSelect(byId('vsp-paused-ad-form').elements.brandId,brands,'id',b=>b.name);

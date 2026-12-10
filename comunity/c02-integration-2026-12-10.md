@@ -1,0 +1,2 @@
+# C02 — 2026-12-10
+C01 commit 16a0c0c deployed live. C02 existing Omni adapter reused; no paid generation enabled. New authenticated job routes, persistent Floot jobs, reuse approval/receipt/gallery authority, preview, regenerate, save, credits settlement on verified MP4. Pending: confirm real model API contract, availability, explicit tariff, ffprobe runtime availability, actual generation and concurrent/timeout recovery checks. No new credentials or user records. No charge made. Existing typographic endpoint retained for compatibility only, not used by C02 UI.
