@@ -10,7 +10,7 @@ function createStageApp() {
     : null;
   // Stripe signatures require the exact raw bytes, before any JSON parser.
   require('./comunity/stripe-test').mountWebhook(app, pool);
-  require('./comunity/stage-meta-webhook').mountMetaWebhook(app);
+  require('./comunity/stage-meta-webhook').mountMetaWebhook(app, { dispatch: require('./comunity/stage-agent-dispatch').createDispatcher({ pool, generate: require('./vsp-stage-unified-wiring').simulateWithGemini }) });
   app.use(express.json({ limit: '15mb' }));
 
   attachUnifiedStage({
