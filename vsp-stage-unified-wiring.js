@@ -95,7 +95,7 @@ async function simulateWithGemini({config,message,key,model='gemini-2.5-flash',p
   }catch{return {status:502,code:'GEMINI_UNAVAILABLE'};}
 }
 
-function attachFlootAuth(app, auth, geminiApiKey) {
+function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   const origins = {
     qa: 'https://6d07ca3a-9bee-490b-9f3a-74384856a775.sandbox.floot.app',
     comunity: 'https://7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app'
@@ -392,6 +392,29 @@ function attachFlootAuth(app, auth, geminiApiKey) {
     if(forbidQa(req,res))return;
     return forward(req,res,'action',{payload:{action:'create_brand',tenantId:req.params.tenantId,name:String(req.body?.name||'').trim()}});
   });
+  // The image provider is internal; all successful images settle through Floot.
+  app.post(base+'/creative/flyer',authenticate,access,async(req,res)=>{
+    if(req.vspSession.source!=='comunity')return stageFail(res,403,'creative','LIVE_SOURCE_REQUIRED');
+    const b=req.body||{},tenant=current(req),brandId=String(b.brandId||'');
+    const idea=typeof b.idea==='string'?b.idea.trim():'',aspectRatio=b.aspectRatio,requestId=b.requestId;
+    if(!hasBrand(req,brandId)||!idea||idea.length>2000||
+      !['1:1','4:5','9:16','16:9'].includes(aspectRatio)||
+      typeof requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))
+      return stageFail(res,400,'creative','INVALID_FLYER_INPUT');
+    if(!Number.isInteger(tenant.credits)||tenant.credits<1)
+      return stageFail(res,409,'creative','INSUFFICIENT_CREDITS');
+    try{
+      const image=await geminiRouter.generateFlyerImage({idea,aspectRatio});
+      const imageUrl='data:'+image.mimeType+';base64,'+image.base64;
+      const p=parse(req);
+      const result=await call('comunity',{operation:'flyer_commit',session:p.session,tenantId:req.params.tenantId,brandId,requestId,idea,aspectRatio,imageUrl});
+      if(result.status!==200||result.data?.ok!==true)
+        return stageFail(res,[400,401,403,404,409,429].includes(result.status)?result.status:502,'creative_settlement',result.data?.code||'UPSTREAM_'+result.status);
+      return res.set('Cache-Control','no-store').json({ok:true,id:result.data.id,credits:result.data.credits,imageUrl,requestId,replayed:result.data.replayed===true});
+    }catch(e){
+      return stageFail(res,[400,503].includes(e?.status)?e.status:502,'creative_provider','IMAGE_GENERATION_FAILED');
+    }
+  });
   app.post(base+'/creations',authenticate,access,(req,res)=>{
     if(forbidQa(req,res))return;
     const b=req.body||{};
@@ -657,7 +680,8 @@ function attachUnifiedStage({ app, pool, bridgeBaseUrl, bridgeToken, geminiApiKe
   app.locals.vspAuth = auth;
   app.locals.vspQaPool = pool;
   app.locals.vspFlootAuthoritative = true;
-  attachFlootAuth(app, auth, geminiApiKey);
+  const geminiRouter = createGeminiAgentStageRouter({ pool, geminiApiKey });
+  attachFlootAuth(app, auth, geminiApiKey, geminiRouter);
 
   const protectedRouter = express.Router();
   const guardedPaths = [
@@ -700,7 +724,7 @@ function attachUnifiedStage({ app, pool, bridgeBaseUrl, bridgeToken, geminiApiKe
   });
 
   protectedRouter.use(createComunityStageRouter({ pool, bridgeBaseUrl, bridgeToken }));
-  protectedRouter.use(createGeminiAgentStageRouter({ pool, geminiApiKey }));
+  protectedRouter.use(geminiRouter);
 
   app.use('/api/comunity', protectedRouter);
   return { auth, protectedRouter };
