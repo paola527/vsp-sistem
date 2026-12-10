@@ -242,7 +242,7 @@
         <video id="vsp-animate-preview" controls playsinline hidden></video>
         <a id="vsp-animate-download" hidden download="vsp-animacion-5s.mp4">Descargar MP4</a>
       </form>
-      <p id="creative-access" role="status">Editor gráfico local. No es generación de imágenes por IA.</p>
+      <p id="creative-access" role="status">Gemini · Cada generación exitosa consume un crédito. Aprobar y guardar no consumen créditos.</p>
       <div class="split">
         <form id="brief">
           <label>Prompt del anuncio<textarea id="copy" rows="4" maxlength="130" required></textarea><small id="copy-count">0 / 130</small></label>
@@ -252,13 +252,13 @@
             <label>Proporción<select id="creative-ratio"><option>1:1</option><option>4:5</option><option>9:16</option></select></label>
             <label>Tono<select id="creative-tone"><option>Profesional</option><option>Cercano</option><option>Promocional</option></select></label>
           </div>
-          <button type="submit">Generar vista previa</button>
+          <label>Marca del negocio<select id="creative-brand" required></select></label><button id="creative-generate" type="submit">Generar</button><button id="creative-regenerate" type="button" class="secondary" disabled>Regenerar</button>
         </form>
         <div>
           <h3>Resultado</h3>
           <p id="hint" role="status">Describe la imagen que quieres crear.</p>
-          <canvas id="art" width="1080" height="1080" hidden></canvas>
-          <label class="check"><input id="approve" type="checkbox" disabled> Apruebo este resultado</label>
+          <img id="art" alt="Imagen generada por Gemini" style="max-width:100%;height:auto" hidden>
+          <button id="approve" type="button" disabled>Aprobar</button>
           <div class="vsp-field-row">
             <a id="export" hidden>Descargar aprobado</a>
             <button id="vsp-save-gallery" type="button" class="secondary" disabled>Guardar en galería</button>
@@ -493,41 +493,63 @@
     };
     render();
     /* Estudio creativo */
-    const art = byId('art'), ctx = art.getContext('2d'), brief = byId('brief');
-    let generatedImg = null;
-    const syncStudio = () => {
-      const ok = Boolean(byId('approve').checked && generatedImg);
-      byId('export').hidden = !ok;
-      byId('vsp-save-gallery').disabled = !ok;
-    };
-    brief.addEventListener('input', () => {
-      byId('copy-count').textContent = byId('copy').value.length + ' / 130';
-      byId('approve').checked = false; byId('approve').disabled = true; art.hidden = true; generatedImg = null; syncStudio();
-    });
-    byId('approve').onchange = syncStudio;
-    brief.onsubmit = async e => {
-      e.preventDefault();
-      const txt = byId('copy').value.trim();
-      if (!txt) return;
-      art.width = 1080; art.height = 1080;
-      ctx.fillStyle = byId('color').value || '#234c46';
-      ctx.fillRect(0, 0, 1080, 1080);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 48px sans-serif';
-      ctx.fillText(txt.slice(0, 42), 60, 220);
-      ctx.font = 'bold 34px sans-serif';
-      ctx.fillText((byId('cta').value || 'Conoce más').slice(0, 28), 60, 320);
-      const img = new Image();
-      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = art.toDataURL('image/png'); });
-      generatedImg = img;
-      ctx.drawImage(img, 0, 0);
-      art.hidden = false;
-      byId('export').href = art.toDataURL('image/png');
-      byId('export').download = 'anuncio-vsp.png';
-      byId('approve').disabled = false;
-      byId('hint').textContent = 'Marca "Apruebo este resultado" para descargar o guardar en galería.';
-      syncStudio();
-    };
+    const art=byId('art'),brief=byId('brief');
+    let studio=null, pendingFlyer=null, studioBusy=false, studioEpoch=0;
+    function syncStudio(){
+      const valid=studio&&studio.tenant===cvVal('tenant');
+      byId('approve').disabled=studioBusy||!valid||studio.approved;
+      byId('vsp-save-gallery').disabled=studioBusy||!valid||!studio.approved||studio.saved;
+      byId('export').hidden=!valid||!studio.approved;
+      byId('creative-generate').disabled=studioBusy||!cvVal('tenant')||!byId('creative-brand').value;
+      byId('creative-regenerate').disabled=studioBusy||!valid;
+      for(const el of brief.querySelectorAll('input,textarea,select'))el.disabled=studioBusy;
+    }
+    function resetStudio(){
+      studioEpoch++;studio=null;pendingFlyer=null;studioBusy=false;art.removeAttribute('src');art.hidden=true;
+      byId('export').removeAttribute('href');byId('hint').textContent='Describe la imagen que quieres crear.';syncStudio();
+    }
+    function updateCreativeCredits(tenant,credits){
+      if(!Number.isInteger(credits))return;
+      const t=tenants.find(x=>String(x.id)===tenant);if(t)t.credits=credits;
+      if(cvVal('tenant')===tenant&&t)cvEl('plan').textContent=[t.name,'Créditos: '+credits].join(' · ');
+    }
+    brief.addEventListener('input',()=>{byId('copy-count').textContent=byId('copy').value.length+' / 130';resetStudio();});
+    async function generateStudio(regenerate=false){
+      if(studioBusy||!brief.reportValidity())return;
+      const tenant=cvVal('tenant'),brandId=byId('creative-brand').value;
+      if(!tenant||!brandId)return;
+      const idea=[byId('copy').value.trim(),'CTA: '+byId('cta').value,'Color: '+byId('color').value,'Tono: '+byId('creative-tone').value].join('\n');
+      const aspectRatio=byId('creative-ratio').value;
+      if(regenerate||!pendingFlyer)pendingFlyer={tenant,brandId,idea,aspectRatio,requestId:crypto.randomUUID()};
+      const request=pendingFlyer,epoch=studioEpoch;
+      studioBusy=true;syncStudio();byId('hint').textContent='Generando imagen con Gemini…';
+      try{
+        const data=await apiReq('tenants/'+encodeURIComponent(tenant)+'/creative/flyer','POST',request,100000);
+        if(epoch!==studioEpoch||tenant!==cvVal('tenant'))return;
+        if(!data.id||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.imageUrl||''))throw Error('Imagen no válida');
+        studio={tenant,id:String(data.id),approved:data.approved===true,saved:data.saved===true};
+        pendingFlyer=null;art.src=data.imageUrl;art.hidden=false;
+        byId('export').href=data.imageUrl;byId('export').download='flyer-vsp.'+(data.imageUrl.startsWith('data:image/jpeg')?'jpg':data.imageUrl.startsWith('data:image/webp')?'webp':'png');
+        updateCreativeCredits(tenant,data.credits);byId('hint').textContent='Imagen generada. Aprueba el resultado para guardarlo.';
+      }catch(e){if(epoch===studioEpoch)byId('hint').textContent=e.message+' · Generar reintenta la misma solicitud.';}
+      finally{if(epoch===studioEpoch){studioBusy=false;syncStudio();}}
+    }
+    brief.onsubmit=e=>{e.preventDefault();void generateStudio();};
+    byId('creative-regenerate').onclick=()=>void generateStudio(true);
+    async function studioAction(op){
+      if(studioBusy||!studio||studio.tenant!==cvVal('tenant'))return;
+      const item=studio,epoch=studioEpoch;studioBusy=true;syncStudio();
+      try{
+        const result=await apiReq('tenants/'+encodeURIComponent(item.tenant)+'/creative/flyer/'+encodeURIComponent(item.id)+'/'+op,'POST',{});
+        if(epoch!==studioEpoch)return;
+        item.approved=result.approved===true;if(op==='save')item.saved=result.saved===true;
+        updateCreativeCredits(item.tenant,result.credits);
+        byId('hint').textContent=op==='save'?'Guardado en galería.':'Aprobación registrada.';
+        if(op==='save')await loadGallery();
+      }catch(e){if(epoch===studioEpoch)byId('hint').textContent=e.message;}
+      finally{if(epoch===studioEpoch){studioBusy=false;syncStudio();}}
+    }
+    byId('approve').onclick=()=>void studioAction('approve');
 
     /* Comunity VSP + conexión Meta autenticada + STAGE */
     // Migrate prior localStorage Bearer once, only after verifying it with Floot.
@@ -553,11 +575,11 @@
     const tenantSuffix = s => 'tenants/' + encodeURIComponent(cvVal('tenant')) + '/' + s;
     const agentRoute = () => tenantSuffix('page-agents/' + encodeURIComponent(cvVal('page')));
 
-    async function apiReq(path, method = 'GET', body) {
+    async function apiReq(path, method = 'GET', body, timeout=40000) {
       const headers = { Accept: 'application/json' };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 40000);
+      const timer = setTimeout(() => ctrl.abort(), timeout);
       try {
         const res = await fetch(new URL(path, api), {
           method, headers, credentials:'same-origin',
@@ -568,7 +590,7 @@
         if (!res.ok || !data?.ok) throw Object.assign(new Error([`HTTP ${res.status}`, data?.stage, data?.code, data?.error || 'Error en STAGE.'].filter(Boolean).join(' · ')), { status: res.status, stage: data?.stage, code: data?.code });
         return data;
       } catch (err) {
-        if (err?.name === 'AbortError') throw new Error('STAGE tardó más de 40 s.');
+        if (err?.name === 'AbortError') throw new Error('STAGE agotó el tiempo de respuesta.');
         throw err;
       } finally {
         clearTimeout(timer);
@@ -781,19 +803,7 @@
     async function loadGallery() { ({ creations: gallery } = await apiReq(tenantSuffix('creations'))); renderGallery(); }
     for (const f of ['gallery-brand', 'gallery-page', 'gallery-status']) cvEl(f).onchange = renderGallery;
 
-    byId('vsp-save-gallery').onclick = () => runBusy(async () => {
-      if (!cvVal('tenant')) { setStatus('Inicia sesión para guardar en galería.'); return; }
-      const res = await apiReq(tenantSuffix('creations'), 'POST', {
-        idea: byId('copy').value.trim() || 'Pieza creativa',
-        fbCaption: (byId('copy').value.trim() + ' ' + byId('cta').value.trim()).trim(),
-        aspectRatio: byId('creative-ratio').value,
-        fbPageId: cvVal('page') || '',
-        brandId: cvVal('gallery-brand') || '',
-        imageUrl: art && !art.hidden ? art.toDataURL('image/png') : ''
-      });
-      await loadGallery();
-      setStatus(`Guardada (${res.remainingToday ?? 0} guardados nuevos restantes hoy).`);
-    });
+    byId('vsp-save-gallery').onclick=()=>void studioAction('save');
 
     async function loadAgent() {
       const form = cvEl('agent-form'); form.hidden = true; cvEl('simulate').hidden = true; form.reset();
@@ -849,6 +859,7 @@
       setStatus('Páginas activadas con carpetas lógicas. Tus demás páginas siguen intactas.');
     });
     async function loadTenant() {
+      resetStudio();byId('creative-brand').replaceChildren();syncStudio();
       const t = tenants.find(x => String(x.id) === cvVal('tenant'));
       state={rows:[],brands:[]};byId('new').disabled=true;render();
       gallery=[];cvEl('creations').replaceChildren();selectedCreation=null;
@@ -860,6 +871,7 @@
       cvEl('publication').hidden = true;
       const [{ brands }, { pages }] = await Promise.all([apiReq(tenantSuffix('brands')), apiReq(tenantSuffix('pages'))]);
       t.brands=brands;
+      fillSelect(byId('creative-brand'),brands,'id',b=>b.name);syncStudio();
       fillList('brands', brands, b => b.name, 'Sin marcas.');
       fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
       fillSelect(byId('vsp-paused-ad-form').elements.brandId,brands,'id',b=>b.name);
@@ -1066,6 +1078,7 @@
     // Real logout (including Floot revocation) and a fresh account switch.
     // No navigation, business deletion, password changes or shared-site storage wipe.
     function resetComunitySessionUI() {
+      resetStudio();byId('creative-brand').replaceChildren();syncStudio();
       storeView.reset();
       resetVideo();byId('vsp-animate-status').textContent='';
       state={rows:[],brands:[]};byId('new').disabled=true;byId('vsp-calendar-status').textContent='Accede a tu negocio para consultar el calendario.';render();
