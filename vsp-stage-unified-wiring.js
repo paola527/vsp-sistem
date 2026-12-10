@@ -539,7 +539,7 @@ function attachFlootAuth(app, auth, geminiApiKey) {
     const url=new URL('https://www.facebook.com/'+metaVersion()+'/dialog/oauth');
     url.searchParams.set('client_id',process.env.META_APP_ID);
     url.searchParams.set('redirect_uri',metaRedirect);
-    url.searchParams.set('scope','pages_show_list,pages_read_engagement,instagram_basic');
+    url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages');
     url.searchParams.set('response_type','code');
     url.searchParams.set('state',raw);
     return res.set('Cache-Control','no-store').json({ok:true,authUrl:url.toString()});
