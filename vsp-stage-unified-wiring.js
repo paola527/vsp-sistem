@@ -569,6 +569,7 @@ function attachFlootAuth(app, auth, geminiApiKey) {
       return stageFail(res,403,'meta_oauth','MEMBERSHIP_OR_BRAND_REVOKED');
     const version=metaVersion();
     let pages=[];
+    const pageCredentials=new Map();
     let metaOwner=null;
     const instagram=new Map();
     try{
@@ -589,7 +590,7 @@ function attachFlootAuth(app, auth, geminiApiKey) {
         !profile.name.trim()||profile.name.trim().length>150)
         throw Error('INVALID_META_OWNER');
       metaOwner={id:String(profile.id),name:profile.name.trim()};
-      let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,instagram_business_account{id,username}&limit=100';
+      let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=100';
       const collected=new Map();
       for(let n=0;next&&n<10;n++){
         const url=new URL(next);
@@ -604,6 +605,7 @@ function attachFlootAuth(app, auth, geminiApiKey) {
           const id=String(entry.id||''),name=String(entry.name||'').trim();
           if(!/^\d{1,32}$/.test(id)||!name||name.length>160)throw Error('INVALID_META_PAGE');
           collected.set(id,{id,name});
+          if(typeof entry.access_token==='string'&&entry.access_token.length>0)pageCredentials.set(id,entry.access_token);
           const ig=entry.instagram_business_account;
           if(ig&&typeof ig==='object'&&ig.id){
             const igId=String(ig.id),username=String(ig.username||'').trim();
@@ -625,6 +627,20 @@ function attachFlootAuth(app, auth, geminiApiKey) {
     if(synced.status!==200||synced.data?.ok!==true)
       return stageFail(res,[400,401,403,409].includes(synced.status)?synced.status:502,
         'meta_import',synced.data?.code||'FLOOT_IMPORT_FAILED');
+    // Keep credentials server-side, separate from discovery and bound to the authorized tenant and page.
+    try {
+      const pool=await stateStore();
+      await pool.query(`CREATE TABLE IF NOT EXISTS vsp_stage_meta_page_credentials (tenant_id TEXT NOT NULL, fb_page_id TEXT NOT NULL, credential_encrypted TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,fb_page_id))`);
+      const client=await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for(const [pageId,pageToken] of pageCredentials) {
+          const encrypted=seal({tenantId:context.tenantId,pageId,pageToken});
+          await client.query(`INSERT INTO vsp_stage_meta_page_credentials(tenant_id,fb_page_id,credential_encrypted) VALUES($1,$2,$3) ON CONFLICT(tenant_id,fb_page_id) DO UPDATE SET credential_encrypted=EXCLUDED.credential_encrypted,updated_at=now()`,[context.tenantId,pageId,encrypted]);
+        }
+        await client.query('COMMIT');
+      } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+    } catch { return stageFail(res,503,'meta_oauth','PAGE_CREDENTIAL_STORAGE_FAILED'); }
     const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
       .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas disponibles para elegir: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
