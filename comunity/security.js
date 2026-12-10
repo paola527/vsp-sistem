@@ -15,7 +15,30 @@ function verifyMetaSignature(rawBody, signature, secret){
 }
 
 function extractMetaEvents(body){
-  if(!body||body.object!=='page'||!Array.isArray(body.entry))return [];
+  if(!body||!['page','instagram'].includes(body.object)||!Array.isArray(body.entry))return [];
+  if(body.object==='instagram'){
+    const events=[];
+    for(const entry of body.entry.slice(0,100)){
+      const pageId=String(entry?.id||'').trim();
+      if(!/^\d{1,32}$/.test(pageId))continue;
+      for(const ev of (Array.isArray(entry.messaging)?entry.messaging:[]).slice(0,100)){
+        const sender=String(ev?.sender?.id||'');
+        const message=String(ev?.message?.text||'').trim().slice(0,2000);
+        const eventId=String(ev?.message?.mid||'');
+        if(!sender||sender===pageId||!message||!eventId||ev?.message?.is_echo)continue;
+        events.push({platform:'instagram',pageId,channel:'messenger',eventId,sender,message});
+      }
+      for(const change of (Array.isArray(entry.changes)?entry.changes:[]).slice(0,100)){
+        const v=change?.value;
+        const sender=String(v?.from?.id||'');
+        const message=String(v?.text||'').trim().slice(0,2000);
+        const eventId=String(v?.id||'');
+        if(change?.field!=='comments'||!sender||sender===pageId||!message||!eventId)continue;
+        events.push({platform:'instagram',pageId,channel:'comment',eventId,sender,message});
+      }
+    }
+    return events.slice(0,500);
+  }
   const events=[];
   for(const entry of body.entry.slice(0,100)){
     const pageId=String(entry?.id||'').trim();
