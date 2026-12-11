@@ -82,11 +82,11 @@
       <div class="cv-grid" id="cv-access" hidden>
         <div class="cv-card" style="grid-column:1/-1">
           <h3 style="text-align:center">COMUNITY VSP</h3><p style="text-align:center">La inteligencia que impulsa tu negocio.</p>
-          <a id="cv-facebook-first" href="/api/comunity/meta/login" style="display:block;text-align:center;background:#174B37;color:white;padding:18px;border-radius:9px;font-weight:700;text-decoration:none"><span style="display:block;font-size:1.15rem">Entrar a Comunity VSP</span><small style="display:block;font-weight:400;margin-top:5px">La herramienta de los Community Managers</small></a>
-          <p>Conecta tus páginas autorizadas de Facebook e Instagram en un solo acceso.</p>
+          <a id="cv-facebook-first" href="#cv-login" style="display:block;text-align:center;background:#174B37;color:white;padding:18px;border-radius:9px;font-weight:700;text-decoration:none"><span style="display:block;font-size:1.15rem">Entrar a Comunity VSP</span><small style="display:block;font-weight:400;margin-top:5px">La herramienta de los Community Managers</small></a>
+          <p>Accede con tu cuenta de Comunity VSP y conecta cada red social por separado desde Redes.</p>
           <button hidden type="button" class="secondary" id="cv-legacy-access-toggle" aria-expanded="false">Acceso de cuentas existentes</button>
         </div>
-        <div id="cv-legacy-access" hidden style="grid-column:1/-1">
+        <div id="cv-legacy-access" style="grid-column:1/-1">
         <form id="cv-login" class="cv-card">
           <h3>Entrar a Comunity VSP</h3>
           <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
@@ -1182,6 +1182,7 @@
       render();
     }
 
+    cvEl('facebook-first').onclick=e=>{e.preventDefault();cvEl('legacy-access').hidden=false;cvEl('legacy-access-toggle').setAttribute('aria-expanded','true');showReset(false);cvEl('login').elements.email.focus();};
     cvEl('legacy-access-toggle').onclick=()=>{
       const panel=cvEl('legacy-access');
       panel.hidden=!panel.hidden;
@@ -1255,7 +1256,7 @@
       await loadTenants();
       cvEl('access').hidden=true;
       cvEl('workspace').hidden=false;
-      setStatus('Cuenta y negocio registrados. Tu sesión es independiente y tus redes sociales todavía requieren autorización de Meta.');
+      setStatus('Cuenta y negocio registrados. Tu sesión es independiente. Autoriza cada red social desde Redes.');
     }); };
         cvEl('login').onsubmit = e => {
       e.preventDefault();
@@ -1412,7 +1413,7 @@
           if(err.status!==401) throw err;
           cvEl('access').hidden = false;
           cvEl('workspace').hidden = true;
-          setStatus(st.databaseConfigured?'Entrar a Comunity VSP para autorizar tus redes.':'Falta DATABASE_URL en STAGE.');
+          setStatus(st.databaseConfigured?'Inicia sesión en Comunity VSP. Conecta tus redes después de acceder.':'Falta DATABASE_URL en STAGE.');
         }
       } catch (err) {
         cvEl('access').hidden = false; cvEl('workspace').hidden = true;
