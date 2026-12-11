@@ -136,7 +136,7 @@ test('STAGE DOM: an authorized platform permits reconnecting another account wit
   return {ok:false,status:401,json:async()=>({ok:false})};
  };
  try{
-  for(const script of d.querySelectorAll('script:not([src])'))w.eval(script.textContent.replace("    cvEl('net-connected-tab').onclick=", "    window.__networkFixture=(id,data)=>{tenants=[{id,role:'owner'}];cvEl('tenant').replaceChildren(new Option(id,id));tenantRevision++;netRegistry=data;renderNetworks();};\\n    cvEl('net-connected-tab').onclick="));
+  for(const script of d.querySelectorAll('script:not([src])'))w.eval(script.textContent.replace("    cvEl('net-connected-tab').onclick=", "    window.__networkFixture=(id,data)=>{tenants=[{id,role:'owner'}];cvEl('tenant').replaceChildren(new Option(id,id));tenantRevision++;netRegistry=data;renderNetworks();};\n    cvEl('net-connected-tab').onclick="));
   await new Promise(r=>setTimeout(r,20));
   w.__networkFixture('a',registry);
   const find=()=>[...$('cv-net-connected').querySelectorAll('button')].find(b=>b.textContent==='Enlazar otra cuenta');
