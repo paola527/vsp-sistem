@@ -24,19 +24,36 @@ const exchange=(c,code,verifier,r)=>token(c,{code,code_verifier:verifier,redirec
 const refresh=(c,t,r)=>token(c,{refresh_token:t,grant_type:'refresh_token'},r);
 async function discover(accessToken,request=fetch){
  if(typeof accessToken!=='string'||!accessToken)throw Error('GOOGLE_TOKEN_MISSING');
- const accounts=new Map(),seen=new Set();let next='';
  const signal=AbortSignal.timeout(10000);
- for(let page=0;page<20;page++){
-  const u=new URL('https://mybusinessbusinessinformation.googleapis.com/v1/accounts/-/locations');
-  u.search=new URLSearchParams({readMask:'name,title',pageSize:'100',...(next?{pageToken:next}:{})}).toString();
+ const read=async u=>{
   const r=await request(u.toString(),{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal});
   if(!r.ok)throw Error(r.status===401?'GOOGLE_TOKEN_INVALID':r.status===403?'GOOGLE_PERMISSION_OR_QUOTA':'GOOGLE_DISCOVERY_UNAVAILABLE');
-  const b=await r.json(),items=b.locations??[];
-  if(!Array.isArray(items))throw Error('GOOGLE_INVALID_DISCOVERY');
-  for(const x of items){if(typeof x.name!=='string'||!/^locations\/[0-9]+$/.test(x.name)||typeof x.title!=='string'||!x.title.trim())throw Error('GOOGLE_INVALID_LOCATION');accounts.set(x.name,{accountId:x.name,name:x.title});}
-  next=b.nextPageToken||'';if(!next)return [...accounts.values()];
-  if(typeof next!=='string'||seen.has(next))throw Error('GOOGLE_PAGINATION_INVALID');seen.add(next);
+  return r.json();
+ };
+ async function collect(url,field,params,accept){
+  const seen=new Set();let next='';
+  for(let page=0;page<20;page++){
+   const u=new URL(url);u.search=new URLSearchParams({...params,...(next?{pageToken:next}:{})}).toString();
+   const b=await read(u),items=b[field]??[];
+   if(!Array.isArray(items))throw Error('GOOGLE_INVALID_DISCOVERY');
+   for(const item of items)accept(item);
+   next=b.nextPageToken||'';if(!next)return;
+   if(typeof next!=='string'||seen.has(next))throw Error('GOOGLE_PAGINATION_INVALID');seen.add(next);
+  }
+  throw Error('GOOGLE_PAGINATION_LIMIT');
  }
- throw Error('GOOGLE_PAGINATION_LIMIT');
+ // Enumerate actual authorized account resources before querying their locations.
+ const parents=new Set(),locations=new Map();
+ await collect('https://mybusinessaccountmanagement.googleapis.com/v1/accounts','accounts',{pageSize:'20'},a=>{
+  if(typeof a.name!=='string'||!/^accounts\/[0-9]+$/.test(a.name))throw Error('GOOGLE_INVALID_ACCOUNT');
+  parents.add(a.name);
+ });
+ for(const parent of parents){
+  await collect('https://mybusinessbusinessinformation.googleapis.com/v1/'+parent+'/locations','locations',{readMask:'name,title',pageSize:'100'},x=>{
+   if(typeof x.name!=='string'||!/^locations\/[0-9]+$/.test(x.name)||typeof x.title!=='string'||!x.title.trim())throw Error('GOOGLE_INVALID_LOCATION');
+   locations.set(x.name,{accountId:x.name,name:x.title});
+  });
+ }
+ return [...locations.values()];
 }
 module.exports={configuration,begin,exchange,refresh,discover,scope,callback};

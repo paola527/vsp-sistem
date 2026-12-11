@@ -8,12 +8,24 @@ test('Provider registry reuses YouTube, adds Google Business and keeps configura
  const start=providers.google.begin(c),u=new URL(start.url);
  assert.equal(u.hostname,'accounts.google.com');assert.equal(u.searchParams.get('scope'),providers.google.scope);assert.equal(u.searchParams.get('code_challenge_method'),'S256');assert.ok(!start.url.includes('secret'));
 });
-test('Google Business discovers only authorized locations, follows pagination and deduplicates',async()=>{
- let i=0;const result=await providers.google.discover('private',async(url,init)=>{
-  assert.equal(new URL(url).pathname,'/v1/accounts/-/locations');assert.equal(init.headers.Authorization,'Bearer private');assert.ok(!url.includes('private'));
-  return {ok:true,json:async()=>i++===0?{locations:[{name:'locations/1',title:'A'}],nextPageToken:'next'}:{locations:[{name:'locations/1',title:'A'},{name:'locations/2',title:'B'}]}};
- });assert.equal(result.length,2);
+test('Google Business discovers only authorized locations, follows both paginations and deduplicates',async()=>{
+ const calls=[];
+ const result=await providers.google.discover('private',async(url,init)=>{
+  const u=new URL(url);calls.push(u.pathname);assert.equal(init.headers.Authorization,'Bearer private');assert.ok(!url.includes('private'));
+  let body;
+  if(u.hostname==='mybusinessaccountmanagement.googleapis.com'){assert.equal(u.pathname,'/v1/accounts');body=u.searchParams.has('pageToken')?{accounts:[{name:'accounts/20'}]}:{accounts:[{name:'accounts/10'}],nextPageToken:'accounts-next'};}
+  else if(u.pathname==='/v1/accounts/10/locations'){assert.equal(u.searchParams.get('readMask'),'name,title');body=u.searchParams.has('pageToken')?{locations:[{name:'locations/2',title:'B'}]}:{locations:[{name:'locations/1',title:'A'}],nextPageToken:'locations-next'};}
+  else if(u.pathname==='/v1/accounts/20/locations')body={locations:[{name:'locations/1',title:'A'},{name:'locations/3',title:'C'}]};
+  else assert.fail('Unexpected resource '+u.pathname);
+  return {ok:true,json:async()=>body};
+ });
+ assert.deepEqual(calls,['/v1/accounts','/v1/accounts','/v1/accounts/10/locations','/v1/accounts/10/locations','/v1/accounts/20/locations']);
+ assert.deepEqual(result,[{accountId:'locations/1',name:'A'},{accountId:'locations/2',name:'B'},{accountId:'locations/3',name:'C'}]);
  await assert.rejects(providers.google.discover('t',async()=>({ok:false,status:401})),/TOKEN_INVALID/);
+});
+test('Google Business fails closed on malformed account resources and cyclic pagination',async()=>{
+ await assert.rejects(providers.google.discover('t',async()=>({ok:true,json:async()=>({accounts:[{name:'accounts/../other'}]})})),/INVALID_ACCOUNT/);
+ await assert.rejects(providers.google.discover('t',async()=>({ok:true,json:async()=>({accounts:[],nextPageToken:'cycle'})})),/PAGINATION_INVALID/);
 });
 test('Network grant binding and normalized account identities fail closed',()=>{
  const t={accessToken:'private',refreshToken:'refresh',expiresIn:3600,permissions:['scope']};

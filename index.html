@@ -776,7 +776,7 @@
       setStatus('Procesando…');
       try { await fn(); }
       catch (err) { setStatus(err.message || 'Error en la operación.'); }
-      finally { busy = false;cvEl('tenant').disabled=false;cvEl('page').disabled=false; }
+      finally { busy = false;cvEl('tenant').disabled=false;cvEl('page').disabled=false;renderNetworks(); }
     }
 
     const fillSelect = (sel, rows, key, lbl) => {
@@ -1415,7 +1415,7 @@
         cvEl('access').hidden = false; cvEl('workspace').hidden = true;
         setStatus(err.message || 'Sin conexión a STAGE.');
       } finally {
-        busy = false;cvEl('tenant').disabled=false;cvEl('page').disabled=false;
+        busy = false;cvEl('tenant').disabled=false;cvEl('page').disabled=false;renderNetworks();
       }
     })();
   })();

@@ -93,3 +93,33 @@ test('STAGE DOM: owner disconnects one account, preserves siblings, blocks non-o
   assert.equal(buttons().length,1);assert.match(buttons()[0].getAttribute('aria-label'),/Account 3/);
  }finally{w.close();}
 });
+
+test('STAGE DOM: configured networks are enabled after initial authenticated load and business switch',async()=>{
+ const dom=new JSDOM(html,{url:'https://vsp-sistem-bridge-stage.onrender.com/',runScripts:'outside-only'});
+ const w=dom.window,d=w.document,$=id=>d.getElementById(id);
+ const all=['facebook','instagram','tiktok','whatsapp','youtube','google','linkedin','x','pinterest','threads','telegram','snapchat'];
+ const ok=data=>({ok:true,status:200,json:async()=>({ok:true,...data})});
+ w.fetch=async(input)=>{
+  const path=new URL(String(input)).pathname;
+  if(path.endsWith('/status'))return ok({databaseConfigured:true});
+  if(path==='/api/comunity/tenants')return ok({tenants:[{id:'a',name:'A',role:'owner'},{id:'b',name:'B',role:'owner'}]});
+  const m=path.match(/\/tenants\/(a|b)\/(.+)$/);
+  if(m){const [,id,route]=m;
+   if(route==='brands')return ok({brands:[{id:'brand',name:'Brand'}]});
+   if(route==='pages')return ok({pages:[]});
+   if(route==='instagram')return ok({instagram:[]});
+   if(route==='meta-page-inventory')return ok({pages:[],planPageLimit:3});
+   if(route==='network-registry')return ok({tenantId:id,networks:all.map(platform=>({platform,status:'not_registered',accounts:[],linkAvailable:platform!=='x'}))});
+   if(route==='calendar')return ok({rows:[]});
+  }
+  return {ok:false,status:401,json:async()=>({ok:false})};
+ };
+ const wait=async()=>{for(let i=0;i<100&&$('cv-tenant').disabled;i++)await new Promise(r=>setTimeout(r,5));assert.equal($('cv-tenant').disabled,false);};
+ const assertButtons=()=>{const rows=[...$('cv-net-available').children];assert.equal(rows.length,12);for(const row of rows){const key=row.querySelector('[data-network-icon]').dataset.networkIcon;assert.equal(row.querySelector('button').disabled,key==='x',key);}};
+ try{
+  for(const script of d.querySelectorAll('script:not([src])'))w.eval(script.textContent);
+  await wait();assert.equal($('cv-tenant').value,'a');assertButtons();
+  $('cv-tenant').value='b';$('cv-tenant').dispatchEvent(new w.Event('change',{bubbles:true}));
+  await wait();assert.equal($('cv-tenant').value,'b');assertButtons();
+ }finally{w.close();}
+});
