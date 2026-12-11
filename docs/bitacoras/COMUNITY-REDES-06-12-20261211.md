@@ -33,3 +33,12 @@
 - Referencias oficiales revisadas: https://developer.pinterest.com/docs/api/v5/user_account-get/ (id y username), https://marketingapi.snapchat.com/docs/profile.html (my_profile y scope), https://developers.facebook.com/documentation/business-messaging/whatsapp/overview (Embedded Signup). Falta comprobar contratos completos y permisos reales.
 - Rama informa protected:true, lectura de reglas administrativas devuelve 403 Resource not accessible by integration; no afirmar protección nueva.
 - C02 iconos, C06 contratos completos, C07 configuración, C08–C13 pruebas reales, C15 live y C16 cierre final pendientes. Sin Codex, BBB, usuarios nuevos, cambios de producción ni cargos.
+
+
+## Actualización 11 de diciembre de 2026 — 04:43 CST
+- STAGE LIVE: `dep-dcdt513ncjis73dn9cmg`, commit operativo `7fb93089cdab81bd822c14ed0c2d05e57175f446`, desde 10:38:51 UTC. /status 200, databaseConnected:true.
+- Comprobación HTTP sin sesión: 12/12 POST a rutas genéricas de conexión devolvieron 401 no-store. Esto verifica rechazo por middleware, no existencia de adaptador específico ni OAuth real.
+- CI ampliada: commit `e9b75bff86b752bd75165470346fc924e0ffe17c`, ejecución `48766126465`, job `149918179861`: 75 pruebas generales + 2 PostgreSQL aislado + 1 DOM = 78/78, cero fallas y cero omitidas. Nueva prueba NETWORK_GRANTS_CI: veinte reconexiones concurrentes, dos inquilinos aislados, credencial de prueba cifrada, rollback de escritura parcial y persistencia al recrear pool. Usa sellado de prueba; no certifica cifrado ni transacciones de Render real.
+- Floot: 11 archivos spec reportados PASS (uno vacío), typecheck de código de aplicación limpio. Navegador hospedado sin sesión: 401; inventario de perfiles Meta de la copia Floot: 0. No implica ausencia de autorizaciones en otras copias.
+- Render: My Workspace recuperado; PostgreSQL disponible pero acceso MCP externo rechazado por allowlist vacía. No modificar seguridad de red. Variables directas específicas de proveedores no identificadas, grupos no inspeccionados.
+- A01 recuperado; A18 despliegue operativo verificado; A07/A09/A10/A11/A12/A17 evidencia técnica parcial. A51 bitácora actualizada de forma incremental, no cierre. A19/A52/A53/A54 pendientes. Certificación real 0/144 acreditada en esta ejecución. No producción, nuevos usuarios, cargos ni secretos.
