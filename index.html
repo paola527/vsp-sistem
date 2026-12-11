@@ -65,8 +65,8 @@
     </div>
 
     <nav class="vsp-carousel" aria-label="Módulos de VSP SISTEM">
-      <a href="#comunity" class="is-active">Regístrate o crea</a>
-      <a href="#cv-accounts">Cuentas y redes</a>
+      <a href="#comunity" class="is-active">Inicio</a>
+      <a href="#cv-accounts">Redes</a>
       <a href="#studio">Estudio creativo</a>
       <a href="#cv-gallery">Galería</a>
       <a href="#calendario">Calendario</a>
@@ -79,14 +79,14 @@
       <h2>Comunity VSP</h2>
       <p id="cv-status" role="status" aria-live="polite">Comprobando STAGE…</p>
       <div class="cv-grid" id="cv-access" hidden>
-        <div class="cv-card" style="grid-column:1/-1">
+        <div class="cv-card" hidden style="grid-column:1/-1">
           <a id="cv-facebook-first" href="/api/comunity/meta/login" style="display:block;text-align:center;background:#1877f2;color:white;padding:14px;border-radius:9px;font-weight:700;text-decoration:none">Continuar con Facebook</a>
           <p>Conecta tus páginas autorizadas de Facebook e Instagram en un solo acceso.</p>
           <button type="button" class="secondary" id="cv-legacy-access-toggle" aria-expanded="false">Acceso de cuentas existentes</button>
         </div>
-        <div id="cv-legacy-access" hidden style="grid-column:1/-1">
+        <div id="cv-legacy-access" style="grid-column:1/-1">
         <form id="cv-login" class="cv-card">
-          <h3>Acceso de respaldo</h3>
+          <h3>Entrar a Comunity VSP</h3>
           <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
           <label>Contraseña<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
           <button type="submit">Entrar</button>
@@ -159,9 +159,9 @@
         </div>
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
-            <h3>Marcas y páginas de este negocio</h3>
-            <ul id="cv-brands"></ul>
-            <form id="cv-brand">
+            <h3>Redes</h3><div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
+            <ul id="cv-brands" hidden></ul>
+            <form id="cv-brand" hidden>
               <label>Nombre de la marca<input name="name" maxlength="160" required></label>
               <button type="submit">Agregar marca</button>
             </form>
@@ -172,7 +172,7 @@
               <button id="cv-health" class="secondary" type="button">Estado de páginas</button>
             </div>
             <p>Las páginas verificadas se muestran para que selecciones cuáles administrar. Meta no activa automáticamente todas las páginas.</p>
-            <label>Marca autorizada para las páginas<select id="cv-bridge-brand"></select></label>
+            <label hidden>Marca interna<select id="cv-bridge-brand"></select></label>
             <div id="cv-page-inventory-section"><h4>Páginas de la cuenta de Facebook</h4><p id="cv-meta-account">Conecta Meta para consultar al titular.</p><p id="cv-page-quota"></p><div id="cv-page-inventory"></div><button id="cv-save-page-selection" type="button" disabled>Administrar páginas seleccionadas</button><h4>Carpetas de páginas administradas</h4><div id="cv-page-folders"></div></div>
           </div>
 
@@ -884,10 +884,28 @@
       }
     }
 
+    let netFacebook=false,netInstagram=false,netKnown=false;
+    function renderNetworks(){
+      const connected=cvEl('net-connected'),available=cvEl('net-available');
+      connected.replaceChildren();available.replaceChildren();
+      const items=[['Facebook','facebook',netFacebook],['Instagram','instagram',netInstagram],['TikTok','tiktok',false],['WhatsApp Business','whatsapp',false],['YouTube','youtube',false],['Google Business','google',false],['LinkedIn','linkedin',false],['X','x',false],['Pinterest','pinterest',false],['Threads','threads',false],['Telegram','telegram',false],['Snapchat','snapchat',false]];
+      for(const [name,key,on] of items){
+        const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid #ddd';
+        const label=document.createElement('strong');label.textContent=name;row.append(label);
+        if(on){const status=document.createElement('span');status.textContent='Conectada ✓';status.style.color='#227653';row.append(status);}
+        else {const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Enlazar';const supported=key==='facebook'||key==='instagram';btn.disabled=!supported||!netKnown||cvEl('bridge-connect').disabled;btn.title=supported?'Autorizar mediante Meta':'Integración aún no habilitada';if(supported)btn.onclick=()=>cvEl('bridge-connect').click();else {const note=document.createElement('small');note.textContent='Próximamente';row.append(note);}row.append(btn);}
+        (on?connected:available).append(row);
+      }
+      if(!connected.children.length)connected.textContent=netKnown?'No hay redes autorizadas confirmadas.':'Consultando conexiones autorizadas…';
+    }
+    function networkTab(connected){cvEl('net-connected').hidden=!connected;cvEl('net-available').hidden=connected;cvEl('net-connected-tab').setAttribute('aria-pressed',String(connected));cvEl('net-available-tab').setAttribute('aria-pressed',String(!connected));}
+    cvEl('net-connected-tab').onclick=()=>networkTab(true);
+    cvEl('net-available-tab').onclick=()=>networkTab(false);
     function renderPageInventory(data){
       const root=cvEl('page-inventory'),folders=cvEl('page-folders'),save=cvEl('save-page-selection');
       root.replaceChildren();folders.replaceChildren();
       const pages=Array.isArray(data?.pages)?data.pages:[];
+      netFacebook=Boolean(data?.metaAccount&&pages.length);netKnown=true;renderNetworks();
       const cap=Number.isInteger(data?.planPageLimit)?data.planPageLimit:null;
       const existing=pages.filter(p=>p.selected);
       cvEl('meta-account').textContent=data?.metaAccount?'Titular Meta verificado: '+data.metaAccount:'Meta aún no ha verificado un titular para este negocio.';
@@ -929,7 +947,7 @@
       resetCalendarDraft();
       cvEl('agent-form').hidden=true;cvEl('simulate').hidden=true;cvEl('simulation').textContent='';cvEl('agent-status').textContent='';
       for(const name of ['brands','pages','instagram-accounts','page-inventory','page-folders','page','publication-page','gallery-brand','gallery-page','bridge-brand'])cvEl(name).replaceChildren();
-      cvEl('bridge-connect').disabled=true;cvEl('save-page-selection').disabled=true;
+      cvEl('bridge-connect').disabled=true;cvEl('save-page-selection').disabled=true;netFacebook=false;netInstagram=false;netKnown=false;renderNetworks();
       byId('vsp-paused-ad-form').reset();byId('vsp-paused-ad-form').elements.brandId.replaceChildren();byId('vsp-paused-ad-result').textContent='';
       cvEl('meta-account').textContent='';cvEl('page-quota').textContent='';
       resetStudio();byId('creative-brand').replaceChildren();syncStudio();
@@ -956,7 +974,8 @@
       try {
         const {instagram}=await apiReq(tenantSuffix('instagram'));
         if(!current())return;
-        fillList('instagram-accounts',instagram,a=>'@'+a.ig_username+' · Facebook '+a.fb_page_id,'Sin cuentas profesionales de Instagram autorizadas.');
+        netInstagram=Array.isArray(instagram)&&instagram.length>0;renderNetworks();
+         fillList('instagram-accounts',instagram,a=>'@'+a.ig_username+' · Facebook '+a.fb_page_id,'Sin cuentas profesionales de Instagram autorizadas.');
       } catch(err) {
         if(!current())return;
         fillList('instagram-accounts',[],()=>'', 'Instagram: consulta no disponible (HTTP '+(err.status||'red')+').');
@@ -1133,7 +1152,7 @@
           const result = await apiReq(tenantSuffix('meta/connect'),'POST',{brandId:cvVal('bridge-brand')});
           if(popup && !popup.closed) popup.location.assign(result.authUrl);
           else location.assign(result.authUrl);
-          setStatus('Autoriza Meta. Las páginas verificadas aparecerán para que elijas cuáles administrar.');
+          setStatus('Autoriza Meta. Tus páginas y cuentas profesionales autorizadas aparecerán automáticamente.');
         } catch(err) { if(popup && !popup.closed) popup.close(); throw err; }
       });
     };
