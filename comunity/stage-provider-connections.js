@@ -50,8 +50,8 @@ async function verifyGrant({pool,seal,unseal,tenantId,platform,grantId,raw,adapt
   let ctx=unseal(q.rows[0].credential_encrypted);
   if(!bound(ctx,tenantId,platform,grantId)){await c.query('COMMIT');return {validity:'credential_mismatch'};}
   if((adapter.requiresUnexpiredToken||adapter.nonExpiring)&&ctx.expiresAt!==null&&ctx.expiresAt<=Date.now()){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
-  if(!adapter.nonExpiring&&ctx.expiresAt<=Date.now()+(adapter.refreshBeforeMs||60000)){
-   if(!ctx.refreshToken){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
+  if(!ctx.refreshToken&&ctx.expiresAt!==null&&ctx.expiresAt<=Date.now()){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
+  if(!adapter.nonExpiring&&ctx.refreshToken&&ctx.expiresAt<=Date.now()+(adapter.refreshBeforeMs||60000)){
    const t=await adapter.refresh(config,ctx.refreshToken);
    ctx=credential(tenantId,platform,grantId,t,ctx);
    await c.query('UPDATE vsp_stage_network_grants SET credential_encrypted=$4 WHERE tenant_id=$1 AND platform=$2 AND grant_id=$3',[tenantId,platform,grantId,seal(ctx)]);
@@ -145,4 +145,4 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
   }catch{return fail(res,502,'AUTHORIZATION_OR_DISCOVERY_FAILED')}
  });
 }
-module.exports={mount,extendRegistry,normalize,credential,bound,classify,providers,ensure,save};
+module.exports={mount,extendRegistry,normalize,credential,bound,classify,providers,ensure,save,verifyGrant};

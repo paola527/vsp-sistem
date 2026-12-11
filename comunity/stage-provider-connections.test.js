@@ -71,3 +71,19 @@ test('Telegram BotFullInfo accepts optional username and uses the authorized bot
  assert.deepEqual(await a.discover(token,fixture({id:123,is_bot:true,first_name:'Bot',active_usernames:['AliasBot']})),[{accountId:'123',name:'@AliasBot'}]);
  await assert.rejects(a.discover(token,fixture({id:123,is_bot:true})),/DISCOVERY_UNAVAILABLE/);
 });
+
+
+const {verifyGrant}=require('./stage-provider-connections');
+test('Non-refreshable OAuth grant remains valid until actual expiry',async()=>{
+ const tenantId='21',platform='linkedin',grantId='grant';
+ let calls=0,refreshes=0,updates=0;
+ const adapter={discover:async()=>{calls++;return [{accountId:'profile',name:'Test'}];},refresh:async()=>{refreshes++;throw Error('unexpected refresh');}};
+ const check=async(expiresIn)=>{
+  const ctx=credential(tenantId,platform,grantId,{accessToken:'fixture',refreshToken:null,expiresIn,permissions:['openid','profile']});
+  const c={query:async(sql)=>{if(sql.startsWith('UPDATE'))updates++;return {rows:sql.startsWith('SELECT credential_encrypted')?[{credential_encrypted:'fixture'}]:[]};},release(){}};
+  return verifyGrant({pool:{connect:async()=>c},seal:()=>{throw Error('unexpected seal');},unseal:()=>ctx,tenantId,platform,grantId,adapter,config:{}});
+ };
+ assert.equal((await check(30)).validity,'identity_verified');
+ assert.equal((await check(-1)).validity,'expired_or_revoked');
+ assert.equal(calls,1);assert.equal(refreshes,0);assert.equal(updates,0);
+});
