@@ -118,3 +118,9 @@ Entrada/orden: propietario, canal ESPN. Autoridad normativa: verdalett-code (sol
 ## 2026-12-10 20:43 local — segunda corrida de regresión
 - GitHub Actions 48698168251, intento 2, job 149697974517, completed/success, SHA 822cdc96740e83428f96a4c5ce1d67a66a04ffe9. Logs: 39 pruebas aprobadas (grupos 37+1+1). PostgreSQL de CI aislado; no acredita instancia Render.
 - Floot navegador hospedado: sesión 401, sin sesión existente disponible. Render instancia disponible y allowlist externa vacía. GitHub rama protected=false. Sin cambios funcionales, redeploy, usuarios nuevos, BBB ni integraciones externas. Se conserva 21/25 (84%) como referencia del propietario; cuatro acciones abiertas.
+
+
+## 2026-12-10 21:04 local — consolidación de fuente Floot
+- Se preservaron los siete archivos intervenidos de Floot bajo `floot-comunity/` en el commit `59c821f9c49f48c2cd65a0fb661200183da48943`; respaldo de fuente, no integración de build Node ni publicación.
+- Floot checkpoint previo `47dfb2b7-1487-4624-ab9c-0d8e4365e388`: 9 archivos de specs aprobados, typecheck limpio; calendario usa backend STAGE existente. En esta intervención navegador hospedado devolvió sesión/overview 401; no se acredita sesión auténtica. Render PostgreSQL disponible, allowlist vacía, rama GitHub protected=false. No se crean usuarios, no BBB, no Codex, no integraciones externas.
+- 04.06: actualización documental de esta intervención. 04.01: respaldo versionado parcial, no certificación integral. 84% referencia 21/25; no cierre adicional de las cuatro acciones. No redeploy por respaldo documental/de fuente Floot ajena al runtime Render.
