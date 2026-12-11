@@ -52,8 +52,8 @@
   document.head.append(css);
 
   const mainNav = nav.querySelector('a[href="#comunity"]');
-  if (mainNav) mainNav.textContent = 'Mis páginas, perfiles y negocios';
-  const rename = {'#cv-accounts':'Conexión Meta','#studio':'Crear contenido','#calendario':'Calendario y publicaciones','#cv-agent':'Agente inteligente','#tienda':'Planes y créditos'};
+  if (mainNav) mainNav.textContent = 'Inicio';
+  const rename = {'#cv-accounts':'Redes','#studio':'Crear contenido','#calendario':'Calendario y publicaciones','#cv-agent':'Agente inteligente','#tienda':'Planes y créditos'};
   for (const [hash,label] of Object.entries(rename)) {
     const anchor=nav.querySelector('a[href="'+hash+'"]');
     if(anchor) anchor.textContent=label;
@@ -90,7 +90,7 @@
   dashboard.append(make('p','Los perfiles personales de creador y la mensajería requieren permisos verificables de Meta. No se conectan mediante IDs o claves introducidos manualmente.'));
 
   const metaTools=make('details');metaTools.id='cv-meta-tools';
-  metaTools.append(make('summary','Conexiones Meta y compatibilidad'));
+  metaTools.append(make('summary','Redes'));
   const metaContent=make('div');metaContent.id='cv-meta-tools-content';metaTools.append(metaContent);
   const general=make('details');general.id='cv-general-content';
   general.append(make('summary','Contenido general del negocio'));
@@ -101,7 +101,7 @@
   const accounts=$('cv-accounts');
   if(accounts){
     const h=accounts.querySelector('h3');
-    if(h)h.textContent='Conectar páginas y perfiles autorizados';
+    if(h)h.textContent='Redes';
     const compatibility=make('details');compatibility.id='cv-legacy-records';
     compatibility.append(make('summary','Registros internos históricos (compatibilidad)'));
     compatibility.append(make('p','Conservados para las conexiones existentes. No son categorías operativas visibles.'));
