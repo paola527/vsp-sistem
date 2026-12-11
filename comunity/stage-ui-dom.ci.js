@@ -55,3 +55,41 @@ test('STAGE DOM: all static controls wired; navigation, account, calendar, busy 
   console.log('STAGE DOM wiring: '+d.querySelectorAll('form').length+' forms; '+d.querySelectorAll('button[id]').length+' named buttons; navigation and busy guard.');
  }finally{w.close();}
 });
+
+test('STAGE DOM: owner disconnects one account, preserves siblings, blocks non-owner and stale tenant',async()=>{
+ const dom=new JSDOM(html,{url:'https://vsp-sistem-bridge-stage.onrender.com/',runScripts:'outside-only'});
+ const w=dom.window,d=w.document,$=id=>d.getElementById(id);
+ const wait=()=>new Promise(r=>setTimeout(r,20));
+ const account=id=>({accountId:id,name:'Account '+id,validity:'identity_verified'});
+ const networks=accounts=>[{platform:'youtube',status:'registered',linkAvailable:true,accounts}];
+ const calls=[];let release;
+ w.confirm=()=>true;
+ w.fetch=async(input,opts)=>{
+  const path=new URL(String(input)).pathname;
+  if(path==='/api/comunity/status')return {ok:true,status:200,json:async()=>({ok:true,databaseConfigured:true})};
+  if(path.endsWith('/networks/youtube/disconnect')){
+   calls.push({path,body:JSON.parse(opts.body)});
+   if(release===null)await new Promise(r=>{release=r;});
+   return {ok:true,status:200,json:async()=>({ok:true,disconnected:true,removed:true,providerRevoked:false})};
+  }
+  if(path.endsWith('/network-registry'))return {ok:true,status:200,json:async()=>({ok:true,tenantId:'a',networks:networks([account('2')])})};
+  return {ok:false,status:401,json:async()=>({ok:false})};
+ };
+ try{
+  for(const script of d.querySelectorAll('script:not([src])'))w.eval(script.textContent.replace("    cvEl('net-connected-tab').onclick=", "    window.__networkFixture=(id,role,data)=>{tenants=[{id,role}];cvEl('tenant').replaceChildren(new Option(id,id));tenantRevision++;netRegistry=data;renderNetworks();};\n    cvEl('net-connected-tab').onclick="));
+  await wait();
+  const seed=(id,role,accounts)=>w.__networkFixture(id,role,networks(accounts));
+  const buttons=()=>[...$('cv-net-connected').querySelectorAll('button')];
+  seed('a','member',[account('1')]);assert.equal(buttons()[0].disabled,true);
+  seed('a','owner',[account('1'),account('2')]);
+  assert.equal(buttons().length,2);
+  w.confirm=()=>false;await buttons()[0].onclick();assert.equal(calls.length,0);
+  w.confirm=()=>true;await buttons()[0].onclick();
+  assert.deepEqual(calls,[{path:'/api/comunity/tenants/a/networks/youtube/disconnect',body:{accountId:'1',confirm:true}}]);
+  assert.equal(buttons().length,1);assert.match(buttons()[0].getAttribute('aria-label'),/Account 2/);assert.equal(buttons()[0].disabled,false);
+  release=null;
+  const pending=buttons()[0].onclick();await wait();assert.equal(typeof release,'function');
+  seed('b','owner',[account('3')]);release();await pending;
+  assert.equal(buttons().length,1);assert.match(buttons()[0].getAttribute('aria-label'),/Account 3/);
+ }finally{w.close();}
+});

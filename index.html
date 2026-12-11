@@ -949,7 +949,7 @@
           btn.disabled=!supported||!netKnown||(meta?cvEl('bridge-connect').disabled:!cvVal('tenant')||cvVal('tenant')==='qa-ommi-001'||busy);
           btn.title=meta?'Autorizar mediante Meta':supported?'Autorizar mediante el proveedor':'Integración aún no habilitada';
           if(meta)btn.onclick=()=>cvEl('bridge-connect').click();
-          else if(supported)btn.onclick=()=>runBusy(async()=>{
+          else if(supported)btn.onclick=async()=>{const actionTenant=cvVal('tenant'),actionRevision=tenantRevision;await runBusy(async()=>{
             const tenant=cvVal('tenant'),revision=tenantRevision;btn.disabled=true;
             try{
               if(key==='telegram'){
@@ -980,8 +980,53 @@
               if(!allowed||url.protocol!=='https:'||url.hostname!==allowed[0]||url.pathname!==allowed[1]||url.port||url.username||url.password)throw Error('URL de autorización inválida');
               location.assign(url.toString());
             }finally{if(tenantCurrent(tenant,revision))renderNetworks();}
-          });
+          });if(tenantCurrent(actionTenant,actionRevision))renderNetworks();};
           row.append(btn);
+        }
+        // Individual local unlink; Meta remains under its own authorization flow.
+        if(!['facebook','instagram'].includes(key)&&entry?.status==='registered'&&entry.accounts?.length){
+          const tenant=cvVal('tenant'),revision=tenantRevision;
+          const owner=tenants.some(t=>String(t.id)===tenant&&t.role==='owner');
+          const details=document.createElement('details');
+          const summary=document.createElement('summary');summary.textContent='Cuentas';details.append(summary);
+          for(const account of entry.accounts){
+            const item=document.createElement('div');item.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 0';
+            const accountName=document.createElement('span');accountName.textContent=account.name+' · '+account.accountId;item.append(accountName);
+            const unlink=document.createElement('button');unlink.type='button';unlink.className='secondary';unlink.textContent='Desconectar';
+            unlink.setAttribute('aria-label','Desconectar '+account.name+' de '+name);
+            unlink.disabled=!owner||!tenant||tenant==='qa-ommi-001'||busy;
+            unlink.title='Desvincula solo esta cuenta del negocio; no revoca permisos en el proveedor.';
+            unlink.onclick=async()=>{
+              if(busy||!tenantCurrent(tenant,revision)||!owner)return;
+              if(!window.confirm('¿Desconectar '+account.name+' de este negocio? No se revocarán los permisos en '+name+'.'))return;
+              if(!tenantCurrent(tenant,revision))return;
+              await runBusy(async()=>{
+                unlink.disabled=true;
+                try{
+                  const result=await apiReq('tenants/'+encodeURIComponent(tenant)+'/networks/'+key+'/disconnect','POST',{accountId:account.accountId,confirm:true});
+                  if(!tenantCurrent(tenant,revision))return;
+                  if(result.disconnected!==true)throw Error('Desconexión no confirmada');
+                  // Remove only the server-confirmed local account, then refresh the authoritative registry.
+                  const current=netRegistry?.find(n=>n.platform===key);
+                  if(current)current.accounts=current.accounts.filter(a=>a.accountId!==account.accountId);
+                  try{
+                    const registry=await apiReq('tenants/'+encodeURIComponent(tenant)+'/network-registry?verify=1');
+                    if(!tenantCurrent(tenant,revision))return;
+                    if(String(registry.tenantId)!==tenant||!Array.isArray(registry.networks))throw Error('INVALID_NETWORK_REGISTRY');
+                    netRegistry=registry.networks;netError=false;
+                    setStatus('Cuenta desvinculada de este negocio. Los permisos del proveedor no fueron revocados.');
+                  }catch(err){
+                    if(!tenantCurrent(tenant,revision))return;
+                    netRegistry=null;netError=true;setStatus('Cuenta desvinculada; no se pudo actualizar el registro. Vuelve a consultar el negocio.');
+                  }
+                }catch(err){if(tenantCurrent(tenant,revision))setStatus(err.message||'No se pudo confirmar la desconexión.');}
+              });
+              if(tenantCurrent(tenant,revision))renderNetworks();
+            };
+            item.append(unlink);details.append(item);
+          }
+          // Keep the frozen icon/name/authorization marker and add account actions at the right.
+          row.append(details);
         }
         (on?connected:available).append(row);
       }
