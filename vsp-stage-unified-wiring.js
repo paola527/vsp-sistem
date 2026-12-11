@@ -563,6 +563,24 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     decipher.setAuthTag(Buffer.from(t,'base64url'));
     return JSON.parse(Buffer.concat([decipher.update(Buffer.from(c,'base64url')),decipher.final()]).toString('utf8'));
   };
+  app.get('/api/comunity/meta/login',async(req,res)=>{
+    if(!metaReady())return stageFail(res,503,'meta_oauth','META_OAUTH_NOT_CONFIGURED');
+    const raw=crypto.randomBytes(32).toString('hex');
+    const browser=crypto.randomBytes(32).toString('hex');
+    const stateHash=crypto.createHash('sha256').update(raw).digest('hex');
+    try{
+      const pool=await stateStore();
+      await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[stateHash,seal({source:'comunity',mode:'login',browserHash:crypto.createHash('sha256').update(browser).digest('hex'),issued:Date.now()})]);
+    }catch{return stageFail(res,503,'meta_oauth','STATE_STORAGE_UNAVAILABLE')}
+    res.cookie('vsp_meta_login',browser,{httpOnly:true,secure:true,sameSite:'lax',path:'/api/meta/callback',maxAge:600000});
+    const url=new URL('https://www.facebook.com/'+metaVersion()+'/dialog/oauth');
+    url.searchParams.set('client_id',process.env.META_APP_ID);
+    url.searchParams.set('redirect_uri',metaRedirect);
+    url.searchParams.set('scope','email,pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages');
+    url.searchParams.set('response_type','code');
+    url.searchParams.set('state',raw);
+    return res.set('Cache-Control','no-store').redirect(303,url.toString());
+  });
   app.post('/api/comunity/tenants/:tenantId/meta/connect',authenticate,access,async(req,res)=>{
     if(req.vspSession.source!=='comunity')return stageFail(res,403,'meta_oauth','QA_META_DISABLED');
     if(!metaReady())return stageFail(res,503,'meta_oauth','META_OAUTH_NOT_CONFIGURED');
@@ -604,6 +622,14 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         return stageFail(res,400,'meta_oauth','INVALID_STATE_CONTEXT');
     }catch{return stageFail(res,503,'meta_oauth','STATE_RECOVERY_FAILED')}
     if(req.query.error||!code)return stageFail(res,400,'meta_oauth','META_AUTHORIZATION_DECLINED');
+    const firstLogin=context.mode==='login';
+    if(firstLogin){
+      const cookie=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('vsp_meta_login='));
+      const browser=cookie?.slice('vsp_meta_login='.length)||'';
+      res.clearCookie('vsp_meta_login',{httpOnly:true,secure:true,sameSite:'lax',path:'/api/meta/callback'});
+      if(!/^[a-f0-9]{64}$/.test(browser)||crypto.createHash('sha256').update(browser).digest('hex')!==context.browserHash)
+        return stageFail(res,403,'meta_oauth','BROWSER_BINDING_INVALID');
+    }else{
     // Re-check the original Floot session and tenant/brand after the Meta authorization.
     const overview=await call('comunity',{operation:'overview',session:context.session});
     if(overview.status!==200||overview.data?.ok!==true||!Array.isArray(overview.data.tenants))
@@ -611,7 +637,9 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const tenant=overview.data.tenants.find(t=>String(t.id)===context.tenantId);
     if(!tenant||!tenant.brands?.some(b=>String(b.id)===context.brandId))
       return stageFail(res,403,'meta_oauth','MEMBERSHIP_OR_BRAND_REVOKED');
+    }
     const version=metaVersion();
+    let metaEmail='';
     let pages=[];
     const pageCredentials=new Map();
     let metaOwner=null;
@@ -626,7 +654,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       const tokenJson=await tokenResponse.json();
       const token=typeof tokenJson.access_token==='string'?tokenJson.access_token:'';
       if(!token)return stageFail(res,502,'meta_oauth','META_TOKEN_MISSING');
-      const profileResponse=await fetch('https://graph.facebook.com/'+version+'/me?fields=id,name',{
+      const profileResponse=await fetch('https://graph.facebook.com/'+version+'/me?fields=id,name'+(firstLogin?',email':''),{
         headers:{Authorization:'Bearer '+token},redirect:'error',signal:AbortSignal.timeout(15000)});
       if(!profileResponse.ok)throw Error('META_OWNER_FETCH_FAILED');
       const profile=await profileResponse.json();
@@ -634,6 +662,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         !profile.name.trim()||profile.name.trim().length>150)
         throw Error('INVALID_META_OWNER');
       metaOwner={id:String(profile.id),name:profile.name.trim()};
+      if(firstLogin&&typeof profile.email==='string')metaEmail=profile.email;
       let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=100';
       const collected=new Map();
       for(let n=0;next&&n<10;n++){
@@ -665,6 +694,18 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       }
       pages=[...collected.values()];
     }catch{return stageFail(res,502,'meta_oauth','META_PAGE_DISCOVERY_FAILED')}
+    if(firstLogin){
+      const login=await call('comunity',{operation:'meta_login',appId:process.env.META_APP_ID,subject:metaOwner.id,name:metaOwner.name,email:metaEmail});
+      if(login.status!==200||login.data?.ok!==true||!/^floot_built_app_session=[A-Za-z0-9_.-]+$/.test(login.data.session||''))
+        return stageFail(res,login.status===409?409:login.status===403?403:502,'meta_login',login.data?.code||'IDENTITY_UNAVAILABLE');
+      context.session=login.data.session;
+      const overview=await call('comunity',{operation:'overview',session:context.session});
+      const tenants=overview.data?.tenants;
+      if(overview.status!==200||overview.data?.ok!==true||!Array.isArray(tenants)||tenants.length!==1||tenants[0].brands?.length!==1)
+        return stageFail(res,409,'meta_login','TENANT_SELECTION_REQUIRED');
+      context.tenantId=String(tenants[0].id);
+      context.brandId=String(tenants[0].brands[0].id);
+    }
     // Only data received directly over the validated Meta Graph API can be imported.
     const synced=await call('comunity',{operation:'meta_import',session:context.session,
       tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()],metaOwner});
@@ -685,6 +726,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         await client.query('COMMIT');
       } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     } catch { return stageFail(res,503,'meta_oauth','PAGE_CREDENTIAL_STORAGE_FAILED'); }
+    if(firstLogin)setCookie(res,{source:'comunity',session:context.session});
     const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
       .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas disponibles para elegir: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
