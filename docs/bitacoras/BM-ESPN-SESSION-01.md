@@ -113,3 +113,8 @@ Entrada/orden: propietario, canal ESPN. Autoridad normativa: verdalett-code (sol
 - Render PostgreSQL dpg-dc9rviojo6nc739e2pn0-a disponible, acceso SQL rechazado por allowlist externa vacía. Floot dispone de su propia base, no de esa instancia. Reporte de limitación transaccional enviado a Render. Sin cambios de red ni datos.
 - GitHub: rama protected=false, rulesets [], consulta protección 403 Resource not accessible by integration. No se dispone de operación administrativa de escritura de protección. Checkpoint histórico no equivale a protección administrativa.
 - Las cuatro acciones siguen abiertas; 84% como referencia aportada por el propietario (21/25), no cierre nuevo. Sin cambios funcionales ni redeploy, sin BBB, Codex, usuarios nuevos ni activación de integraciones externas. Regresión parcial revalidada.
+
+
+## 2026-12-10 20:43 local — segunda corrida de regresión
+- GitHub Actions 48698168251, intento 2, job 149697974517, completed/success, SHA 822cdc96740e83428f96a4c5ce1d67a66a04ffe9. Logs: 39 pruebas aprobadas (grupos 37+1+1). PostgreSQL de CI aislado; no acredita instancia Render.
+- Floot navegador hospedado: sesión 401, sin sesión existente disponible. Render instancia disponible y allowlist externa vacía. GitHub rama protected=false. Sin cambios funcionales, redeploy, usuarios nuevos, BBB ni integraciones externas. Se conserva 21/25 (84%) como referencia del propietario; cuatro acciones abiertas.
