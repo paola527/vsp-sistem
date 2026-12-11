@@ -80,12 +80,13 @@
       <h2>Comunity VSP</h2>
       <p id="cv-status" role="status" aria-live="polite">Comprobando STAGE…</p>
       <div class="cv-grid" id="cv-access" hidden>
-        <div class="cv-card" hidden style="grid-column:1/-1">
-          <a id="cv-facebook-first" href="/api/comunity/meta/login" style="display:block;text-align:center;background:#1877f2;color:white;padding:14px;border-radius:9px;font-weight:700;text-decoration:none">Continuar con Facebook</a>
+        <div class="cv-card" style="grid-column:1/-1">
+          <h3 style="text-align:center">COMUNITY VSP</h3><p style="text-align:center">La inteligencia que impulsa tu negocio.</p>
+          <a id="cv-facebook-first" href="/api/comunity/meta/login" style="display:block;text-align:center;background:#174B37;color:white;padding:18px;border-radius:9px;font-weight:700;text-decoration:none"><span style="display:block;font-size:1.15rem">Entrar a Comunity VSP</span><small style="display:block;font-weight:400;margin-top:5px">La herramienta de los Community Managers</small></a>
           <p>Conecta tus páginas autorizadas de Facebook e Instagram en un solo acceso.</p>
-          <button type="button" class="secondary" id="cv-legacy-access-toggle" aria-expanded="false">Acceso de cuentas existentes</button>
+          <button hidden type="button" class="secondary" id="cv-legacy-access-toggle" aria-expanded="false">Acceso de cuentas existentes</button>
         </div>
-        <div id="cv-legacy-access" style="grid-column:1/-1">
+        <div id="cv-legacy-access" hidden style="grid-column:1/-1">
         <form id="cv-login" class="cv-card">
           <h3>Entrar a Comunity VSP</h3>
           <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
@@ -1256,7 +1257,7 @@
           if(err.status!==401) throw err;
           cvEl('access').hidden = false;
           cvEl('workspace').hidden = true;
-          setStatus(st.databaseConfigured?'Ingresa con tu correo y contraseña.':'Falta DATABASE_URL en STAGE.');
+          setStatus(st.databaseConfigured?'Entrar a Comunity VSP para autorizar tus redes.':'Falta DATABASE_URL en STAGE.');
         }
       } catch (err) {
         cvEl('access').hidden = false; cvEl('workspace').hidden = true;
