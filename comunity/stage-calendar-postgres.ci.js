@@ -72,7 +72,7 @@ test('PostgreSQL 16 calendar: migration, 40 concurrent retries, conflicts, isola
 // Network persistence regression: CI only, no provider calls or real user data.
 test('STAGE network grants: isolated PostgreSQL concurrency, tenant binding, rollback and persistence',async(t)=>{
  if(!isolated){t.skip('Network suite is restricted to ephemeral GitHub CI');return;}
- const {ensure,save,bound}=require('./stage-provider-connections');
+ const {ensure,save,bound,unlinkAccount}=require('./stage-provider-connections');
  const crypto=require('node:crypto');
  const schema='network_ci_'+randomUUID().replace(/-/g,'');
  const admin=new Pool({...poolConfig,max:1});
@@ -102,6 +102,16 @@ test('STAGE network grants: isolated PostgreSQL concurrency, tenant binding, rol
   assert.equal((await pool.query('SELECT count(*)::int n FROM vsp_stage_network_grants')).rows[0].n,2);
   await pool.end();pool=open();
   assert.deepEqual(await rows(),before);
+  await save(pool,seal,'alpha','youtube',token,[{accountId:'account-1',name:'Fixture'},{accountId:'account-2',name:'Other'}]);
+  assert.equal(await unlinkAccount(pool,'alpha','youtube','account-1'),true);
+  assert.equal(await unlinkAccount(pool,'alpha','youtube','account-1'),false);
+  assert.deepEqual((await rows()).map(r=>[r.tenant_id,r.account_id]),[['alpha','account-2'],['beta','account-1']]);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM vsp_stage_network_grants')).rows[0].n,2);
+  assert.equal(await unlinkAccount(pool,'alpha','youtube','account-2'),true);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM vsp_stage_network_grants')).rows[0].n,1);
+  await save(pool,seal,'alpha','youtube',token,fixture);
+  assert.deepEqual((await rows()).map(r=>[r.tenant_id,r.account_id]),[['alpha','account-1'],['beta','account-1']]);
+  console.log('LOCAL_UNLINK_CI: account deletion, shared grant preservation, idempotence, tenant isolation and reconnect');
   console.log('NETWORK_GRANTS_CI: 20 concurrent reconnects, 2 isolated tenants, encrypted fixture, rollback of partial writes, persistence after pool restart');
  }finally{try{if(pool)await pool.end();if(created)await admin.query('DROP SCHEMA '+schema+' CASCADE');}finally{await admin.end();}}
 });

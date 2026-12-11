@@ -30,6 +30,18 @@ async function save(pool,seal,tenantId,platform,t,accounts){
   await c.query('COMMIT');
  }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
 }
+// Local unlink: does not revoke a provider-wide token shared by other accounts.
+async function unlinkAccount(pool,tenantId,platform,accountId){
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify([tenantId,platform])]);
+  const removed=await c.query('DELETE FROM vsp_stage_network_accounts WHERE tenant_id=$1 AND platform=$2 AND account_id=$3 RETURNING grant_id',[tenantId,platform,accountId]);
+  if(removed.rowCount===1)await c.query('DELETE FROM vsp_stage_network_grants g WHERE g.tenant_id=$1 AND g.platform=$2 AND g.grant_id=$3 AND NOT EXISTS(SELECT 1 FROM vsp_stage_network_accounts a WHERE a.tenant_id=g.tenant_id AND a.platform=g.platform AND a.grant_id=g.grant_id)',[tenantId,platform,removed.rows[0].grant_id]);
+  await c.query('COMMIT');
+  return removed.rowCount===1;
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
+}
 function bound(ctx,tenantId,platform,grantId){
  return ctx?.kind==='network-grant-v1'&&ctx.tenantId===tenantId&&ctx.platform===platform&&ctx.grantId===grantId&&typeof ctx.accessToken==='string'&&ctx.accessToken&&(platform==='telegram'?ctx.expiresAt===null:platform==='whatsapp'?(ctx.expiresAt===null||Number.isFinite(ctx.expiresAt)):Number.isFinite(ctx.expiresAt));
 }
@@ -87,6 +99,22 @@ async function extendRegistry({registry,pool,seal,unseal,enabled,verify,verifySt
 }
 function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,unseal,enabled}){
  const fail=(res,status,code)=>stageFail(res,status,'network_oauth',code);
+ app.post(base+'/networks/:provider/disconnect',authenticate,access,async(req,res)=>{
+  const p=req.params.provider,session=parse(req);
+  if(!validProvider(p))return fail(res,404,'PROVIDER_NOT_SUPPORTED');
+  if(req.vspSession.source!=='comunity'||!session)return fail(res,403,'QA_FORBIDDEN');
+  if(!req.is('application/json')||req.get('origin')!==origin)return fail(res,403,'ORIGIN_INVALID');
+  const tenantId=req.vspSession.tenantId;
+  if(!req.vspSession.tenants.some(t=>String(t.id)===tenantId&&t.role==='owner'))return fail(res,403,'OWNER_REQUIRED');
+  const accountId=req.body?.accountId;
+  if(req.body?.confirm!==true||typeof accountId!=='string'||!accountId.trim()||accountId.length>256)return fail(res,400,'INVALID_DISCONNECT_INPUT');
+  if(!enabled())return fail(res,503,'REGISTRY_UNAVAILABLE');
+  try{
+   const pool=await stateStore();await ensure(pool);
+   const removed=await unlinkAccount(pool,tenantId,p,accountId);
+   return res.set('Cache-Control','no-store').json({ok:true,disconnected:true,removed,providerRevoked:false});
+  }catch{return fail(res,503,'REGISTRY_UNAVAILABLE')}
+ });
  app.post(base+'/networks/:provider/connect',authenticate,access,async(req,res)=>{
   const p=req.params.provider,session=parse(req);
   if(!validProvider(p))return fail(res,404,'PROVIDER_NOT_SUPPORTED');
@@ -145,4 +173,4 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
   }catch{return fail(res,502,'AUTHORIZATION_OR_DISCOVERY_FAILED')}
  });
 }
-module.exports={mount,extendRegistry,normalize,credential,bound,classify,providers,ensure,save,verifyGrant};
+module.exports={mount,extendRegistry,normalize,credential,bound,classify,providers,ensure,save,verifyGrant,unlinkAccount};

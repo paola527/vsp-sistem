@@ -12,7 +12,7 @@ function harness(){
    if(sql.startsWith('DELETE FROM vsp_stage_meta_oauth_states')){const v=states.get(args[0]);states.delete(args[0]);return {rows:v?[{context_encrypted:v}]:[]};}
    throw Error('unexpected SQL');
  }};
- const app={post:(p,...h)=>routes.post=h.at(-1),get:(p,...h)=>routes.get=h.at(-1)};
+ const app={post:(p,...h)=>{if(p.endsWith('/disconnect'))routes.disconnect=h.at(-1);else routes.post=h.at(-1);},get:(p,...h)=>routes.get=h.at(-1)};
  mount({app,base:'/tenant',authenticate(){},access(){},parse:r=>({session:r.session}),stageFail:(res,status,_stage,code)=>{res.status=status;res.body={code};return res;},stateStore:async()=>pool,seal:x=>JSON.stringify(x),unseal:JSON.parse,enabled:()=>true});
  const res=()=>({status:200,headers:{},set(k,v){this.headers[k]=v;return this;},json(b){this.body=b;return this;},redirect(s,u){this.status=s;this.location=u;return this;}});
  const req=(provider,extra={})=>({params:{provider},session:'fixture-session',vspSession:{source:'comunity',tenantId:'21',tenants:[{id:'21'}]},is:()=>true,get:k=>k==='origin'?origin:undefined,body:{},query:{},...extra});
@@ -111,4 +111,25 @@ test('Expired or reused OAuth state fails before provider exchange',async()=>{
  await h.routes.get(h.req('youtube',{query:{state:'a'.repeat(43),code:'fixture'}}),r);
  assert.equal(r.status,400);assert.equal(r.body.code,'EXPIRED_OR_REUSED_STATE');
  }finally{keys.forEach((k,i)=>{if(prior[i]===undefined)delete process.env[k];else process.env[k]=prior[i];});}
+});
+
+test('Disconnect route rejects invalid origin, non-owner, foreign tenant, unconfirmed account and QA',async()=>{
+ const h=harness();
+ const owner={source:'comunity',tenantId:'21',tenants:[{id:'21',role:'owner'}]};
+ for(const [extra,status,code] of [
+ [{get:()=>undefined,vspSession:owner},403,'ORIGIN_INVALID'],
+ [{vspSession:{...owner,tenants:[{id:'21',role:'member'}]}},403,'OWNER_REQUIRED'],
+ [{vspSession:{...owner,tenants:[{id:'22',role:'owner'}]}},403,'OWNER_REQUIRED'],
+ [{vspSession:owner,body:{accountId:'a'}},400,'INVALID_DISCONNECT_INPUT'],
+ [{vspSession:owner,body:{accountId:'',confirm:true}},400,'INVALID_DISCONNECT_INPUT'],
+ [{vspSession:{...owner,source:'qa'}},403,'QA_FORBIDDEN']
+ ]){const r=h.res();await h.routes.disconnect(h.req('youtube',extra),r);assert.equal(r.status,status);assert.equal(r.body.code,code);}
+ const denied=h.res();await h.routes.disconnect(h.req('facebook',{vspSession:owner,body:{accountId:'a',confirm:true}}),denied);assert.equal(denied.status,404);
+ assert.equal(h.states.size,0);
+});
+test('Local unlink rolls back on grant deletion failure and releases connection',async()=>{
+ const {unlinkAccount}=require('./stage-provider-connections'),seq=[];
+ const client={query:async(sql,args)=>{seq.push(sql.split(' ')[0]);if(sql.startsWith('DELETE FROM vsp_stage_network_accounts')){assert.deepEqual(args,['21','youtube','a']);return {rowCount:1,rows:[{grant_id:'g'}]};}if(sql.startsWith('DELETE FROM vsp_stage_network_grants')){assert.deepEqual(args,['21','youtube','g']);throw Error('fixture outage');}return {rows:[]};},release(){seq.push('release');}};
+ await assert.rejects(unlinkAccount({connect:async()=>client},'21','youtube','a'),/fixture outage/);
+ assert.deepEqual(seq,['BEGIN','SELECT','DELETE','DELETE','ROLLBACK','release']);
 });
