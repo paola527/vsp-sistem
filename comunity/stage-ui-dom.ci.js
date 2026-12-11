@@ -39,6 +39,10 @@ test('STAGE DOM: all static controls wired; navigation, account, calendar, busy 
   await new Promise(r=>setTimeout(r,10));sel.disabled=true;
   const cards=$('cv-business-cards').querySelectorAll('button');
   assert.equal(cards.length,2);cards[1].click();assert.equal(sel.value,'a','dynamic card must not bypass disabled tenant selector');
+  w.eval('renderNetworks()');
+  const icons=[...d.querySelectorAll('[data-network-icon]')];
+  assert.equal(icons.length,12);assert.equal(new Set(icons.map(i=>i.dataset.networkIcon)).size,12);
+  for(const i of icons){assert.equal(i.namespaceURI,'http://www.w3.org/2000/svg');assert.ok(i.querySelector('path').getAttribute('d').length>20);assert.equal(i.parentElement.getAttribute('aria-hidden'),'true');}
   assert.deepEqual(errors,[]);
   console.log('STAGE DOM wiring: '+d.querySelectorAll('form').length+' forms; '+d.querySelectorAll('button[id]').length+' named buttons; navigation and busy guard.');
  }finally{w.close();}

@@ -63,3 +63,11 @@ test('registry verifies all grants beyond the first eight with bounded concurren
  assert.equal(telegram.accounts.filter(a=>a.validity==='identity_verified').length,11);
  assert.equal(telegram.accounts.find(a=>a.accountId==='12').validity,'expired_or_revoked');
 });
+
+test('Telegram BotFullInfo accepts optional username and uses the authorized bot name',async()=>{
+ const a=providers.telegram,token='123456:abcdefghijklmnopqrstuvwxyz12345';
+ const fixture=result=>async()=>({ok:true,json:async()=>({ok:true,result})});
+ assert.deepEqual(await a.discover(token,fixture({id:123,is_bot:true,first_name:'Bot de prueba'})),[{accountId:'123',name:'Bot de prueba'}]);
+ assert.deepEqual(await a.discover(token,fixture({id:123,is_bot:true,first_name:'Bot',active_usernames:['AliasBot']})),[{accountId:'123',name:'@AliasBot'}]);
+ await assert.rejects(a.discover(token,fixture({id:123,is_bot:true})),/DISCOVERY_UNAVAILABLE/);
+});
