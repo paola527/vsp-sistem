@@ -1,0 +1,50 @@
+'use strict';
+// Provider-specific confidential web OAuth; only the authenticated profile is discovered.
+const {randomBytes,createHash}=require('node:crypto');
+const definitions={
+ tiktok:{prefix:'TIKTOK',auth:'https://www.tiktok.com/v2/auth/authorize/',token:'https://open.tiktokapis.com/v2/oauth/token/',profile:'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name',scopes:['user.info.basic'],idKey:'client_key',scopeSeparator:',',extract:b=>[b.data?.user?.open_id,b.data?.user?.display_name]},
+ linkedin:{prefix:'LINKEDIN',auth:'https://www.linkedin.com/oauth/v2/authorization',token:'https://www.linkedin.com/oauth/v2/accessToken',profile:'https://api.linkedin.com/v2/userinfo',scopes:['openid','profile'],extract:b=>[b.sub,b.name]},
+ x:{prefix:'X',auth:'https://x.com/i/oauth2/authorize',token:'https://api.x.com/2/oauth2/token',profile:'https://api.x.com/2/users/me',scopes:['tweet.read','users.read','offline.access'],pkce:true,basic:true,paidGate:true,extract:b=>[b.data?.id,b.data?.name]}
+};
+function createAdapter(platform){
+ const d=definitions[platform],scope=d.scopes.join(d.scopeSeparator||' '),callback='https://vsp-sistem-bridge-stage.onrender.com/api/comunity/networks/'+platform+'/callback';
+ const error=code=>Error(d.prefix+'_'+code);
+ function configuration(env=process.env){
+  if(d.paidGate&&env.VSP_X_ALLOW_BILLABLE_API!=='true')return null;
+  const clientId=env['VSP_'+d.prefix+'_CLIENT_ID'],clientSecret=env['VSP_'+d.prefix+'_CLIENT_SECRET'];
+  return clientId&&clientSecret?{clientId,clientSecret}:null;
+ }
+ function begin(c){
+  if(!c)throw error('NOT_CONFIGURED');
+  const state=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url');
+  const url=new URL(d.auth);
+  url.search=new URLSearchParams({[d.idKey||'client_id']:c.clientId,redirect_uri:callback,response_type:'code',scope,state,...(d.pkce?{code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}:{})}).toString();
+  return {url:url.toString(),state,verifier};
+ }
+ async function token(c,params,request=fetch){
+  if(!c)throw error('NOT_CONFIGURED');
+  const headers={'Content-Type':'application/x-www-form-urlencoded'};
+  if(d.basic)headers.Authorization='Basic '+Buffer.from(c.clientId+':'+c.clientSecret).toString('base64');
+  const r=await request(d.token,{method:'POST',headers,body:new URLSearchParams({...(!d.basic?{[d.idKey||'client_id']:c.clientId,client_secret:c.clientSecret}:{}),...params}),redirect:'error',signal:AbortSignal.timeout(10000)});
+  const b=await r.json();
+  if(!r.ok||b.error)throw error(b.error==='invalid_grant'?'GRANT_INVALID':'TOKEN_UNAVAILABLE');
+  const permissions=typeof b.scope==='string'?b.scope.split(/[ ,]+/).filter(Boolean):null;
+  if(permissions&&!d.scopes.filter(x=>x!=='offline.access').every(x=>permissions.includes(x)))throw error('SCOPE_MISSING');
+  if(typeof b.access_token!=='string'||!b.access_token||!Number.isFinite(b.expires_in)||b.expires_in<=0||(b.token_type!=null&&String(b.token_type).toLowerCase()!=='bearer'))throw error('INVALID_TOKEN_RESPONSE');
+  return {accessToken:b.access_token,refreshToken:typeof b.refresh_token==='string'&&b.refresh_token?b.refresh_token:null,expiresIn:b.expires_in,permissions};
+ }
+ const exchange=(c,code,verifier,r)=>token(c,{grant_type:'authorization_code',code,redirect_uri:callback,...(d.pkce?{code_verifier:verifier}:{})},r);
+ const refresh=(c,t,r)=>token(c,{grant_type:'refresh_token',refresh_token:t},r);
+ async function discover(accessToken,request=fetch){
+  if(typeof accessToken!=='string'||!accessToken)throw error('TOKEN_MISSING');
+  const r=await request(d.profile,{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal:AbortSignal.timeout(10000)});
+  const b=await r.json();
+  if(r.status===401||b.error?.code==='access_token_invalid')throw error('TOKEN_INVALID');
+  if(!r.ok||(platform==='tiktok'&&b.error?.code!=='ok')||(platform==='x'&&b.errors?.length))throw error(r.status===403?'PERMISSION_OR_QUOTA':'DISCOVERY_UNAVAILABLE');
+  const [accountId,name]=d.extract(b);
+  if(typeof accountId!=='string'||!accountId||accountId.length>256||typeof name!=='string'||!name.trim()||(platform==='x'&&!/^\d+$/.test(accountId)))throw error('INVALID_ACCOUNT');
+  return [{accountId,name}];
+ }
+ return Object.freeze({configuration,begin,exchange,refresh,discover,scope,callback});
+}
+module.exports=Object.freeze(Object.fromEntries(Object.keys(definitions).map(p=>[p,createAdapter(p)])));

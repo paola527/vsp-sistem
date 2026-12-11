@@ -1,6 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
-const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter')});
+const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter'),...require('./stage-profile-adapters')});
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const origin='https://vsp-sistem-bridge-stage.onrender.com';
 const validProvider=p=>Object.hasOwn(providers,p);
