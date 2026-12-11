@@ -390,7 +390,9 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       const [inventory,ig]=await Promise.all(['meta_inventory','instagram_list'].map(operation=>call(p.source,{operation,session:p.session,tenantId})));
       for(const r of [inventory,ig])if(r.status!==200||r.data?.ok!==true)
         return stageFail(res,[401,403].includes(r.status)?r.status:502,'network_registry','UPSTREAM_'+r.status);
-      const registry=require('./comunity/stage-network-registry').networkRegistry(tenantId,inventory.data,ig.data.instagram);
+      const {networkRegistry,authorizedInstagram}=require('./comunity/stage-network-registry');
+      const instagram=authorizedInstagram(inventory.data,ig.data.instagram);
+      const registry=networkRegistry(tenantId,inventory.data,ig.data.instagram);
       if(req.query.verify==='1'){
         // Verification uses only encrypted credentials already bound to this authorized tenant.
         let credentials=null;
@@ -399,7 +401,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
           const q=await app.locals.vspQaPool.query('SELECT fb_page_id,credential_encrypted FROM vsp_stage_meta_page_credentials WHERE tenant_id=$1',[tenantId]);
           credentials=new Map(q.rows.map(r=>[r.fb_page_id,r.credential_encrypted]));
         }catch{/* Missing storage or configuration is not evidence of revocation. */}
-        if(credentials)await require('./comunity/stage-network-validity').verifyRegistry({registry,instagram:ig.data.instagram,credentials,unseal,request:fetch,version:metaVersion()});
+        if(credentials)await require('./comunity/stage-network-validity').verifyRegistry({registry,instagram,credentials,unseal,request:fetch,version:metaVersion()});
         else for(const n of registry.networks)for(const a of n.accounts)a.validity='unconfirmed';
       }
       return res.set('Cache-Control','no-store').json({ok:true,...registry});
