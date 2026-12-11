@@ -22,3 +22,12 @@ test('calendar selector uses authoritative IDs and preserves selection',()=>{
  assert.deepEqual(Array.from(byId('form').elements.brand.options,x=>x.value),['11','22']);
  assert.equal(byId('form').elements.brand.value,'22');
 });
+
+test('gallery rejects late A response after switching A→B→A and stale same-tenant requests',async()=>{
+ const source=html.slice(html.indexOf('    async function loadGallery()'),html.indexOf("    for (const f of ['gallery-brand'"));
+ let resolveA,resolveB;const sandbox={tenantRevision:1,galleryRevision:0,gallery:[],tenant:'A',cvVal:()=>sandbox.tenant,tenantCurrent:(id,r)=>id===sandbox.tenant&&r===sandbox.tenantRevision,apiReq:()=>new Promise(r=>{if(!resolveA)resolveA=r;else resolveB=r;}),renderGallery:()=>{},refreshVideoSources:()=>{}};
+ vm.runInNewContext(source,sandbox);
+ const a=sandbox.loadGallery();sandbox.tenant='B';sandbox.tenantRevision++;sandbox.tenant='A';sandbox.tenantRevision++;
+ const b=sandbox.loadGallery();resolveB({creations:['current']});await b;resolveA({creations:['old']});await a;
+ assert.deepEqual(sandbox.gallery,['current']);
+});

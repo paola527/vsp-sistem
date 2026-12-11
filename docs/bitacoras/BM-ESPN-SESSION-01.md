@@ -80,3 +80,10 @@ Entrada/orden: propietario, canal ESPN. Autoridad normativa: verdalett-code (sol
 - Floot: 36 pruebas del mismo código aprobadas según reporte de Eduardo; ejecución independiente no reconsultada en esta intervención. No sumar ejecuciones como casos distintos.
 - Acción 10: regresión de la suite GitHub aprobada; cobertura integral pendiente. Acción 06: calendario POST genera UUID nuevo por solicitud y no recibe clave idempotente; reintento de Guardar puede duplicar registros. Hallazgo estático confirmado; prueba dinámica del agente GitHub en curso según Eduardo, corrección no demostrada. Acciones 05, 06 y 11 permanecen abiertas.
 - Avance oficial de suite: corrida exitosa, no equivale a entrega. No se modifica el porcentaje integral histórico 37.50% (referencia no certificada) sin matriz ponderada y aceptación funcional. No se declara cierre de las 14 acciones. Integraciones externas excluidas.
+
+
+## 2026-12-10 — Corrección interna: candidato pendiente de validación
+- Base preservada: `checkpoint/espn-interno-base-c5b7e2b` (c5b7e2b8168c3ce01f88bbe7ccd3f66d0c94fcd0).
+- Calendario: UUID de intención persistido como PK por negocio, huella SHA-256 de parámetros, replay 200, conflicto 409; migración aditiva sin eliminar filas. UI conserva UUID durante reintento del mismo formulario.
+- Cambio de negocio: bloqueo de selección durante operaciones serializadas y revisiones de carga de negocio, galería, agente y calendario; limpieza inmediata del contexto anterior. Pruebas nuevas de replay y respuestas tardías escritas, no certificadas hasta recibir resultados.
+- Floot: 6 archivos de specs predeterminados y 2 archivos de hooks aprobaron en ejecución directa; typecheck limpio. No se equipara este resultado a 36 casos ni a pruebas de PostgreSQL real. Render STAGE previo live: dep-dcdjlq6k1f9s738rbvd0 (38e6c2c); autodeploy off. Ninguna integración externa intervenida.

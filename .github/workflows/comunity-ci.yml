@@ -1,10 +1,13 @@
 name: Comunity VSP — pruebas aisladas
 on:
   push:
-    branches: [comunity-vsp-integration]
+    branches: [comunity-vsp-integration, vsp-copia-mejorada]
     paths:
       - 'comunity/**'
       - 'package.json'
+      - 'index.html'
+      - 'vsp-stage-*.js'
+      - 'vsp-comunity-*.js'
       - 'vsp-meta-login-server.js'
       - '.github/workflows/comunity-ci.yml'
   workflow_dispatch:

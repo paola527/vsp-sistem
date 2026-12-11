@@ -22,7 +22,7 @@ function createStageCalendarRouter(pool) {
           income NUMERIC(14,2) NOT NULL DEFAULT 0,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           PRIMARY KEY(tenant_id,id)
-        )`).catch(err => { ready = null; throw err; });
+        )`).then(()=>pool.query('ALTER TABLE vsp_stage_calendar ADD COLUMN IF NOT EXISTS request_hash TEXT')).catch(err => { ready = null; throw err; });
     }
     return ready;
   }
@@ -46,6 +46,8 @@ function createStageCalendarRouter(pool) {
     if(!tenant)return fail(res,403,'TENANT_NOT_AUTHORIZED');
     if(req.vspSession?.source==='qa')return fail(res,403,'QA_MUTATION_DISABLED');
     const b=req.body||{};
+    const id=typeof b.requestId==='string'?b.requestId.toLowerCase():'';
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))return fail(res,400,'INVALID_REQUEST_ID');
     const title=typeof b.title==='string'?b.title.trim():'';
     const brand=(tenant.brands||[]).find(v=>String(v.id)===String(b.brandId));
     const scheduled=b.scheduledAt==null||b.scheduledAt===''?null:new Date(b.scheduledAt);
@@ -58,14 +60,19 @@ function createStageCalendarRouter(pool) {
       return fail(res,400,'INVALID_CAMPAIGN');
     try {
       await ensureDb();
-      const id=crypto.randomUUID();
-      await pool.query(`
+      const tenantId=String(req.params.tenantId), scheduledAt=scheduled?.toISOString()||null;
+      const requestHash=crypto.createHash('sha256').update(JSON.stringify([String(brand.id),title,b.network,scheduledAt,conversions,Math.round(cost*100),Math.round(income*100)])).digest('hex');
+      const inserted=await pool.query(`
         INSERT INTO vsp_stage_calendar
-        (tenant_id,id,brand_id,brand_name,title,network,scheduled_at,conversions,cost,income)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [String(req.params.tenantId),id,String(brand.id),String(brand.name),title,
-          b.network,scheduled?.toISOString()||null,conversions,cost,income]);
-      return noStore(res).status(201).json({ok:true,id,saved:true});
+        (tenant_id,id,brand_id,brand_name,title,network,scheduled_at,conversions,cost,income,request_hash)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        ON CONFLICT (tenant_id,id) DO NOTHING RETURNING id`,
+        [tenantId,id,String(brand.id),String(brand.name),title,
+          b.network,scheduledAt,conversions,cost,income,requestHash]);
+      if(inserted.rows.length)return noStore(res).status(201).json({ok:true,id,saved:true});
+      const existing=await pool.query('SELECT request_hash FROM vsp_stage_calendar WHERE tenant_id=$1 AND id=$2',[tenantId,id]);
+      if(existing.rows[0]?.request_hash!==requestHash)return fail(res,409,'REQUEST_ID_CONFLICT');
+      return noStore(res).status(200).json({ok:true,id,saved:true,replayed:true});
     }catch{return fail(res,503,'STORAGE_UNAVAILABLE')}
   });
   return router;

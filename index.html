@@ -396,6 +396,9 @@
 
     /* Calendario: no hay datos falsos ni localStorage como autoridad. */
     let state = { rows: [], brands: [] };
+    let calendarDraft=null, tenantRevision=0, galleryRevision=0, agentRevision=0, calendarRevision=0;
+    const tenantCurrent=(id,revision)=>cvVal('tenant')===id&&tenantRevision===revision;
+    function resetCalendarDraft(){calendarDraft=null;if(byId('modal').open)byId('modal').close();}
     const pad = n => String(n).padStart(2, '0');
     const toLocalInput = date => {
       const d=new Date(date);
@@ -475,21 +478,30 @@
     byId('today').onclick = () => { byId('day').value = calKey(new Date()); month = new Date(new Date().getFullYear(), new Date().getMonth(), 1); render(); };
     byId('allDays').onclick = () => { byId('day').value = ''; render(); };
     byId('day').onchange = render;
-    byId('new').onclick = () => { byId('form').reset(); byId('modal').showModal(); };
-    byId('cancel').onclick = () => byId('modal').close();
+    byId('new').onclick = () => { if(busy)return; calendarDraft=null;byId('form').reset(); byId('modal').showModal(); };
+    byId('cancel').onclick = () => {if(!busy)resetCalendarDraft();};
+    byId('modal').addEventListener('cancel',e=>{if(busy)e.preventDefault();else calendarDraft=null;});
     byId('form').onsubmit = e => {
       e.preventDefault();
+      if(busy)return;
       const d = Object.fromEntries(new FormData(e.target));
       if (!d.title?.trim()) return;
+      const tenant=cvVal('tenant'), revision=tenantRevision;
+      const payload={title:d.title.trim(),brandId:d.brand,network:d.network,
+        scheduledAt:d.scheduled?new Date(d.scheduled).toISOString():null,
+        conversions:Number(d.conversions),cost:Number(d.cost),income:Number(d.income)};
+      const signature=JSON.stringify(payload);
+      if(calendarDraft&&(calendarDraft.tenant!==tenant||calendarDraft.signature!==signature)){
+        setStatus('El intento anterior tiene resultado incierto. Reintenta con los mismos datos o cancela para iniciar otra campaña.');return;
+      }
+      if(!calendarDraft)calendarDraft={tenant,signature,requestId:crypto.randomUUID()};
+      const draft=calendarDraft;
       runBusy(async () => {
-        await apiReq(tenantSuffix('calendar'),'POST',{
-          title:d.title.trim(), brandId:d.brand, network:d.network,
-          scheduledAt:d.scheduled?new Date(d.scheduled).toISOString():null,
-          conversions:Number(d.conversions),cost:Number(d.cost),income:Number(d.income)
-        });
-        await loadCalendar();
-        byId('modal').close();
-        setStatus('Campaña guardada en el calendario STAGE.');
+        await apiReq('tenants/'+encodeURIComponent(tenant)+'/calendar','POST',{...payload,requestId:draft.requestId});
+        if(!tenantCurrent(tenant,revision))return;
+        resetCalendarDraft();
+        try{await loadCalendar();setStatus('Campaña guardada en el calendario STAGE.');}
+        catch{setStatus('Campaña guardada; no se pudo actualizar la lista. Consulta el calendario de nuevo.');}
       });
     };
     render();
@@ -751,10 +763,11 @@
     async function runBusy(fn) {
       if (busy) return;
       busy = true;
+      cvEl('tenant').disabled=true;cvEl('page').disabled=true;
       setStatus('Procesando…');
       try { await fn(); }
       catch (err) { setStatus(err.message || 'Error en la operación.'); }
-      finally { busy = false; }
+      finally { busy = false;cvEl('tenant').disabled=false;cvEl('page').disabled=false; }
     }
 
     const fillSelect = (sel, rows, key, lbl) => {
@@ -833,20 +846,31 @@
       }
     }
 
-    async function loadGallery() { ({ creations: gallery } = await apiReq(tenantSuffix('creations'))); renderGallery(); refreshVideoSources(); }
+    async function loadGallery() {
+      const tenant=cvVal('tenant'),revision=tenantRevision,request=++galleryRevision;
+      try{
+        const {creations}=await apiReq('tenants/'+encodeURIComponent(tenant)+'/creations');
+        if(!tenantCurrent(tenant,revision)||request!==galleryRevision)return;
+        gallery=creations;renderGallery();refreshVideoSources();
+      }catch(err){if(tenantCurrent(tenant,revision)&&request===galleryRevision)throw err;}
+    }
     for (const f of ['gallery-brand', 'gallery-page', 'gallery-status']) cvEl(f).onchange = renderGallery;
 
     byId('vsp-save-gallery').onclick=()=>void studioAction('save');
 
     async function loadAgent() {
+      const tenant=cvVal('tenant'),page=cvVal('page'),revision=tenantRevision,request=++agentRevision;
+      const current=()=>tenantCurrent(tenant,revision)&&cvVal('page')===page&&request===agentRevision;
       const form = cvEl('agent-form'); form.hidden = true; cvEl('simulate').hidden = true; form.reset();
       if (!cvVal('page')) { cvEl('agent-status').textContent = 'Conecta la cuenta de Facebook de este negocio para importar sus páginas autorizadas.'; return; }
       try {
         const { agent } = await apiReq(agentRoute());
+        if(!current())return;
         const map = { businessProfile: 'business_profile', catalogAndPrices: 'catalog_and_prices', faqAndRules: 'faq_and_rules', whatsappHandoff: 'whatsapp_handoff', tone: 'tone', dailyReplyLimit: 'daily_reply_limit' };
         for (const [k, col] of Object.entries(map)) form.elements[k].value = agent[col] ?? form.elements[k].defaultValue;
         form.hidden = false; cvEl('simulate').hidden = false; cvEl('agent-status').textContent = 'Agente listo.';
       } catch (err) {
+        if(!current())return;
         if (err.status !== 404) throw err;
         form.hidden = false; cvEl('agent-status').textContent = 'Configura el agente de esta página.';
       }
@@ -892,6 +916,14 @@
       setStatus('Páginas activadas con carpetas lógicas. Tus demás páginas siguen intactas.');
     });
     async function loadTenant() {
+      const tenant=cvVal('tenant'),revision=++tenantRevision;
+      const current=()=>tenantCurrent(tenant,revision);
+      resetCalendarDraft();
+      cvEl('agent-form').hidden=true;cvEl('simulate').hidden=true;cvEl('simulation').textContent='';cvEl('agent-status').textContent='';
+      for(const name of ['brands','pages','instagram-accounts','page-inventory','page-folders','page','publication-page','gallery-brand','gallery-page','bridge-brand'])cvEl(name).replaceChildren();
+      cvEl('bridge-connect').disabled=true;cvEl('save-page-selection').disabled=true;
+      byId('vsp-paused-ad-form').reset();byId('vsp-paused-ad-form').elements.brandId.replaceChildren();byId('vsp-paused-ad-result').textContent='';
+      cvEl('meta-account').textContent='';cvEl('page-quota').textContent='';
       resetStudio();byId('creative-brand').replaceChildren();syncStudio();
       const t = tenants.find(x => String(x.id) === cvVal('tenant'));
       state={rows:[],brands:[]};byId('new').disabled=true;render();
@@ -902,7 +934,8 @@
       cvEl('tenant-content').hidden = !t;
       if (!t) return;
       cvEl('publication').hidden = true;
-      const [{ brands }, { pages }] = await Promise.all([apiReq(tenantSuffix('brands')), apiReq(tenantSuffix('pages'))]);
+      const [{ brands }, { pages }] = await Promise.all([apiReq('tenants/'+encodeURIComponent(tenant)+'/brands'), apiReq('tenants/'+encodeURIComponent(tenant)+'/pages')]);
+      if(!current())return;
       t.brands=brands;
       fillSelect(byId('creative-brand'),brands,'id',b=>b.name);syncStudio();void loadVideoConfig();
       fillList('brands', brands, b => b.name, 'Sin marcas.');
@@ -911,11 +944,13 @@
       cvEl('bridge-connect').disabled = !brands.length || cvVal('tenant')==='qa-ommi-001';
       fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
       if(cvVal('tenant')==='qa-ommi-001')renderPageInventory({pages:[],planPageLimit:null});
-      else try{renderPageInventory(await apiReq(tenantSuffix('meta-page-inventory')));}catch(err){renderPageInventory({pages:[],planPageLimit:null});cvEl('meta-account').textContent='Error al consultar inventario: HTTP '+(err.status||'red');}
+      else try{const inventory=await apiReq(tenantSuffix('meta-page-inventory'));if(!current())return;renderPageInventory(inventory);}catch(err){if(!current())return;renderPageInventory({pages:[],planPageLimit:null});cvEl('meta-account').textContent='Error al consultar inventario: HTTP '+(err.status||'red');}
       try {
         const {instagram}=await apiReq(tenantSuffix('instagram'));
+        if(!current())return;
         fillList('instagram-accounts',instagram,a=>'@'+a.ig_username+' · Facebook '+a.fb_page_id,'Sin cuentas profesionales de Instagram autorizadas.');
       } catch(err) {
+        if(!current())return;
         fillList('instagram-accounts',[],()=>'', 'Instagram: consulta no disponible (HTTP '+(err.status||'red')+').');
       }
       const lbl = p => p.page_name || p.fb_page_id;
@@ -924,12 +959,15 @@
       fillSelect(cvEl('gallery-brand'), [{ id: '', name: 'Todas' }, ...brands], 'id', b => b.name);
       fillSelect(cvEl('gallery-page'), [{ fb_page_id: '', page_name: 'Todas' }, ...pages], 'fb_page_id', lbl);
       if (pages[0]?.fb_page_id && !byId('vsp-paused-ad-form').elements.fbPageId.value) byId('vsp-paused-ad-form').elements.fbPageId.value = pages[0].fb_page_id;
-      await loadGallery().catch(err=>{cvEl('creations').textContent='Galería no disponible: '+err.message;});
+      await loadGallery().catch(err=>{if(current())cvEl('creations').textContent='Galería no disponible: '+err.message;});
+      if(!current())return;
       await loadCalendar().catch(err => {
+        if(!current())return;
         byId('new').disabled=true;
         byId('vsp-calendar-status').textContent='Calendario no disponible: '+(err.message||'error STAGE');
       });
-      await loadAgent().catch(err => { cvEl('agent-status').textContent = 'Agente no disponible: HTTP ' + (err.status || 'sin respuesta'); });
+      if(!current())return;
+      await loadAgent().catch(err => { if(current())cvEl('agent-status').textContent = 'Agente no disponible: HTTP ' + (err.status || 'sin respuesta'); });
     }
 
     async function loadTenants() {
@@ -942,7 +980,7 @@
     }
 
     async function loadCalendar() {
-      const tenantId=cvVal('tenant');
+      const tenantId=cvVal('tenant'),revision=tenantRevision,request=++calendarRevision;
       state={rows:[],brands:[]};byId('new').disabled=true;render();
       if(!tenantId){byId('vsp-calendar-status').textContent='Selecciona un negocio autorizado.';return;}
       const t=tenants.find(v=>String(v.id)===String(tenantId));
@@ -950,7 +988,7 @@
       const brands=(t.brands||[]).filter(b=>b.id&&b.name);
       byId('form').elements.brand.replaceChildren(...brands.map(b=>new Option(b.name,String(b.id))));
       const data=await apiReq('tenants/'+encodeURIComponent(tenantId)+'/calendar');
-      if(cvVal('tenant')!==tenantId)return;
+      if(!tenantCurrent(tenantId,revision)||request!==calendarRevision)return;
       state={brands,rows:(data.rows||[]).map(v=>({
         ...v,brand:String(v.brand||''),scheduled:v.scheduledAt?toLocalInput(v.scheduledAt):''
       }))};
@@ -1111,6 +1149,7 @@
     // Real logout (including Floot revocation) and a fresh account switch.
     // No navigation, business deletion, password changes or shared-site storage wipe.
     function resetComunitySessionUI() {
+      tenantRevision++;resetCalendarDraft();
       resetStudio();byId('creative-brand').replaceChildren();syncStudio();
       storeView.reset();
       resetVideo();byId('vsp-animate-status').textContent='';
@@ -1169,6 +1208,7 @@
 
     (async () => {
       busy = true;
+      cvEl('tenant').disabled=true;cvEl('page').disabled=true;
       setStatus('Conectando con STAGE…');
       try {
         const st = await apiReq('status');
@@ -1189,7 +1229,7 @@
         cvEl('access').hidden = false; cvEl('workspace').hidden = true;
         setStatus(err.message || 'Sin conexión a STAGE.');
       } finally {
-        busy = false;
+        busy = false;cvEl('tenant').disabled=false;cvEl('page').disabled=false;
       }
     })();
   })();
