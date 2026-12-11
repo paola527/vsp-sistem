@@ -79,10 +79,14 @@
       <h2>Comunity VSP</h2>
       <p id="cv-status" role="status" aria-live="polite">Comprobando STAGE…</p>
       <div class="cv-grid" id="cv-access" hidden>
+        <div class="cv-card" style="grid-column:1/-1">
+          <a id="cv-facebook-first" href="/api/comunity/meta/login" style="display:block;text-align:center;background:#1877f2;color:white;padding:14px;border-radius:9px;font-weight:700;text-decoration:none">Continuar con Facebook</a>
+          <p>Conecta tus páginas autorizadas de Facebook e Instagram en un solo acceso.</p>
+          <button type="button" class="secondary" id="cv-legacy-access-toggle" aria-expanded="false">Acceso de cuentas existentes</button>
+        </div>
+        <div id="cv-legacy-access" hidden style="grid-column:1/-1">
         <form id="cv-login" class="cv-card">
-          <h3>Conecta tus páginas</h3>
-          <button type="button" id="cv-facebook-first" onclick="location.assign('/api/comunity/meta/login')">Continuar con Facebook</button>
-          <p>Acceso anterior para cuentas existentes:</p>
+          <h3>Acceso de respaldo</h3>
           <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
           <label>Contraseña<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
           <button type="submit">Entrar</button>
@@ -123,6 +127,7 @@
           <button type="submit">Activar identidad externa</button>
           <button id="cv-cancel-external-activation" type="button" class="secondary">Volver</button>
         </form>
+        </div>
       </div>
 
       <div id="cv-workspace" hidden>
@@ -1001,6 +1006,11 @@
       render();
     }
 
+    cvEl('legacy-access-toggle').onclick=()=>{
+      const panel=cvEl('legacy-access');
+      panel.hidden=!panel.hidden;
+      cvEl('legacy-access-toggle').setAttribute('aria-expanded',String(!panel.hidden));
+    };
     function showReset(show){
       cvEl('password-reset').hidden=!show;
       cvEl('login').hidden=show;
@@ -1226,7 +1236,7 @@
           if(err.status!==401) throw err;
           cvEl('access').hidden = false;
           cvEl('workspace').hidden = true;
-          setStatus(st.databaseConfigured?'Accede con tu cuenta existente.':'Falta DATABASE_URL en STAGE.');
+          setStatus(st.databaseConfigured?'Continúa con Facebook para conectar tus páginas.':'Falta DATABASE_URL en STAGE.');
         }
       } catch (err) {
         cvEl('access').hidden = false; cvEl('workspace').hidden = true;
