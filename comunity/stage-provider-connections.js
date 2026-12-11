@@ -1,6 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
-const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter'),...require('./stage-profile-adapters'),threads:require('./stage-threads-adapter'),telegram:require('./stage-telegram-adapter')});
+const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter'),...require('./stage-profile-adapters'),threads:require('./stage-threads-adapter'),telegram:require('./stage-telegram-adapter'),whatsapp:require('./stage-whatsapp-adapter')});
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const origin='https://vsp-sistem-bridge-stage.onrender.com';
 const validProvider=p=>Object.hasOwn(providers,p);
@@ -16,7 +16,7 @@ async function ensure(pool){
  await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_network_accounts (tenant_id TEXT NOT NULL, platform TEXT NOT NULL, account_id TEXT NOT NULL, account_name TEXT NOT NULL, grant_id UUID NOT NULL, PRIMARY KEY(tenant_id,platform,account_id), FOREIGN KEY(tenant_id,platform,grant_id) REFERENCES vsp_stage_network_grants(tenant_id,platform,grant_id))");
 }
 function credential(tenantId,platform,grantId,t,previous){
- return {kind:'network-grant-v1',tenantId,platform,grantId,accessToken:t.accessToken,refreshToken:t.refreshToken||previous?.refreshToken||null,expiresAt:platform==='telegram'&&t.expiresIn===null?null:Date.now()+t.expiresIn*1000,permissions:t.permissions||previous?.permissions||null};
+ return {kind:'network-grant-v1',tenantId,platform,grantId,accessToken:t.accessToken,refreshToken:t.refreshToken||previous?.refreshToken||null,expiresAt:['telegram','whatsapp'].includes(platform)&&t.expiresIn===null?null:Date.now()+t.expiresIn*1000,permissions:t.permissions||previous?.permissions||null};
 }
 async function save(pool,seal,tenantId,platform,t,accounts){
  const rows=normalize(accounts),grantId=crypto.randomUUID();
@@ -31,7 +31,7 @@ async function save(pool,seal,tenantId,platform,t,accounts){
  }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
 }
 function bound(ctx,tenantId,platform,grantId){
- return ctx?.kind==='network-grant-v1'&&ctx.tenantId===tenantId&&ctx.platform===platform&&ctx.grantId===grantId&&typeof ctx.accessToken==='string'&&ctx.accessToken&&(platform==='telegram'?ctx.expiresAt===null:Number.isFinite(ctx.expiresAt));
+ return ctx?.kind==='network-grant-v1'&&ctx.tenantId===tenantId&&ctx.platform===platform&&ctx.grantId===grantId&&typeof ctx.accessToken==='string'&&ctx.accessToken&&(platform==='telegram'?ctx.expiresAt===null:platform==='whatsapp'?(ctx.expiresAt===null||Number.isFinite(ctx.expiresAt)):Number.isFinite(ctx.expiresAt));
 }
 function classify(e){
  const m=String(e?.message||'');
@@ -49,7 +49,7 @@ async function verifyGrant({pool,seal,unseal,tenantId,platform,grantId,raw,adapt
   if(q.rows.length!==1){await c.query('COMMIT');return {validity:'unconfirmed'};}
   let ctx=unseal(q.rows[0].credential_encrypted);
   if(!bound(ctx,tenantId,platform,grantId)){await c.query('COMMIT');return {validity:'credential_mismatch'};}
-  if(adapter.requiresUnexpiredToken&&ctx.expiresAt<=Date.now()){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
+  if((adapter.requiresUnexpiredToken||adapter.nonExpiring)&&ctx.expiresAt!==null&&ctx.expiresAt<=Date.now()){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
   if(!adapter.nonExpiring&&ctx.expiresAt<=Date.now()+(adapter.refreshBeforeMs||60000)){
    if(!ctx.refreshToken){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
    const t=await adapter.refresh(config,ctx.refreshToken);
@@ -93,6 +93,21 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
   if(!req.is('application/json')||(req.get('origin')&&req.get('origin')!==origin))return fail(res,403,'ORIGIN_INVALID');
   const config=providers[p].configuration();
   if(!enabled()||!config)return fail(res,503,'PROVIDER_NOT_CONFIGURED');
+  if(p==='whatsapp'&&req.get('origin')!==origin)return fail(res,403,'ORIGIN_INVALID');
+  if(p==='whatsapp'&&req.body?.code!==undefined){
+   const {state,code}=req.body;
+   if(typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state)||typeof code!=='string'||!code||code.length>4096)return fail(res,400,'INVALID_STATE_OR_CODE');
+   try{
+    const pool=await stateStore();
+    const q=await pool.query('DELETE FROM vsp_stage_meta_oauth_states WHERE state_hash=$1 AND expires_at>NOW() RETURNING context_encrypted',[hash(state)]);
+    if(q.rows.length!==1)return fail(res,400,'EXPIRED_OR_REUSED_STATE');
+    const ctx=unseal(q.rows[0].context_encrypted);
+    if(ctx.kind!=='network-state-v1'||ctx.platform!==p||ctx.sessionHash!==hash(session.session)||ctx.tenantId!==req.vspSession.tenantId)return fail(res,403,'SESSION_OR_MEMBERSHIP_MISMATCH');
+    const result=await providers.whatsapp.authorize(config,code);
+    await ensure(pool);await save(pool,seal,ctx.tenantId,p,result.token,result.accounts);
+    return res.set('Cache-Control','no-store').json({ok:true,connected:true});
+   }catch{return fail(res,502,'AUTHORIZATION_OR_DISCOVERY_FAILED')}
+  }
   if(p==='telegram'){
    if(req.get('origin')!==origin)return fail(res,403,'ORIGIN_INVALID');
    if(!providers.telegram.tokenValid(req.body?.botToken))return fail(res,400,'INVALID_BOT_TOKEN');
@@ -107,13 +122,13 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
    const pool=await stateStore();await ensure(pool);
    const start=providers[p].begin(config);
    await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier})]);
-   return res.set('Cache-Control','no-store').json({ok:true,authUrl:start.url});
+   return res.set('Cache-Control','no-store').json(p==='whatsapp'?{ok:true,state:start.state,embedded:start.embedded}:{ok:true,authUrl:start.url});
   }catch{return fail(res,503,'STATE_STORAGE_UNAVAILABLE')}
  });
  app.get('/api/comunity/networks/:provider/callback',authenticate,async(req,res)=>{
   res.set('Referrer-Policy','no-referrer').set('Cache-Control','no-store');
   const p=req.params.provider,s=parse(req),state=req.query.state,code=req.query.code;
-  if(!validProvider(p)||p==='telegram'||!enabled()||!providers[p].configuration())return fail(res,503,'PROVIDER_NOT_CONFIGURED');
+  if(!validProvider(p)||['telegram','whatsapp'].includes(p)||!enabled()||!providers[p].configuration())return fail(res,503,'PROVIDER_NOT_CONFIGURED');
   if(req.vspSession.source!=='comunity'||!s||typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state))return fail(res,400,'INVALID_STATE');
   try{
    const pool=await stateStore();

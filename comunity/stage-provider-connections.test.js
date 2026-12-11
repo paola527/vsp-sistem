@@ -32,3 +32,16 @@ test('Telegram verifies bot identity without OAuth, persists tenant-bound creden
  await assert.rejects(a.discover('invalid',()=>{throw Error('must not request')}),/INVALID_TOKEN_FORMAT/);
  await assert.rejects(a.discover(secret,async()=>({ok:true,json:async()=>({ok:true,result:{id:1,is_bot:false,username:'User'}})})),/DISCOVERY_UNAVAILABLE/);
 });
+
+test('WhatsApp Embedded Signup requires dedicated config, verifies granted WABA IDs and never posts messages',async()=>{
+ const a=providers.whatsapp,env={VSP_WHATSAPP_APP_ID:'1',VSP_WHATSAPP_APP_SECRET:'secret',VSP_WHATSAPP_CONFIG_ID:'2'};
+ assert.equal(a.configuration(env),null);env.VSP_WHATSAPP_SIGNUP_ENABLED='true';const c=a.configuration(env);
+ assert.deepEqual(a.begin(c).embedded,{appId:'1',configId:'2',version:'v27.0'});
+ const scopes=['whatsapp_business_management','whatsapp_business_messaging'];
+ const mock=async(url,init)=>{const u=new URL(url);assert.equal(u.hostname,'graph.facebook.com');assert.equal(init.redirect,'error');if(u.pathname.endsWith('/oauth/access_token')){assert.equal(init.body.get('code'),'code');return {ok:true,json:async()=>({access_token:'private'})};}
+ if(u.pathname.endsWith('/debug_token'))return {ok:true,json:async()=>({data:{is_valid:true,app_id:'1',scopes,granular_scopes:[{scope:scopes[0],target_ids:['11','22']},{scope:scopes[1],target_ids:['11']}],expires_at:0}})};
+ assert.equal(u.pathname,'/v27.0/11');assert.equal(init.headers.Authorization,'Bearer private');return {ok:true,json:async()=>({id:'11',name:'Business'})};};
+ const r=await a.authorize(c,'code',mock);assert.deepEqual(r.accounts,[{accountId:'11',name:'Business'}]);assert.equal(r.token.expiresIn,null);assert.ok(bound(credential('21','whatsapp','g',r.token),'21','whatsapp','g'));
+ await assert.rejects(a.discover('private',async()=>({ok:true,json:async()=>({data:{is_valid:true,app_id:'other',scopes}})}),c),/TOKEN_INVALID/);
+ await assert.rejects(a.discover('private',async()=>({ok:true,json:async()=>({data:{is_valid:true,app_id:'1',scopes,granular_scopes:[]}})}),c),/SCOPE_MISSING/);
+});

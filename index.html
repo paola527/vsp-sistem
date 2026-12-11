@@ -902,6 +902,26 @@
         label.append(input);form.append(title,label,submit,cancel);dlg.append(form);document.body.append(dlg);dlg.showModal();
       });
     }
+    async function whatsappSignup(data){
+      const e=data?.embedded;
+      if(!e||!/^\d{1,32}$/.test(e.appId)||!/^\d{1,32}$/.test(e.configId)||e.version!=='v27.0'||!/^[-_A-Za-z0-9]{43}$/.test(data.state))throw Error('Configuración WhatsApp inválida');
+      if(!window.FB)await new Promise((resolve,reject)=>{
+        const s=document.createElement('script');s.src='https://connect.facebook.net/en_US/sdk.js';s.async=true;s.crossOrigin='anonymous';
+        const timer=setTimeout(()=>reject(Error('SDK Meta no disponible')),15000);
+        s.onload=()=>{clearTimeout(timer);window.FB?resolve():reject(Error('SDK Meta no disponible'));};
+        s.onerror=()=>{clearTimeout(timer);reject(Error('SDK Meta no disponible'));};document.head.append(s);
+      });
+      window.FB.init({appId:e.appId,version:e.version,xfbml:false,autoLogAppEvents:false});
+      return new Promise(resolve=>{
+        const dlg=document.createElement('dialog'),title=document.createElement('p'),go=document.createElement('button'),cancel=document.createElement('button');
+        title.textContent='Autoriza únicamente la cuenta WhatsApp Business de este negocio. No se enviarán mensajes ni se contratarán servicios.';
+        go.type=cancel.type='button';go.textContent='Continuar con Meta';cancel.textContent='Cancelar';
+        let result=null,timer;cancel.onclick=()=>dlg.close();
+        go.onclick=()=>{go.disabled=true;timer=setTimeout(()=>dlg.close(),300000);try{window.FB.login(r=>{if(!dlg.open)return;result=r?.authResponse?.code||null;dlg.close();},{config_id:e.configId,response_type:'code',override_default_response_type:true,extras:{setup:{}}});}catch{dlg.close();}};
+        dlg.addEventListener('close',()=>{clearTimeout(timer);dlg.remove();resolve(result);},{once:true});
+        dlg.append(title,go,cancel);document.body.append(dlg);dlg.showModal();
+      });
+    }
     function renderNetworks(){
       const connected=cvEl('net-connected'),available=cvEl('net-available');
       connected.replaceChildren();available.replaceChildren();
@@ -940,6 +960,16 @@
               }
               const data=await apiReq('tenants/'+encodeURIComponent(tenant)+'/networks/'+key+'/connect','POST',{});
               if(!tenantCurrent(tenant,revision))return;
+              if(key==='whatsapp'){
+                const code=await whatsappSignup(data);
+                if(!code||!tenantCurrent(tenant,revision))return;
+                await apiReq('tenants/'+encodeURIComponent(tenant)+'/networks/whatsapp/connect','POST',{state:data.state,code});
+                if(!tenantCurrent(tenant,revision))return;
+                const registry=await apiReq('tenants/'+encodeURIComponent(tenant)+'/network-registry?verify=1');
+                if(!tenantCurrent(tenant,revision))return;
+                if(String(registry.tenantId)!==tenant||!Array.isArray(registry.networks))throw Error('INVALID_NETWORK_REGISTRY');
+                netRegistry=registry.networks;netError=false;renderNetworks();return;
+              }
               const url=new URL(data.authUrl);
               const authEndpoints={youtube:['accounts.google.com','/o/oauth2/v2/auth'],google:['accounts.google.com','/o/oauth2/v2/auth'],tiktok:['www.tiktok.com','/v2/auth/authorize/'],linkedin:['www.linkedin.com','/oauth/v2/authorization'],x:['x.com','/i/oauth2/authorize'],threads:['threads.com','/oauth/authorize'],pinterest:['www.pinterest.com','/oauth/'],snapchat:['accounts.snapchat.com','/login/oauth2/authorize']};
               const allowed=authEndpoints[key];
