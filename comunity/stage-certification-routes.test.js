@@ -87,3 +87,28 @@ test('Rotated refresh credential is committed before discovery failure',async()=
  const result=await verifyGrant({pool:{connect:async()=>c},seal:JSON.stringify,unseal:JSON.parse,tenantId,platform,grantId,adapter,config:{}});
  assert.equal(result.validity,'unconfirmed');assert.deepEqual(seq,['update','commit','discover','release']);
 });
+
+test('Registry storage failure clears provider accounts and disables linking',async()=>{
+ const registry=networkRegistry('21',{pages:[]},[]);
+ await extendRegistry({registry,pool:{query:async()=>{throw Error('storage unavailable')}},enabled:true,verify:false});
+ for(const p of Object.keys(providers)){const n=registry.networks.find(x=>x.platform===p);assert.equal(n.status,'unavailable');assert.equal(n.linkAvailable,false);assert.deepEqual(n.accounts,[]);}
+});
+test('Provider registry disabled never accesses storage or offers linking',async()=>{
+ const registry=networkRegistry('21',{pages:[]},[]);
+ let calls=0;
+ await extendRegistry({registry,pool:{query:async()=>{calls++;throw Error('unexpected')}},enabled:false,verify:true});
+ assert.equal(calls,0);
+ for(const p of Object.keys(providers))assert.equal(registry.networks.find(x=>x.platform===p).linkAvailable,false);
+});
+test('Unknown network provider cannot enter authorization storage',async()=>{
+ const h=harness(),r=h.res();
+ await h.routes.post(h.req('unknown-provider'),r);
+ assert.equal(r.status,404);assert.equal(r.body.code,'PROVIDER_NOT_SUPPORTED');assert.equal(h.states.size,0);
+});
+test('Expired or reused OAuth state fails before provider exchange',async()=>{
+ const keys=['VSP_YOUTUBE_CLIENT_ID','VSP_YOUTUBE_CLIENT_SECRET'], prior=keys.map(k=>process.env[k]);
+ try{keys.forEach(k=>process.env[k]='fixture');const h=harness(),r=h.res();
+ await h.routes.get(h.req('youtube',{query:{state:'a'.repeat(43),code:'fixture'}}),r);
+ assert.equal(r.status,400);assert.equal(r.body.code,'EXPIRED_OR_REUSED_STATE');
+ }finally{keys.forEach((k,i)=>{if(prior[i]===undefined)delete process.env[k];else process.env[k]=prior[i];});}
+});
