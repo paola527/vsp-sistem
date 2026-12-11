@@ -1,6 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
-const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter'),...require('./stage-profile-adapters')});
+const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter'),...require('./stage-profile-adapters'),threads:require('./stage-threads-adapter')});
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 const origin='https://vsp-sistem-bridge-stage.onrender.com';
 const validProvider=p=>Object.hasOwn(providers,p);
@@ -49,7 +49,8 @@ async function verifyGrant({pool,seal,unseal,tenantId,platform,grantId,raw,adapt
   if(q.rows.length!==1){await c.query('COMMIT');return {validity:'unconfirmed'};}
   let ctx=unseal(q.rows[0].credential_encrypted);
   if(!bound(ctx,tenantId,platform,grantId)){await c.query('COMMIT');return {validity:'credential_mismatch'};}
-  if(ctx.expiresAt<=Date.now()+60000){
+  if(adapter.requiresUnexpiredToken&&ctx.expiresAt<=Date.now()){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
+  if(ctx.expiresAt<=Date.now()+(adapter.refreshBeforeMs||60000)){
    if(!ctx.refreshToken){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
    const t=await adapter.refresh(config,ctx.refreshToken);
    ctx=credential(tenantId,platform,grantId,t,ctx);
