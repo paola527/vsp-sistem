@@ -111,21 +111,21 @@
           </form>
           <button type="button" class="secondary" id="cv-reset-back">Volver al acceso</button>
         </div>
-        <form id="cv-register" class="cv-card">
+        <form id="cv-register" class="cv-card" hidden>
           <h3>Registrar negocio</h3>
           <label>Nombre del negocio<input name="name" required maxlength="160"></label>
           <label>Correo electrónico<input type="email" name="email" autocomplete="email" required maxlength="254"></label>
           <label>Contraseña<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
           <button type="submit">Registrar negocio</button>
         </form>
-        <button id="cv-open-external-activation" type="button" class="secondary">Activar cuenta externa</button>
+        <button id="cv-open-external-activation" type="button" class="secondary">Crear cuenta</button>
         <form id="cv-activate-identity" class="cv-card" hidden>
-          <h3>Activar identidad externa</h3>
-          <p>Activa únicamente tu identidad personal. La incorporación a un negocio ya existente exige invitación verificada de su propietario; nunca se asigna por nombre.</p>
+          <h3>Crear cuenta</h3>
+          <p>Crea tu acceso personal a Comunity VSP. No necesitas registrar un negocio.</p>
           <label>Nombre<input name="displayName" required minlength="2" maxlength="140"></label>
           <label>Correo personal<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
           <label>Contraseña para Comunity<input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="256"></label>
-          <button type="submit">Activar identidad externa</button>
+          <button type="submit">Crear cuenta</button>
           <button id="cv-cancel-external-activation" type="button" class="secondary">Volver</button>
         </form>
         </div>
@@ -1034,7 +1034,7 @@
     function showReset(show){
       cvEl('password-reset').hidden=!show;
       cvEl('login').hidden=show;
-      cvEl('register').hidden=show;
+      cvEl('register').hidden=true;
       cvEl('activate-identity').hidden=true;
       cvEl('open-external-activation').hidden=show;
     }
@@ -1072,7 +1072,7 @@
         setStatus('Contraseña restablecida. Inicia sesión con la nueva contraseña.');
       });
     };
-    cvEl('open-external-activation').onclick=()=>{cvEl('activate-identity').hidden=false;cvEl('open-external-activation').hidden=true;setStatus('Activar cuenta externa: crea identidad sin duplicar negocios.');};
+    cvEl('open-external-activation').onclick=()=>{cvEl('activate-identity').hidden=false;cvEl('open-external-activation').hidden=true;setStatus('Crea tu cuenta personal de Comunity VSP.');};
     cvEl('cancel-external-activation').onclick=()=>{cvEl('activate-identity').hidden=true;cvEl('open-external-activation').hidden=false;};
     cvEl('external-business').onclick=()=>{cvEl('external-help').hidden=!cvEl('external-help').hidden;};
     cvEl('activate-identity').onsubmit = e => {e.preventDefault();const f=e.currentTarget;const p=cvFields(f);runBusy(async()=>{
