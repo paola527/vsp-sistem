@@ -14,6 +14,10 @@ function createAdapter(platform){
  function configuration(env=process.env){
   if(d.paidGate&&env.VSP_X_ALLOW_BILLABLE_API!=='true')return null;
   const clientId=env['VSP_'+d.prefix+'_CLIENT_ID'],clientSecret=env['VSP_'+d.prefix+'_CLIENT_SECRET'];
+  if(platform==='tiktok'){
+   const id=typeof clientId==='string'?clientId.trim():'',secret=typeof clientSecret==='string'?clientSecret.trim():'';
+   return id&&secret?{clientId:id,clientSecret:secret}:null;
+  }
   return clientId&&clientSecret?{clientId,clientSecret}:null;
  }
  function begin(c){
