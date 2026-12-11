@@ -45,3 +45,21 @@ test('WhatsApp Embedded Signup requires dedicated config, verifies granted WABA 
  await assert.rejects(a.discover('private',async()=>({ok:true,json:async()=>({data:{is_valid:true,app_id:'other',scopes}})}),c),/TOKEN_INVALID/);
  await assert.rejects(a.discover('private',async()=>({ok:true,json:async()=>({data:{is_valid:true,app_id:'1',scopes,granular_scopes:[]}})}),c),/SCOPE_MISSING/);
 });
+
+test('registry verifies all grants beyond the first eight with bounded concurrency',async()=>{
+ const {extendRegistry}=require('./stage-provider-connections');
+ const rows=Array.from({length:12},(_,i)=>({platform:'telegram',account_id:String(i+1),account_name:'Bot '+i,grant_id:'grant-'+i,credential_encrypted:'fixture'}));
+ const registry={tenantId:'21',networks:Object.keys(providers).map(platform=>({platform,accounts:[]}))};
+ const pool={query:async sql=>({rows:sql.startsWith('SELECT a.platform')?rows:[]})};
+ let active=0,peak=0,checked=0;
+ await extendRegistry({registry,pool,enabled:true,verify:true,verifyStoredGrant:async ({grantId,tenantId})=>{
+   assert.equal(tenantId,'21');active++;peak=Math.max(peak,active);
+   await new Promise(resolve=>setImmediate(resolve));active--;checked++;
+   const id=Number(grantId.slice(6))+1;
+   return {validity:id===12?'expired_or_revoked':'identity_verified',ids:new Set([String(id)]),permissions:['bot_identity']};
+ }});
+ const telegram=registry.networks.find(n=>n.platform==='telegram');
+ assert.equal(checked,12);assert.ok(peak<=8);assert.equal(telegram.accounts.length,12);
+ assert.equal(telegram.accounts.filter(a=>a.validity==='identity_verified').length,11);
+ assert.equal(telegram.accounts.find(a=>a.accountId==='12').validity,'expired_or_revoked');
+});

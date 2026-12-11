@@ -62,7 +62,7 @@ async function verifyGrant({pool,seal,unseal,tenantId,platform,grantId,raw,adapt
   return {validity:'identity_verified',ids:new Set(accounts.map(a=>a.accountId)),permissions:ctx.permissions};
  }catch(e){await c.query('ROLLBACK').catch(()=>{});return {validity:classify(e)}}finally{c.release()}
 }
-async function extendRegistry({registry,pool,seal,unseal,enabled,verify}){
+async function extendRegistry({registry,pool,seal,unseal,enabled,verify,verifyStoredGrant=verifyGrant}){
  const tenantId=registry.tenantId;
  for(const [p,a] of Object.entries(providers)){const n=registry.networks.find(x=>x.platform===p);n.linkAvailable=Boolean(enabled&&a.configuration());n.status=n.linkAvailable?'not_registered':'unsupported';}
  if(!enabled)return registry;
@@ -73,14 +73,15 @@ async function extendRegistry({registry,pool,seal,unseal,enabled,verify}){
   for(const r of q.rows){if(!validProvider(r.platform))continue;const key=r.platform+':'+r.grant_id;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(r);}
   // Bounded verification; an unverified record must never acquire a check mark.
   const work=[...grouped.values()];
-  await Promise.all(work.slice(0,8).map(async rows=>{
+  for(let offset=0;offset<work.length;offset+=8){
+  await Promise.all(work.slice(offset,offset+8).map(async rows=>{
    const r=rows[0],adapter=providers[r.platform],config=adapter.configuration();
    const n=registry.networks.find(x=>x.platform===r.platform);
-   const v=verify&&config?await verifyGrant({pool,seal,unseal,tenantId,platform:r.platform,grantId:r.grant_id,raw:r.credential_encrypted,adapter,config}):{validity:'not_checked'};
+   const v=verify&&config?await verifyStoredGrant({pool,seal,unseal,tenantId,platform:r.platform,grantId:r.grant_id,raw:r.credential_encrypted,adapter,config}):{validity:'not_checked'};
    n.status='registered';
    for(const x of rows)n.accounts.push({accountId:x.account_id,name:x.account_name,permissions:v.permissions||null,validity:v.validity==='identity_verified'&&!v.ids.has(x.account_id)?'association_unconfirmed':v.validity});
   }));
-  for(const rows of work.slice(8)){const n=registry.networks.find(x=>x.platform===rows[0].platform);n.status='registered';for(const x of rows)n.accounts.push({accountId:x.account_id,name:x.account_name,permissions:null,validity:'unconfirmed'});}
+  }
  }catch{for(const p of Object.keys(providers)){const n=registry.networks.find(x=>x.platform===p);n.linkAvailable=false;n.status='unavailable';n.accounts=[];}}
  return registry;
 }
