@@ -48,6 +48,12 @@ jobs:
           npm run migrate:comunity
       - name: Tests
         run: npm run test:comunity
+      - name: Calendar PostgreSQL 16 integration (isolated CI database)
+        run: node --test comunity/stage-calendar-postgres.ci.js
+      - name: Install isolated DOM test runner
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund jsdom@26.1.0
+      - name: Stage frontend functional DOM checks (no external calls)
+        run: node --test comunity/stage-ui-dom.ci.js
       - name: Server starts without paid API calls
         run: |
           node vsp-meta-login-server.js > /tmp/vsp-comunity-server.log 2>&1 &

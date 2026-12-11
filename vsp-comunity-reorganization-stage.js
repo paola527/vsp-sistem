@@ -203,6 +203,7 @@
       const body=make('div',undefined,'vsp-unit-body');
       body.append(make('p','Negocio autorizado de esta sesión.'));
       body.append(btn('Abrir negocio',()=>{
+        if($('cv-tenant').disabled)return;
         $('cv-tenant').value=option.value;
         $('cv-tenant').dispatchEvent(new Event('change',{bubbles:true}));
       }));
@@ -247,12 +248,13 @@
   }
   function activateUnit(card,id,change) {
     if(!card.open)return;
+    if(change && $('cv-page').disabled && $('cv-page').value!==id){card.open=false;return;}
     for(const sibling of pageCards.querySelectorAll('[data-vsp-page][open]'))if(sibling!==card)sibling.open=false;
     selectedUnit=id;saveExpanded(id);
     const select=$('cv-page');
     if([...select.options].some(x=>x.value===id)){
-      if(select.value!==id){select.value=id;if(change)select.dispatchEvent(new Event('change',{bubbles:true}));}
-      else if(change)select.dispatchEvent(new Event('change',{bubbles:true}));
+      if(select.value!==id){if(select.disabled){card.open=false;return;}select.value=id;if(change)select.dispatchEvent(new Event('change',{bubbles:true}));}
+      else if(change&&!select.disabled)select.dispatchEvent(new Event('change',{bubbles:true}));
     }
     const galleryPage=$('cv-gallery-page');
     if([...galleryPage.options].some(x=>x.value===id)){galleryPage.value=id;galleryPage.dispatchEvent(new Event('change',{bubbles:true}));}
@@ -281,6 +283,7 @@
       const actions=make('div',undefined,'vsp-unit-actions');
       for(const [label,hash] of [['Crear contenido','#studio'],['Calendario y publicaciones','#calendario'],['Publicidad','#publicidad-pausada'],['Resultados','#tienda']]){
         actions.append(btn(label,()=>{
+          if($('cv-page').disabled)return;
           if(!card.open)card.open=true;
           activateUnit(card,id,true);
           goHash(hash);

@@ -896,7 +896,7 @@
         const title=document.createElement('strong');title.textContent='📁 '+(p.folderName||p.page_name);
         const caption=document.createElement('p');caption.textContent='Página '+p.fb_page_id+' · Galería · Agente · Calendario · Publicidad PAUSED';
         const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Administrar esta página';
-        btn.onclick=()=>{cvEl('page').value=p.fb_page_id;cvEl('gallery-page').value=p.fb_page_id;cvEl('publication-page').value=p.fb_page_id;document.getElementById('cv-agent').scrollIntoView({block:'start',behavior:'smooth'});runBusy(loadAgent);};
+        btn.onclick=()=>{if(busy||cvEl('page').disabled)return;cvEl('page').value=p.fb_page_id;cvEl('gallery-page').value=p.fb_page_id;cvEl('publication-page').value=p.fb_page_id;document.getElementById('cv-agent').scrollIntoView({block:'start',behavior:'smooth'});runBusy(loadAgent);};
         card.append(title,caption,btn);folders.append(card);
       }
       if(!existing.length)folders.textContent='Sin carpetas activadas.';
