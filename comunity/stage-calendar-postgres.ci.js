@@ -7,16 +7,21 @@ const {randomUUID}=require('node:crypto');
 const {createStageCalendarRouter}=require('./stage-calendar');
 const url=process.env.DATABASE_URL;
 const isolated=process.env.GITHUB_ACTIONS==='true' && process.env.NODE_ENV==='test' && url==='postgresql://comunity_test:local_ephemeral_ci_only@127.0.0.1:5432/comunity_test';
+const stage=process.env.VSP_STAGE_CALENDAR_PROBE==='espn-20261210-b2' && process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag' && process.env.NODE_ENV==='test' && !!url && !isolated;
+const expectedDb=stage?'vsp_sistem_comunity_db':'comunity_test';
+const poolConfig={connectionString:url,connectionTimeoutMillis:5000,statement_timeout:10000,...(stage?{ssl:{rejectUnauthorized:false}}:{})};
 test('PostgreSQL 16 calendar: migration, 40 concurrent retries, conflicts, isolation, restart and failure recovery',async()=>{
- assert.ok(isolated,'This suite may run only against the ephemeral GitHub CI database');
+ assert.ok(isolated||stage,'This suite requires ephemeral CI or explicitly enabled Render STAGE');
  const schema='calendar_ci_'+randomUUID().replace(/-/g,'');
- const admin=new Pool({connectionString:url});
+ const admin=new Pool({...poolConfig,max:1});
+ let created=false;
  let pool,server,base;
  const tenants=['alpha','beta'].map(id=>({id,brands:[{id:'brand',name:'Fixture'}]}));
  async function stop(){if(server){await new Promise(r=>server.close(r));server=null;}if(pool){await pool.end();pool=null;}}
  async function start(failFirst=false){
-  pool=new Pool({connectionString:url,options:'-c search_path='+schema,max:12});
-  const adapter={query:async(q,args)=>{if(failFirst&&/INSERT INTO vsp_stage_calendar/.test(q)){failFirst=false;throw Error('injected pre-write outage');}return pool.query(q,args);}};
+  pool=new Pool({...poolConfig,options:'-c search_path='+schema,max:stage?4:12});
+  const safeQuery=async(q,args)=>{const c=await pool.connect();try{const check=await c.query('SELECT current_database() db,current_schema() schema');assert.equal(check.rows[0].db,expectedDb);assert.equal(check.rows[0].schema,schema);return await c.query(q,args);}finally{c.release();}};
+  const adapter={query:async(q,args)=>{if(failFirst&&/INSERT INTO vsp_stage_calendar/.test(q)){failFirst=false;throw Error('injected pre-write outage');}return safeQuery(q,args);}};
   const app=express();app.use(express.json());
   app.use('/tenants/:tenantId/calendar',(req,res,next)=>{
    const t=tenants.find(t=>t.id===req.headers['x-ci-identity']);
@@ -26,12 +31,15 @@ test('PostgreSQL 16 calendar: migration, 40 concurrent retries, conflicts, isola
   server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));base='http://127.0.0.1:'+server.address().port;
  }
  async function req(tenant,method,body,identity=tenant){
-  const r=await fetch(base+'/tenants/'+tenant+'/calendar',{method,headers:{'content-type':'application/json','x-ci-identity':identity},body:body?JSON.stringify(body):undefined});
+  const r=await fetch(base+'/tenants/'+tenant+'/calendar',{method,headers:{'content-type':'application/json','x-ci-identity':identity},signal:AbortSignal.timeout(30000),body:body?JSON.stringify(body):undefined});
   return {status:r.status,data:await r.json()};
  }
  const payload={requestId:randomUUID(),title:'CI only',brandId:'brand',network:'Instagram',scheduledAt:null,conversions:1,cost:12.34,income:50};
  try{
-  await admin.query('CREATE SCHEMA '+schema);
+  const identity=await admin.query('SELECT current_database() db, current_setting(\'server_version_num\')::int version');
+  assert.equal(identity.rows[0].db,expectedDb);
+  assert.ok(identity.rows[0].version>=160000&&identity.rows[0].version<170000);
+  await admin.query('CREATE SCHEMA '+schema);created=true;
   await start();
   assert.equal((await req('alpha','GET',null,'')).status,401);
   assert.equal((await req('beta','POST',payload,'alpha')).status,403);
@@ -57,5 +65,5 @@ test('PostgreSQL 16 calendar: migration, 40 concurrent retries, conflicts, isola
   const rows=await pool.query('SELECT tenant_id,count(*)::int n FROM vsp_stage_calendar GROUP BY tenant_id ORDER BY tenant_id');
   assert.deepEqual(rows.rows,[{tenant_id:'alpha',n:2},{tenant_id:'beta',n:1}]);
   console.log('CI PostgreSQL: 40 concurrent HTTP requests, exactly one insert, 39 replays; 409 conflict; 403 cross-tenant; 503 injected failure and safe retry; persistent after two server/pool recreations.');
- }finally{await stop();await admin.query('DROP SCHEMA IF EXISTS '+schema+' CASCADE');await admin.end();}
+ }finally{try{await stop();if(created){await admin.query('DROP SCHEMA '+schema+' CASCADE');const check=await admin.query('SELECT 1 FROM pg_namespace WHERE nspname=$1',[schema]);assert.equal(check.rowCount,0);console.log('CALENDAR_PROBE_SCHEMA_CLEAN');}}finally{await admin.end();}}
 });

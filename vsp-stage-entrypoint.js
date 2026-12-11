@@ -74,10 +74,21 @@ async function logStageInventory() {
   }
 }
 
+// Opt-in diagnostic only: never mounted as an HTTP endpoint; fixtures live in a random isolated schema.
+function runCalendarProbe() {
+  if(process.env.VSP_STAGE_CALENDAR_PROBE!=='espn-20261210-b2'||process.env.RENDER_SERVICE_ID!=='srv-dc9a6qk9v7es739nugag')return;
+  const {execFile}=require('node:child_process');
+  console.log('[ESPN-B2] START');
+  execFile(process.execPath,['--test',path.join(__dirname,'comunity/stage-calendar-postgres.ci.js')],{env:{DATABASE_URL:process.env.DATABASE_URL||'',NODE_ENV:'test',RENDER_SERVICE_ID:process.env.RENDER_SERVICE_ID,VSP_STAGE_CALENDAR_PROBE:process.env.VSP_STAGE_CALENDAR_PROBE},maxBuffer:1024*1024},(error,stdout)=>{
+    const passed=!error&&stdout.includes('40 concurrent HTTP requests, exactly one insert, 39 replays')&&stdout.includes('CALENDAR_PROBE_SCHEMA_CLEAN');
+    console.log('[ESPN-B2] '+(passed?'PASS 40 requests; 1 insert; 39 replays; conflict 409; isolated tenant 403; injected failure 503; safe retry; persistence after pool/server recreation; schema removed':'FAIL; review diagnostic result; cleanup not certified'));
+  });
+}
+
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const app = createStageApp();
-  app.listen(port, () => { console.log(`STAGE listening on ${port}`); void logStageInventory(); });
+  app.listen(port, () => { console.log(`STAGE listening on ${port}`); void logStageInventory(); runCalendarProbe(); });
 }
 
 module.exports = { createStageApp };
