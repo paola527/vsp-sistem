@@ -886,19 +886,22 @@
       }
     }
 
-    let netFacebook=false,netInstagram=false,netKnown=false;
+    let netRegistry=null,netError=false;
     function renderNetworks(){
       const connected=cvEl('net-connected'),available=cvEl('net-available');
       connected.replaceChildren();available.replaceChildren();
-      const items=[['Facebook','facebook',netFacebook],['Instagram','instagram',netInstagram],['TikTok','tiktok',false],['WhatsApp Business','whatsapp',false],['YouTube','youtube',false],['Google Business','google',false],['LinkedIn','linkedin',false],['X','x',false],['Pinterest','pinterest',false],['Threads','threads',false],['Telegram','telegram',false],['Snapchat','snapchat',false]];
-      for(const [name,key,on] of items){
+      const items=[['Facebook','facebook',false],['Instagram','instagram',false],['TikTok','tiktok',false],['WhatsApp Business','whatsapp',false],['YouTube','youtube',false],['Google Business','google',false],['LinkedIn','linkedin',false],['X','x',false],['Pinterest','pinterest',false],['Threads','threads',false],['Telegram','telegram',false],['Snapchat','snapchat',false]];
+      for(const [name,key] of items){
+        const entry=netRegistry?.find(n=>n.platform===key);
+        const on=entry?.status==='registered';
+        const netKnown=Array.isArray(netRegistry);
         const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid #ddd';
         const label=document.createElement('strong');label.textContent=name;row.append(label);
-        if(on){const status=document.createElement('span');status.textContent='Conectada ✓';status.style.color='#227653';row.append(status);}
+        if(on){const status=document.createElement('span');status.textContent='Registrada · vigencia por verificar';status.style.color='#227653';row.append(status);}
         else {const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Enlazar';const supported=key==='facebook'||key==='instagram';btn.disabled=!supported||!netKnown||cvEl('bridge-connect').disabled;btn.title=supported?'Autorizar mediante Meta':'Integración aún no habilitada';if(supported)btn.onclick=()=>cvEl('bridge-connect').click();else {const note=document.createElement('small');note.textContent='Próximamente';row.append(note);}row.append(btn);}
         (on?connected:available).append(row);
       }
-      if(!connected.children.length)connected.textContent=netKnown?'No hay redes autorizadas confirmadas.':'Consultando conexiones autorizadas…';
+      if(!connected.children.length)connected.textContent=netError?'No se pudo comprobar el registro.':netRegistry?'No hay redes registradas.':'Consultando conexiones autorizadas…';
     }
     function networkTab(connected){cvEl('net-connected').hidden=!connected;cvEl('net-available').hidden=connected;cvEl('net-connected-tab').setAttribute('aria-pressed',String(connected));cvEl('net-available-tab').setAttribute('aria-pressed',String(!connected));}
     cvEl('net-connected-tab').onclick=()=>networkTab(true);
@@ -907,7 +910,6 @@
       const root=cvEl('page-inventory'),folders=cvEl('page-folders'),save=cvEl('save-page-selection');
       root.replaceChildren();folders.replaceChildren();
       const pages=Array.isArray(data?.pages)?data.pages:[];
-      netFacebook=Boolean(data?.metaAccount&&pages.length);netKnown=true;renderNetworks();
       const cap=Number.isInteger(data?.planPageLimit)?data.planPageLimit:null;
       const existing=pages.filter(p=>p.selected);
       cvEl('meta-account').textContent=data?.metaAccount?'Titular Meta verificado: '+data.metaAccount:'Meta aún no ha verificado un titular para este negocio.';
@@ -938,8 +940,10 @@
       root.onchange=update;update();
     }
     cvEl('save-page-selection').onclick=()=>runBusy(async()=>{
+      const tenant=cvVal('tenant'),revision=tenantRevision;
       const ids=[...cvEl('page-inventory').querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
       const result=await apiReq(tenantSuffix('meta-page-selection'),'POST',{selectedPageIds:ids});
+      if(!tenantCurrent(tenant,revision))return;
       renderPageInventory(result);await loadTenants();
       setStatus('Páginas activadas con carpetas lógicas. Tus demás páginas siguen intactas.');
     });
@@ -949,7 +953,7 @@
       resetCalendarDraft();
       cvEl('agent-form').hidden=true;cvEl('simulate').hidden=true;cvEl('simulation').textContent='';cvEl('agent-status').textContent='';
       for(const name of ['brands','pages','instagram-accounts','page-inventory','page-folders','page','publication-page','gallery-brand','gallery-page','bridge-brand'])cvEl(name).replaceChildren();
-      cvEl('bridge-connect').disabled=true;cvEl('save-page-selection').disabled=true;netFacebook=false;netInstagram=false;netKnown=false;renderNetworks();
+      cvEl('bridge-connect').disabled=true;cvEl('save-page-selection').disabled=true;netRegistry=null;netError=false;renderNetworks();
       byId('vsp-paused-ad-form').reset();byId('vsp-paused-ad-form').elements.brandId.replaceChildren();byId('vsp-paused-ad-result').textContent='';
       cvEl('meta-account').textContent='';cvEl('page-quota').textContent='';
       resetStudio();byId('creative-brand').replaceChildren();syncStudio();
@@ -976,12 +980,18 @@
       try {
         const {instagram}=await apiReq(tenantSuffix('instagram'));
         if(!current())return;
-        netInstagram=Array.isArray(instagram)&&instagram.length>0;renderNetworks();
          fillList('instagram-accounts',instagram,a=>'@'+a.ig_username+' · Facebook '+a.fb_page_id,'Sin cuentas profesionales de Instagram autorizadas.');
       } catch(err) {
         if(!current())return;
         fillList('instagram-accounts',[],()=>'', 'Instagram: consulta no disponible (HTTP '+(err.status||'red')+').');
       }
+      if(tenant==='qa-ommi-001'){netRegistry=[];renderNetworks();}
+      else try{
+        const registry=await apiReq('tenants/'+encodeURIComponent(tenant)+'/network-registry');
+        if(!current())return;
+        if(String(registry.tenantId)!==tenant||!Array.isArray(registry.networks))throw Error('INVALID_NETWORK_REGISTRY');
+        netRegistry=registry.networks;renderNetworks();
+      }catch(err){if(!current())return;netRegistry=null;netError=true;renderNetworks();}
       const lbl = p => p.page_name || p.fb_page_id;
       fillSelect(cvEl('page'), pages, 'fb_page_id', lbl);
       fillSelect(cvEl('publication-page'), pages, 'fb_page_id', lbl);
@@ -1183,7 +1193,7 @@
     // Real logout (including Floot revocation) and a fresh account switch.
     // No navigation, business deletion, password changes or shared-site storage wipe.
     function resetComunitySessionUI() {
-      tenantRevision++;resetCalendarDraft();
+      tenantRevision++;netRegistry=null;netError=false;renderNetworks();resetCalendarDraft();
       resetStudio();byId('creative-brand').replaceChildren();syncStudio();
       storeView.reset();
       resetVideo();byId('vsp-animate-status').textContent='';

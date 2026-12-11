@@ -382,6 +382,18 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     if(forbidQa(req,res))return;
     return forward(req,res,'meta_inventory',{tenantId:req.params.tenantId});
   });
+  // Unified read model over existing Floot records; never expose credential material.
+  app.get(base+'/network-registry',authenticate,access,async(req,res)=>{
+    if(forbidQa(req,res))return;
+    const p=parse(req),tenantId=String(req.params.tenantId);
+    try {
+      const [inventory,ig]=await Promise.all(['meta_inventory','instagram_list'].map(operation=>call(p.source,{operation,session:p.session,tenantId})));
+      for(const r of [inventory,ig])if(r.status!==200||r.data?.ok!==true)
+        return stageFail(res,[401,403].includes(r.status)?r.status:502,'network_registry','UPSTREAM_'+r.status);
+      const registry=require('./comunity/stage-network-registry').networkRegistry(tenantId,inventory.data,ig.data.instagram);
+      return res.set('Cache-Control','no-store').json({ok:true,...registry});
+    }catch{return stageFail(res,502,'network_registry','INVENTORY_UNAVAILABLE')}
+  });
   app.post(base+'/meta-page-selection',authenticate,access,(req,res)=>{
     if(forbidQa(req,res))return;
     const ids=req.body?.selectedPageIds;
