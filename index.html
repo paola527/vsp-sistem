@@ -161,7 +161,7 @@
         </div>
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
-            <h3>Redes</h3><div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><button type="button" id="cv-net-verify" class="secondary" disabled>Comprobar vigencia de Meta</button><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
+            <h3>Mis redes sociales</h3><div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><button type="button" id="cv-net-verify" class="secondary" disabled>Comprobar vigencia de Meta</button><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
             <ul id="cv-brands" hidden></ul>
             <form id="cv-brand" hidden>
               <label>Nombre de la marca<input name="name" maxlength="160" required></label>
@@ -891,25 +891,28 @@
       const connected=cvEl('net-connected'),available=cvEl('net-available');
       connected.replaceChildren();available.replaceChildren();
       cvEl('net-verify').disabled=!netRegistry?.some(n=>n.accounts?.length)||cvVal('tenant')==='qa-ommi-001';
-      const items=[['Facebook','facebook',false],['Instagram','instagram',false],['TikTok','tiktok',false],['WhatsApp Business','whatsapp',false],['YouTube','youtube',false],['Google Business','google',false],['LinkedIn','linkedin',false],['X','x',false],['Pinterest','pinterest',false],['Threads','threads',false],['Telegram','telegram',false],['Snapchat','snapchat',false]];
-      for(const [name,key] of items){
+      const items=[['Facebook','facebook','f','#1877F2'],['Instagram','instagram','◎','#C13584'],['TikTok','tiktok','♪','#111'],['WhatsApp Business','whatsapp','☎','#128C7E'],['YouTube','youtube','▶','#FF0000'],['Google Business','google','G','#4285F4'],['LinkedIn','linkedin','in','#0A66C2'],['X','x','𝕏','#111'],['Pinterest','pinterest','P','#BD081C'],['Threads','threads','@','#111'],['Telegram','telegram','➤','#229ED9'],['Snapchat','snapchat','♧','#756500']];
+      let count=0;
+      for(const [name,key,symbol,color] of items){
         const entry=netRegistry?.find(n=>n.platform===key);
-        const on=entry?.status==='registered';
+        const on=entry?.status==='registered'&&entry.accounts?.some(a=>a.validity==='identity_verified');
         const netKnown=Array.isArray(netRegistry);
         const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid #ddd';
-        const label=document.createElement('strong');label.textContent=name;row.append(label);
+        const label=document.createElement('strong');label.style.cssText='display:flex;align-items:center;gap:12px';
+        const mark=document.createElement('span');mark.textContent=symbol;mark.setAttribute('aria-hidden','true');mark.style.cssText='display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;font-weight:700;font-size:20px;color:'+color;
+        label.append(mark,document.createTextNode(name));row.append(label);
         if(on){
-          const details=document.createElement('div');
-          const labels={identity_verified:'Identidad comprobada',expired_or_revoked:'Token vencido o revocado',permission_denied:'Permiso denegado',credential_missing:'Credencial no disponible',credential_mismatch:'Credencial no corresponde',association_unconfirmed:'Vínculo no confirmado',unconfirmed:'Vigencia no confirmada',not_checked:'Vigencia por verificar'};
-          for(const a of entry.accounts){
-            const line=document.createElement('div');line.textContent=a.name+' · '+(labels[a.validity]||'Vigencia no confirmada');details.append(line);
-          }
-          row.append(details);
+          count++;
+          const check=document.createElement('span');check.textContent='✓';check.setAttribute('aria-label','Autorización comprobada');check.style.cssText='display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border:2px solid #229447;border-radius:4px;color:#229447;font-weight:700';row.append(check);
+        }else{
+          const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Enlazar';btn.style.cssText='border:1px solid #174B37;color:#174B37;background:white';
+          const supported=key==='facebook'||key==='instagram';btn.disabled=!supported||!netKnown||cvEl('bridge-connect').disabled;btn.title=supported?'Autorizar mediante Meta':'Integración aún no habilitada';if(supported)btn.onclick=()=>cvEl('bridge-connect').click();row.append(btn);
         }
-        else {const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Enlazar';const supported=key==='facebook'||key==='instagram';btn.disabled=!supported||!netKnown||cvEl('bridge-connect').disabled;btn.title=supported?'Autorizar mediante Meta':'Integración aún no habilitada';if(supported)btn.onclick=()=>cvEl('bridge-connect').click();else {const note=document.createElement('small');note.textContent='Próximamente';row.append(note);}row.append(btn);}
         (on?connected:available).append(row);
       }
-      if(!connected.children.length)connected.textContent=netError?'No se pudo comprobar el registro.':netRegistry?'No hay redes registradas.':'Consultando conexiones autorizadas…';
+      cvEl('net-connected-tab').textContent='Conectadas ('+count+')';
+      cvEl('net-available-tab').textContent='Sin conectar ('+(items.length-count)+')';
+      if(!connected.children.length)connected.textContent=netError?'No se pudo comprobar el registro.':netRegistry?'No hay redes con autorización comprobada.':'Consultando conexiones autorizadas…';
     }
     function networkTab(connected){cvEl('net-connected').hidden=!connected;cvEl('net-available').hidden=connected;cvEl('net-connected-tab').setAttribute('aria-pressed',String(connected));cvEl('net-available-tab').setAttribute('aria-pressed',String(!connected));}
     cvEl('net-connected-tab').onclick=()=>networkTab(true);
@@ -1006,7 +1009,7 @@
       }
       if(tenant==='qa-ommi-001'){netRegistry=[];renderNetworks();}
       else try{
-        const registry=await apiReq('tenants/'+encodeURIComponent(tenant)+'/network-registry');
+        const registry=await apiReq('tenants/'+encodeURIComponent(tenant)+'/network-registry?verify=1');
         if(!current())return;
         if(String(registry.tenantId)!==tenant||!Array.isArray(registry.networks))throw Error('INVALID_NETWORK_REGISTRY');
         netRegistry=registry.networks;renderNetworks();
