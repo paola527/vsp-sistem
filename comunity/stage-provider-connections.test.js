@@ -22,3 +22,13 @@ test('Network grant binding and normalized account identities fail closed',()=>{
  assert.deepEqual(normalize([{accountId:'id',name:'A',token:'private'},{accountId:'id',name:'A'}]),[{accountId:'id',name:'A'}]);
  assert.throws(()=>normalize([]));assert.equal(classify(Error('YOUTUBE_GRANT_INVALID')),'expired_or_revoked');assert.equal(classify(Error('YOUTUBE_PERMISSION_OR_QUOTA')),'unconfirmed');
 });
+
+test('Telegram verifies bot identity without OAuth, persists tenant-bound credential with no invented expiry',async()=>{
+ const a=providers.telegram,secret='123456:abcdefghijklmnopqrstuvwxyz12345';
+ const r=await a.authorize(secret,async(url,init)=>{assert.equal(new URL(url).hostname,'api.telegram.org');assert.ok(url.endsWith('/getMe'));assert.equal(init.redirect,'error');return {ok:true,json:async()=>({ok:true,result:{id:123456,is_bot:true,username:'ExampleBot'}})};});
+ assert.deepEqual(r.accounts,[{accountId:'123456',name:'@ExampleBot'}]);const ctx=credential('21','telegram','grant',r.token);assert.equal(ctx.expiresAt,null);assert.ok(bound(ctx,'21','telegram','grant'));assert.ok(!bound(ctx,'22','telegram','grant'));assert.ok(!bound({...ctx,platform:'youtube'},'21','youtube','grant'));
+ await assert.rejects(a.discover(secret,async()=>({ok:false,status:401})),/TOKEN_INVALID/);
+ await assert.rejects(a.discover(secret,async()=>{throw Error(secret)}),e=>e.message==='TELEGRAM_DISCOVERY_UNAVAILABLE');
+ await assert.rejects(a.discover('invalid',()=>{throw Error('must not request')}),/INVALID_TOKEN_FORMAT/);
+ await assert.rejects(a.discover(secret,async()=>({ok:true,json:async()=>({ok:true,result:{id:1,is_bot:false,username:'User'}})})),/DISCOVERY_UNAVAILABLE/);
+});

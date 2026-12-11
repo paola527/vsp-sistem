@@ -1,0 +1,21 @@
+'use strict';
+// Bot API authorization is possession of the individual bot token, not OAuth.
+const tokenValid=t=>typeof t==='string'&&/^\d{1,20}:[A-Za-z0-9_-]{20,128}$/.test(t);
+function configuration(){return {mode:'bot-token'};}
+async function discover(token,request=fetch){
+ if(!tokenValid(token))throw Error('TELEGRAM_INVALID_TOKEN_FORMAT');
+ let r;
+ try{r=await request('https://api.telegram.org/bot'+token+'/getMe',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000)});}catch{throw Error('TELEGRAM_DISCOVERY_UNAVAILABLE');}
+ if(r.status===401||r.status===404)throw Error('TELEGRAM_TOKEN_INVALID');
+ if(r.status===403)throw Error('TELEGRAM_PERMISSION_OR_QUOTA');
+ let b;try{b=await r.json();}catch{throw Error('TELEGRAM_DISCOVERY_UNAVAILABLE');}
+ if(b?.error_code===401||b?.error_code===404)throw Error('TELEGRAM_TOKEN_INVALID');
+ const u=b?.result;
+ if(!r.ok||b?.ok!==true||u?.is_bot!==true||!Number.isSafeInteger(u.id)||u.id<=0||typeof u.username!=='string'||!u.username.trim())throw Error('TELEGRAM_DISCOVERY_UNAVAILABLE');
+ return [{accountId:String(u.id),name:'@'+u.username}];
+}
+async function authorize(token,request=fetch){
+ const accounts=await discover(token,request);
+ return {accounts,token:{accessToken:token,refreshToken:null,expiresIn:null,permissions:['bot_identity']}};
+}
+module.exports=Object.freeze({configuration,discover,authorize,tokenValid,nonExpiring:true});

@@ -887,6 +887,21 @@
     }
 
     let netRegistry=null,netError=false;
+    function askTelegramToken(){
+      return new Promise(resolve=>{
+        const dlg=document.createElement('dialog'),form=document.createElement('form');
+        form.method='dialog';
+        const title=document.createElement('strong');title.textContent='Enlazar bot de Telegram';
+        const label=document.createElement('label');label.textContent='Token del bot obtenido en BotFather';
+        const input=document.createElement('input');input.type='password';input.autocomplete='off';input.required=true;input.maxLength=150;input.setAttribute('aria-label','Token del bot de Telegram');
+        const submit=document.createElement('button');submit.type='submit';submit.textContent='Enlazar';
+        const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancelar';cancel.onclick=()=>dlg.close();
+        let result=null;
+        form.onsubmit=e=>{e.preventDefault();result=input.value.trim();dlg.close();};
+        dlg.addEventListener('close',()=>{input.value='';dlg.remove();resolve(result);},{once:true});
+        label.append(input);form.append(title,label,submit,cancel);dlg.append(form);document.body.append(dlg);dlg.showModal();
+      });
+    }
     function renderNetworks(){
       const connected=cvEl('net-connected'),available=cvEl('net-available');
       connected.replaceChildren();available.replaceChildren();
@@ -913,6 +928,16 @@
           else if(supported)btn.onclick=()=>runBusy(async()=>{
             const tenant=cvVal('tenant'),revision=tenantRevision;btn.disabled=true;
             try{
+              if(key==='telegram'){
+                const botToken=await askTelegramToken();
+                if(!botToken||!tenantCurrent(tenant,revision))return;
+                await apiReq('tenants/'+encodeURIComponent(tenant)+'/networks/telegram/connect','POST',{botToken});
+                if(!tenantCurrent(tenant,revision))return;
+                const registry=await apiReq('tenants/'+encodeURIComponent(tenant)+'/network-registry?verify=1');
+                if(!tenantCurrent(tenant,revision))return;
+                if(String(registry.tenantId)!==tenant||!Array.isArray(registry.networks))throw Error('INVALID_NETWORK_REGISTRY');
+                netRegistry=registry.networks;netError=false;renderNetworks();return;
+              }
               const data=await apiReq('tenants/'+encodeURIComponent(tenant)+'/networks/'+key+'/connect','POST',{});
               if(!tenantCurrent(tenant,revision))return;
               const url=new URL(data.authUrl);
