@@ -21,6 +21,12 @@ function createStageApp() {
     geminiApiKey: process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''
   });
 
+  // Minimal STAGE diagnostic; never return credentials, database names or tenant data.
+  app.get(['/status','/api/status'], async (_req,res)=>{
+    const result=await require('./comunity/stage-health').stageHealth(pool);
+    return res.set('Cache-Control','no-store').status(result.ok?200:503).json(result);
+  });
+
   // Explicit allowlist: expose only the STAGE adapter, not repository files.
   app.get('/vsp-comunity-reorganization-stage.js', (_req, res) => {
     res.set('Cache-Control','no-store');
