@@ -906,7 +906,21 @@
           const check=document.createElement('span');check.textContent='✓';check.setAttribute('aria-label','Autorización comprobada');check.style.cssText='display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border:2px solid #229447;border-radius:4px;color:#229447;font-weight:700';row.append(check);
         }else{
           const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Enlazar';btn.style.cssText='border:1px solid #174B37;color:#174B37;background:white';
-          const supported=key==='facebook'||key==='instagram';btn.disabled=!supported||!netKnown||cvEl('bridge-connect').disabled;btn.title=supported?'Autorizar mediante Meta':'Integración aún no habilitada';if(supported)btn.onclick=()=>cvEl('bridge-connect').click();row.append(btn);
+          const meta=key==='facebook'||key==='instagram',supported=meta||entry?.linkAvailable===true;
+          btn.disabled=!supported||!netKnown||(meta?cvEl('bridge-connect').disabled:!cvVal('tenant')||cvVal('tenant')==='qa-ommi-001'||busy);
+          btn.title=meta?'Autorizar mediante Meta':supported?'Autorizar mediante el proveedor':'Integración aún no habilitada';
+          if(meta)btn.onclick=()=>cvEl('bridge-connect').click();
+          else if(supported)btn.onclick=()=>runBusy(async()=>{
+            const tenant=cvVal('tenant'),revision=tenantRevision;btn.disabled=true;
+            try{
+              const data=await apiReq('tenants/'+encodeURIComponent(tenant)+'/networks/'+key+'/connect','POST',{});
+              if(!tenantCurrent(tenant,revision))return;
+              const url=new URL(data.authUrl);
+              if(url.protocol!=='https:'||url.hostname!=='accounts.google.com')throw Error('URL de autorización inválida');
+              location.assign(url.toString());
+            }finally{if(tenantCurrent(tenant,revision))renderNetworks();}
+          });
+          row.append(btn);
         }
         (on?connected:available).append(row);
       }

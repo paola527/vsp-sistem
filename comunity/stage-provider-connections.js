@@ -1,0 +1,121 @@
+'use strict';
+const crypto=require('node:crypto');
+const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter')});
+const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+const origin='https://vsp-sistem-bridge-stage.onrender.com';
+const validProvider=p=>Object.hasOwn(providers,p);
+function normalize(accounts){
+ if(!Array.isArray(accounts)||!accounts.length)throw Error('NO_AUTHORIZED_ACCOUNTS');
+ const unique=new Map();
+ for(const a of accounts){if(typeof a.accountId!=='string'||!a.accountId||a.accountId.length>256||typeof a.name!=='string'||!a.name.trim())throw Error('INVALID_ACCOUNT');unique.set(a.accountId,{accountId:a.accountId,name:a.name.slice(0,512)});}
+ return [...unique.values()];
+}
+async function ensure(pool){
+ if(!pool)throw Error('DB_UNAVAILABLE');
+ await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_network_grants (tenant_id TEXT NOT NULL, platform TEXT NOT NULL, grant_id UUID NOT NULL, credential_encrypted TEXT NOT NULL, PRIMARY KEY(tenant_id,platform,grant_id))");
+ await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_network_accounts (tenant_id TEXT NOT NULL, platform TEXT NOT NULL, account_id TEXT NOT NULL, account_name TEXT NOT NULL, grant_id UUID NOT NULL, PRIMARY KEY(tenant_id,platform,account_id), FOREIGN KEY(tenant_id,platform,grant_id) REFERENCES vsp_stage_network_grants(tenant_id,platform,grant_id))");
+}
+function credential(tenantId,platform,grantId,t,previous){
+ return {kind:'network-grant-v1',tenantId,platform,grantId,accessToken:t.accessToken,refreshToken:t.refreshToken||previous?.refreshToken||null,expiresAt:Date.now()+t.expiresIn*1000,permissions:t.permissions||previous?.permissions||null};
+}
+async function save(pool,seal,tenantId,platform,t,accounts){
+ const rows=normalize(accounts),grantId=crypto.randomUUID();
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify([tenantId,platform])]);
+  await c.query('INSERT INTO vsp_stage_network_grants(tenant_id,platform,grant_id,credential_encrypted) VALUES($1,$2,$3,$4)',[tenantId,platform,grantId,seal(credential(tenantId,platform,grantId,t))]);
+  for(const a of rows)await c.query('INSERT INTO vsp_stage_network_accounts(tenant_id,platform,account_id,account_name,grant_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT(tenant_id,platform,account_id) DO UPDATE SET account_name=EXCLUDED.account_name,grant_id=EXCLUDED.grant_id',[tenantId,platform,a.accountId,a.name,grantId]);
+  await c.query('DELETE FROM vsp_stage_network_grants g WHERE g.tenant_id=$1 AND g.platform=$2 AND NOT EXISTS(SELECT 1 FROM vsp_stage_network_accounts a WHERE a.tenant_id=g.tenant_id AND a.platform=g.platform AND a.grant_id=g.grant_id)',[tenantId,platform]);
+  await c.query('COMMIT');
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e}finally{c.release()}
+}
+function bound(ctx,tenantId,platform,grantId){
+ return ctx?.kind==='network-grant-v1'&&ctx.tenantId===tenantId&&ctx.platform===platform&&ctx.grantId===grantId&&typeof ctx.accessToken==='string'&&ctx.accessToken&&Number.isFinite(ctx.expiresAt);
+}
+function classify(e){
+ const m=String(e?.message||'');
+ if(/_(GRANT_INVALID|TOKEN_INVALID)$/.test(m))return 'expired_or_revoked';
+ if(/_(SCOPE_MISSING|PERMISSION_OR_QUOTA)$/.test(m))return 'unconfirmed';
+ return 'unconfirmed';
+}
+async function verifyGrant({pool,seal,unseal,tenantId,platform,grantId,raw,adapter,config}){
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  // Serialize refresh and reconnect for this tenant/provider; rotating tokens never race.
+  await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify([tenantId,platform])]);
+  const q=await c.query('SELECT credential_encrypted FROM vsp_stage_network_grants WHERE tenant_id=$1 AND platform=$2 AND grant_id=$3 FOR UPDATE',[tenantId,platform,grantId]);
+  if(q.rows.length!==1){await c.query('COMMIT');return {validity:'unconfirmed'};}
+  let ctx=unseal(q.rows[0].credential_encrypted);
+  if(!bound(ctx,tenantId,platform,grantId)){await c.query('COMMIT');return {validity:'credential_mismatch'};}
+  if(ctx.expiresAt<=Date.now()+60000){
+   if(!ctx.refreshToken){await c.query('COMMIT');return {validity:'expired_or_revoked'};}
+   const t=await adapter.refresh(config,ctx.refreshToken);
+   ctx=credential(tenantId,platform,grantId,t,ctx);
+   await c.query('UPDATE vsp_stage_network_grants SET credential_encrypted=$4 WHERE tenant_id=$1 AND platform=$2 AND grant_id=$3',[tenantId,platform,grantId,seal(ctx)]);
+  }
+  // Commit a rotated refresh token before discovery, even if the provider is temporarily unavailable.
+  await c.query('COMMIT');
+  const accounts=await adapter.discover(ctx.accessToken);
+  return {validity:'identity_verified',ids:new Set(accounts.map(a=>a.accountId)),permissions:ctx.permissions};
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});return {validity:classify(e)}}finally{c.release()}
+}
+async function extendRegistry({registry,pool,seal,unseal,enabled,verify}){
+ const tenantId=registry.tenantId;
+ for(const [p,a] of Object.entries(providers)){const n=registry.networks.find(x=>x.platform===p);n.linkAvailable=Boolean(enabled&&a.configuration());n.status=n.linkAvailable?'not_registered':'unsupported';}
+ if(!enabled)return registry;
+ try{
+  await ensure(pool);
+  const q=await pool.query('SELECT a.platform,a.account_id,a.account_name,a.grant_id,g.credential_encrypted FROM vsp_stage_network_accounts a JOIN vsp_stage_network_grants g USING(tenant_id,platform,grant_id) WHERE a.tenant_id=$1 ORDER BY a.platform,a.account_id',[tenantId]);
+  const grouped=new Map();
+  for(const r of q.rows){if(!validProvider(r.platform))continue;const key=r.platform+':'+r.grant_id;if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(r);}
+  // Bounded verification; an unverified record must never acquire a check mark.
+  const work=[...grouped.values()];
+  await Promise.all(work.slice(0,8).map(async rows=>{
+   const r=rows[0],adapter=providers[r.platform],config=adapter.configuration();
+   const n=registry.networks.find(x=>x.platform===r.platform);
+   const v=verify&&config?await verifyGrant({pool,seal,unseal,tenantId,platform:r.platform,grantId:r.grant_id,raw:r.credential_encrypted,adapter,config}):{validity:'not_checked'};
+   n.status='registered';
+   for(const x of rows)n.accounts.push({accountId:x.account_id,name:x.account_name,permissions:v.permissions||null,validity:v.validity==='identity_verified'&&!v.ids.has(x.account_id)?'association_unconfirmed':v.validity});
+  }));
+  for(const rows of work.slice(8)){const n=registry.networks.find(x=>x.platform===rows[0].platform);n.status='registered';for(const x of rows)n.accounts.push({accountId:x.account_id,name:x.account_name,permissions:null,validity:'unconfirmed'});}
+ }catch{for(const p of Object.keys(providers)){const n=registry.networks.find(x=>x.platform===p);n.linkAvailable=false;n.status='unavailable';n.accounts=[];}}
+ return registry;
+}
+function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,unseal,enabled}){
+ const fail=(res,status,code)=>stageFail(res,status,'network_oauth',code);
+ app.post(base+'/networks/:provider/connect',authenticate,access,async(req,res)=>{
+  const p=req.params.provider,session=parse(req);
+  if(!validProvider(p))return fail(res,404,'PROVIDER_NOT_SUPPORTED');
+  if(req.vspSession.source!=='comunity'||!session)return fail(res,403,'QA_FORBIDDEN');
+  if(!req.is('application/json')||(req.get('origin')&&req.get('origin')!==origin))return fail(res,403,'ORIGIN_INVALID');
+  const config=providers[p].configuration();
+  if(!enabled()||!config)return fail(res,503,'PROVIDER_NOT_CONFIGURED');
+  try{
+   const pool=await stateStore();await ensure(pool);
+   const start=providers[p].begin(config);
+   await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier})]);
+   return res.set('Cache-Control','no-store').json({ok:true,authUrl:start.url});
+  }catch{return fail(res,503,'STATE_STORAGE_UNAVAILABLE')}
+ });
+ app.get('/api/comunity/networks/:provider/callback',authenticate,async(req,res)=>{
+  res.set('Referrer-Policy','no-referrer').set('Cache-Control','no-store');
+  const p=req.params.provider,s=parse(req),state=req.query.state,code=req.query.code;
+  if(!validProvider(p)||!enabled()||!providers[p].configuration())return fail(res,503,'PROVIDER_NOT_CONFIGURED');
+  if(req.vspSession.source!=='comunity'||!s||typeof state!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(state))return fail(res,400,'INVALID_STATE');
+  try{
+   const pool=await stateStore();
+   const q=await pool.query('DELETE FROM vsp_stage_meta_oauth_states WHERE state_hash=$1 AND expires_at>NOW() RETURNING context_encrypted',[hash(state)]);
+   if(q.rows.length!==1)return fail(res,400,'EXPIRED_OR_REUSED_STATE');
+   const ctx=unseal(q.rows[0].context_encrypted);
+   if(ctx.kind!=='network-state-v1'||ctx.platform!==p||ctx.sessionHash!==hash(s.session)||!req.vspSession.tenants.some(t=>String(t.id)===ctx.tenantId))return fail(res,403,'SESSION_OR_MEMBERSHIP_MISMATCH');
+   if(req.query.error||typeof code!=='string'||!code||code.length>4096)return fail(res,400,'AUTHORIZATION_DECLINED');
+   const a=providers[p],t=await a.exchange(a.configuration(),code,ctx.verifier);
+   const accounts=normalize(await a.discover(t.accessToken));
+   await ensure(pool);await save(pool,seal,ctx.tenantId,p,t,accounts);
+   return res.redirect(303,'/#comunity');
+  }catch{return fail(res,502,'AUTHORIZATION_OR_DISCOVERY_FAILED')}
+ });
+}
+module.exports={mount,extendRegistry,normalize,credential,bound,classify,providers,ensure,save};

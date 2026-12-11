@@ -404,6 +404,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         if(credentials)await require('./comunity/stage-network-validity').verifyRegistry({registry,instagram,credentials,unseal,request:fetch,version:metaVersion()});
         else for(const n of registry.networks)for(const a of n.accounts)a.validity='unconfirmed';
       }
+      await require('./comunity/stage-provider-connections').extendRegistry({registry,pool:app.locals.vspQaPool,seal,unseal,enabled:metaSecret.length>=32,verify:req.query.verify==='1'});
       return res.set('Cache-Control','no-store').json({ok:true,...registry});
     }catch{return stageFail(res,502,'network_registry','INVENTORY_UNAVAILABLE')}
   });
@@ -550,6 +551,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   app.get(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'read'));
   app.put(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'save'));
   app.post(base+'/page-agents/:fbPageId/simulate',authenticate,access,(req,res)=>agent(req,res,'simulate'));
+  require('./comunity/stage-provider-connections').mount({app,base,authenticate,access,parse,stageFail,stateStore:()=>stateStore(),seal:v=>seal(v),unseal:v=>unseal(v),enabled:()=>metaSecret.length>=32});
   app.use(base,authenticate,access,(req,res,next)=>{
     // OAuth route is registered below; let the exact authorized endpoint proceed.
     if(req.method==='POST'&&req.path==='/meta/connect')return next();
