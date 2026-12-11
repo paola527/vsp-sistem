@@ -87,3 +87,10 @@ Entrada/orden: propietario, canal ESPN. Autoridad normativa: verdalett-code (sol
 - Calendario: UUID de intención persistido como PK por negocio, huella SHA-256 de parámetros, replay 200, conflicto 409; migración aditiva sin eliminar filas. UI conserva UUID durante reintento del mismo formulario.
 - Cambio de negocio: bloqueo de selección durante operaciones serializadas y revisiones de carga de negocio, galería, agente y calendario; limpieza inmediata del contexto anterior. Pruebas nuevas de replay y respuestas tardías escritas, no certificadas hasta recibir resultados.
 - Floot: 6 archivos de specs predeterminados y 2 archivos de hooks aprobaron en ejecución directa; typecheck limpio. No se equipara este resultado a 36 casos ni a pruebas de PostgreSQL real. Render STAGE previo live: dep-dcdjlq6k1f9s738rbvd0 (38e6c2c); autodeploy off. Ninguna integración externa intervenida.
+
+
+## 2026-12-10 20:15 local — validación y despliegue de 5292c5a
+- GitHub Actions [48696379046](https://github.com/paola527/vsp-sistem/actions/runs/48696379046), job 149684497793: **37 tests, 37 pass, 0 fail**; migración repetida y arranque aprobados. Calendario: prueba de reintentos concurrentes con almacenamiento simulado; galería: prueba de respuesta tardía A→B→A aprobada. No equivale a concurrencia PostgreSQL real del calendario.
+- Render STAGE `dep-dcdlp65g1s2s7390pn80`: LIVE 2026-12-11T02:15:20Z, SHA `5292c5a03d1bc4258ce6d2720a3e4a9c62a383eb`. Floot verificó HTML HTTP 200 con calendarDraft y tenantRevision presentes; status 200 databaseConnected=true; tenants, calendario y super-admin sin sesión 401.
+- Checkpoint de código probado: `checkpoint/espn-interno-ci37-5292c5a`. Rama de trabajo no tiene protección de servidor habilitada. Bitácora documental posterior no requiere redeploy.
+- Pendientes: prueba de calendario contra PostgreSQL real y recuperación, prueba autenticada integral y recorrido de todos los botones, BBB completo y protección efectiva. No se crearon usuarios ni se activaron integraciones externas. Los conectores fueron invocados por ChatGPT, no agentes autónomos independientes.
