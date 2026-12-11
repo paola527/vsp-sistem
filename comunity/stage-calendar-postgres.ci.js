@@ -67,3 +67,41 @@ test('PostgreSQL 16 calendar: migration, 40 concurrent retries, conflicts, isola
   console.log('CI PostgreSQL: 40 concurrent HTTP requests, exactly one insert, 39 replays; 409 conflict; 403 cross-tenant; 503 injected failure and safe retry; persistent after two server/pool recreations.');
  }finally{try{await stop();if(created){await admin.query('DROP SCHEMA '+schema+' CASCADE');const check=await admin.query('SELECT 1 FROM pg_namespace WHERE nspname=$1',[schema]);assert.equal(check.rowCount,0);console.log('CALENDAR_PROBE_SCHEMA_CLEAN');}}finally{await admin.end();}}
 });
+
+
+// Network persistence regression: CI only, no provider calls or real user data.
+test('STAGE network grants: isolated PostgreSQL concurrency, tenant binding, rollback and persistence',async(t)=>{
+ if(!isolated){t.skip('Network suite is restricted to ephemeral GitHub CI');return;}
+ const {ensure,save,bound}=require('./stage-provider-connections');
+ const crypto=require('node:crypto');
+ const schema='network_ci_'+randomUUID().replace(/-/g,'');
+ const admin=new Pool({...poolConfig,max:1});
+ const key=crypto.randomBytes(32);
+ const seal=value=>{const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',key,iv);
+  return [iv.toString('base64url'),Buffer.concat([c.update(JSON.stringify(value),'utf8'),c.final()]).toString('base64url'),c.getAuthTag().toString('base64url')].join('.');};
+ const unseal=value=>{const [iv,data,tag]=value.split('.'),d=crypto.createDecipheriv('aes-256-gcm',key,Buffer.from(iv,'base64url'));d.setAuthTag(Buffer.from(tag,'base64url'));return JSON.parse(Buffer.concat([d.update(Buffer.from(data,'base64url')),d.final()]).toString('utf8'));};
+ let pool,created=false;
+ const token={accessToken:'ci-fixture-access-only',refreshToken:'ci-fixture-refresh-only',expiresIn:3600,permissions:['fixture']};
+ const fixture=[{accountId:'account-1',name:'Fixture'}];
+ const open=()=>new Pool({...poolConfig,options:'-c search_path='+schema,max:8});
+ const rows=async()=> (await pool.query('SELECT a.tenant_id,a.platform,a.account_id,a.grant_id,g.credential_encrypted FROM vsp_stage_network_accounts a JOIN vsp_stage_network_grants g USING(tenant_id,platform,grant_id) ORDER BY a.tenant_id,a.account_id')).rows;
+ try{
+  const db=await admin.query('SELECT current_database() AS db');assert.equal(db.rows[0].db,'comunity_test');
+  await admin.query('CREATE SCHEMA '+schema);created=true;pool=open();
+  assert.equal((await pool.query('SELECT current_schema() AS s')).rows[0].s,schema);
+  await ensure(pool);await ensure(pool);
+  await Promise.all(Array.from({length:20},()=>save(pool,seal,'alpha','youtube',token,fixture)));
+  await save(pool,seal,'beta','youtube',token,fixture);
+  const before=await rows();assert.equal(before.length,2);assert.deepEqual(before.map(r=>r.tenant_id),['alpha','beta']);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM vsp_stage_network_grants')).rows[0].n,2);
+  for(const r of before){assert.ok(!r.credential_encrypted.includes(token.accessToken));assert.ok(bound(unseal(r.credential_encrypted),r.tenant_id,r.platform,r.grant_id));assert.ok(!bound(unseal(r.credential_encrypted),r.tenant_id==='alpha'?'beta':'alpha',r.platform,r.grant_id));}
+  assert.throws(()=>unseal(before[0].credential_encrypted.replace(/\.[^.]+$/,' .invalid-tag')));
+  await pool.query("ALTER TABLE vsp_stage_network_accounts ADD CONSTRAINT ci_reject_fixture CHECK(account_id <> 'fail')");
+  await assert.rejects(save(pool,seal,'alpha','youtube',token,[{accountId:'new',name:'Temporary'},{accountId:'fail',name:'Rejected'}]),e=>e.code==='23514');
+  assert.deepEqual(await rows(),before);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM vsp_stage_network_grants')).rows[0].n,2);
+  await pool.end();pool=open();
+  assert.deepEqual(await rows(),before);
+  console.log('NETWORK_GRANTS_CI: 20 concurrent reconnects, 2 isolated tenants, encrypted fixture, rollback of partial writes, persistence after pool restart');
+ }finally{try{if(pool)await pool.end();if(created)await admin.query('DROP SCHEMA '+schema+' CASCADE');}finally{await admin.end();}}
+});
