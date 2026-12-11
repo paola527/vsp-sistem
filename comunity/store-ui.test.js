@@ -16,7 +16,7 @@ function fixture(request, authenticated = () => true) {
 }
 test('M34 displays server prices and quotas, without enabling purchases', async () => {
   let calls=0;
-  const f=fixture(async route=>{calls++;if(route==='store/catalog')return getStoreCatalog();assert.equal(route,'stripe-test/readiness');return {ok:true,mode:'test',enabled:false,grantsCredits:false};});
+  const f=fixture(async route=>{calls++;if(route==='store/catalog')return getStoreCatalog();assert.equal(route,'tenants/11/stripe-test/readiness');return {ok:true,mode:'test',enabled:false,grantsCredits:false};});
   await f.button.click();
   assert.equal(calls,2);
   assert.equal(f.plans.children.length,2);
@@ -57,7 +57,7 @@ test('M35 checkout TEST control links to tenant-scoped backend only when explici
  const f=fixture(async(route,method,body)=>{
    calls.push({route,method,body});
    if(route==='store/catalog')return getStoreCatalog();
-   if(route==='stripe-test/readiness')return {ok:true,mode:'test',enabled:true,grantsCredits:false};
+   if(route==='tenants/11/stripe-test/readiness')return {ok:true,mode:'test',enabled:true,grantsCredits:false};
    return {ok:true,mode:'test',checkoutUrl:'https://checkout.stripe.com/c/pay/cs_test_demo'};
  });
  await f.view.load();

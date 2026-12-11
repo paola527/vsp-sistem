@@ -170,9 +170,17 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   auth.requireTenantAccess=access;
   // M34: authenticated, read-only commercial proposal. M35 remains disabled.
   app.get('/api/comunity/store/catalog',authenticate,require('./comunity/store-catalog').storeCatalogHandler);
-  const stripeTest = require('./comunity/stripe-test');
-  app.get('/api/comunity/stripe-test/readiness',authenticate,stripeTest.readinessHandler(app.locals.vspQaPool));
-  app.post('/api/comunity/tenants/:tenantId/stripe-test/checkout',authenticate,access,stripeTest.checkoutHandler(app.locals.vspQaPool));
+  // C03: Floot owns the existing Stripe test credential; do not copy secrets to Render.
+  app.get('/api/comunity/tenants/:tenantId/stripe-test/readiness',authenticate,access,async(req,res)=>{
+    if(req.vspSession.source!=='comunity')return stageFail(res,403,'stripe_test','QA_FORBIDDEN');
+    return forward(req,res,'stripe_test_readiness',{tenantId:String(req.params.tenantId)});
+  });
+  // Compatibility path remains fail closed; activation requires a verified catalog and settlement.
+  app.get('/api/comunity/stripe-test/readiness',authenticate,(_req,res)=>res.set('Cache-Control','no-store').json({ok:true,mode:'test',enabled:false,grantsCredits:false,reason:'TENANT_REQUIRED'}));
+  app.post('/api/comunity/tenants/:tenantId/stripe-test/checkout',authenticate,access,async(req,res)=>{
+    if(req.vspSession.source!=='comunity')return stageFail(res,403,'stripe_test','QA_FORBIDDEN');
+    return forward(req,res,'stripe_test_checkout',{tenantId:String(req.params.tenantId),planId:req.body?.planId,requestId:req.body?.requestId});
+  });
   // New clients register in Comunity Floot, never in the QA identity store.
   app.post('/api/comunity/register',async(req,res)=>{
     const {email,password,name}=req.body||{};

@@ -620,9 +620,10 @@
         status.textContent = 'Consultando catálogo…';
         try {
           const data = await request('store/catalog');
-          const readiness = await request('stripe-test/readiness').catch(() => ({enabled:false}));
+          const selectedTenant = getTenantId?.();
+          const readiness = selectedTenant ? await request('tenants/' + encodeURIComponent(selectedTenant) + '/stripe-test/readiness').catch(() => ({enabled:false})) : {enabled:false};
           const stripeReady = readiness.mode === 'test' && readiness.enabled === true && readiness.grantsCredits === false;
-          if (current !== revision || !authenticated()) return;
+          if (current !== revision || !authenticated() || selectedTenant !== getTenantId?.()) return;
           if (data.currency !== 'MXN' || data.interval !== 'month' ||
               data.pricingStatus !== 'proposal' || data.checkoutAvailable !== false ||
               !Array.isArray(data.plans) || !data.plans.length ||
@@ -642,15 +643,16 @@
             purchase.type = 'button';
             purchase.disabled = !stripeReady || !getTenantId?.();
             purchase.textContent = 'Probar contratación Stripe TEST';
+            let purchaseRequestId = null;
             purchase.addEventListener('click', async () => {
               const tenantId = getTenantId?.();
-              if (!tenantId || !stripeReady || !authenticated()) return;
+              if (!tenantId || tenantId !== selectedTenant || !stripeReady || !authenticated() || purchase.disabled) return;
               purchase.disabled = true;
               status.textContent = 'Creando Checkout de prueba…';
               try {
-                const requestId = crypto.randomUUID();
+                const requestId = purchaseRequestId || (purchaseRequestId = crypto.randomUUID());
                 const response = await request('tenants/' + encodeURIComponent(tenantId) + '/stripe-test/checkout', 'POST', {planId:plan.id,requestId});
-                if (current !== revision || !authenticated()) return;
+                if (current !== revision || !authenticated() || tenantId !== getTenantId?.()) return;
                 if (response.mode !== 'test' || !response.checkoutUrl) throw new Error('Checkout TEST inválido.');
                 const target = new URL(response.checkoutUrl);
                 if (target.protocol !== 'https:' || target.hostname !== 'checkout.stripe.com') throw new Error('Destino de Checkout inválido.');
