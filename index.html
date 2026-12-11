@@ -161,7 +161,7 @@
         </div>
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
-            <h3>Redes</h3><div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
+            <h3>Redes</h3><div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><button type="button" id="cv-net-verify" class="secondary" disabled>Comprobar vigencia de Meta</button><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
             <ul id="cv-brands" hidden></ul>
             <form id="cv-brand" hidden>
               <label>Nombre de la marca<input name="name" maxlength="160" required></label>
@@ -890,6 +890,7 @@
     function renderNetworks(){
       const connected=cvEl('net-connected'),available=cvEl('net-available');
       connected.replaceChildren();available.replaceChildren();
+      cvEl('net-verify').disabled=!netRegistry?.some(n=>n.accounts?.length)||cvVal('tenant')==='qa-ommi-001';
       const items=[['Facebook','facebook',false],['Instagram','instagram',false],['TikTok','tiktok',false],['WhatsApp Business','whatsapp',false],['YouTube','youtube',false],['Google Business','google',false],['LinkedIn','linkedin',false],['X','x',false],['Pinterest','pinterest',false],['Threads','threads',false],['Telegram','telegram',false],['Snapchat','snapchat',false]];
       for(const [name,key] of items){
         const entry=netRegistry?.find(n=>n.platform===key);
@@ -897,7 +898,14 @@
         const netKnown=Array.isArray(netRegistry);
         const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid #ddd';
         const label=document.createElement('strong');label.textContent=name;row.append(label);
-        if(on){const status=document.createElement('span');status.textContent='Registrada · vigencia por verificar';status.style.color='#227653';row.append(status);}
+        if(on){
+          const details=document.createElement('div');
+          const labels={identity_verified:'Identidad comprobada',expired_or_revoked:'Token vencido o revocado',permission_denied:'Permiso denegado',credential_missing:'Credencial no disponible',credential_mismatch:'Credencial no corresponde',association_unconfirmed:'Vínculo no confirmado',unconfirmed:'Vigencia no confirmada',not_checked:'Vigencia por verificar'};
+          for(const a of entry.accounts){
+            const line=document.createElement('div');line.textContent=a.name+' · '+(labels[a.validity]||'Vigencia no confirmada');details.append(line);
+          }
+          row.append(details);
+        }
         else {const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Enlazar';const supported=key==='facebook'||key==='instagram';btn.disabled=!supported||!netKnown||cvEl('bridge-connect').disabled;btn.title=supported?'Autorizar mediante Meta':'Integración aún no habilitada';if(supported)btn.onclick=()=>cvEl('bridge-connect').click();else {const note=document.createElement('small');note.textContent='Próximamente';row.append(note);}row.append(btn);}
         (on?connected:available).append(row);
       }
@@ -906,6 +914,17 @@
     function networkTab(connected){cvEl('net-connected').hidden=!connected;cvEl('net-available').hidden=connected;cvEl('net-connected-tab').setAttribute('aria-pressed',String(connected));cvEl('net-available-tab').setAttribute('aria-pressed',String(!connected));}
     cvEl('net-connected-tab').onclick=()=>networkTab(true);
     cvEl('net-available-tab').onclick=()=>networkTab(false);
+    cvEl('net-verify').onclick=()=>runBusy(async()=>{
+      const tenant=cvVal('tenant'),revision=tenantRevision;
+      const button=cvEl('net-verify');button.disabled=true;
+      try{
+        const registry=await apiReq('tenants/'+encodeURIComponent(tenant)+'/network-registry?verify=1');
+        if(!tenantCurrent(tenant,revision))return;
+        if(String(registry.tenantId)!==tenant||!Array.isArray(registry.networks))throw Error('INVALID_NETWORK_REGISTRY');
+        netRegistry=registry.networks;netError=false;renderNetworks();
+        setStatus('Comprobación terminada. Consulta el resultado de cada cuenta; no certifica todos los permisos.');
+      }finally{if(tenantCurrent(tenant,revision))renderNetworks();}
+    });
     function renderPageInventory(data){
       const root=cvEl('page-inventory'),folders=cvEl('page-folders'),save=cvEl('save-page-selection');
       root.replaceChildren();folders.replaceChildren();
