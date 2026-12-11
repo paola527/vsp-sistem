@@ -940,16 +940,18 @@
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','22');svg.setAttribute('height','22');svg.setAttribute('focusable','false');svg.setAttribute('data-network-icon',key);
         const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',networkBrandPaths[key]);path.setAttribute('fill','currentColor');svg.append(path);mark.append(svg);
         label.append(mark,document.createTextNode(name));row.append(label);
+        let additionalLink=null;
         if(on){
           count++;
           const check=document.createElement('span');check.textContent='✓';check.setAttribute('aria-label','Autorización comprobada');check.style.cssText='display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border:2px solid #229447;border-radius:4px;color:#229447;font-weight:700';row.append(check);
-        }else{
-          const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent='Enlazar';btn.style.cssText='border:1px solid #174B37;color:#174B37;background:white';
+        }
+        if(!on||(!['facebook','instagram'].includes(key)&&entry?.linkAvailable===true)){
+          const btn=document.createElement('button');btn.type='button';btn.className='secondary';btn.textContent=on?'Enlazar otra cuenta':'Enlazar';btn.style.cssText='border:1px solid #174B37;color:#174B37;background:white';
           const meta=key==='facebook'||key==='instagram',supported=meta||entry?.linkAvailable===true;
           btn.disabled=!supported||!netKnown||(meta?cvEl('bridge-connect').disabled:!cvVal('tenant')||cvVal('tenant')==='qa-ommi-001'||busy);
           btn.title=meta?'Autorizar mediante Meta':supported?'Autorizar mediante el proveedor':'Integración aún no habilitada';
           if(meta)btn.onclick=()=>cvEl('bridge-connect').click();
-          else if(supported)btn.onclick=async()=>{const actionTenant=cvVal('tenant'),actionRevision=tenantRevision;await runBusy(async()=>{
+          else if(supported){const renderedTenant=cvVal('tenant'),renderedRevision=tenantRevision;btn.onclick=async()=>{if(btn.disabled||busy||!tenantCurrent(renderedTenant,renderedRevision))return;const actionTenant=cvVal('tenant'),actionRevision=tenantRevision;await runBusy(async()=>{
             const tenant=cvVal('tenant'),revision=tenantRevision;btn.disabled=true;
             try{
               if(key==='telegram'){
@@ -980,8 +982,8 @@
               if(!allowed||url.protocol!=='https:'||url.hostname!==allowed[0]||url.pathname!==allowed[1]||url.port||url.username||url.password)throw Error('URL de autorización inválida');
               location.assign(url.toString());
             }finally{if(tenantCurrent(tenant,revision))renderNetworks();}
-          });if(tenantCurrent(actionTenant,actionRevision))renderNetworks();};
-          row.append(btn);
+          });if(tenantCurrent(actionTenant,actionRevision))renderNetworks();};}
+          if(on)additionalLink=btn;else row.append(btn);
         }
         // Individual local unlink; Meta remains under its own authorization flow.
         if(!['facebook','instagram'].includes(key)&&entry?.status==='registered'&&entry.accounts?.length){
@@ -1025,6 +1027,7 @@
             };
             item.append(unlink);details.append(item);
           }
+          if(additionalLink)details.append(additionalLink);
           // Keep the frozen icon/name/authorization marker and add account actions at the right.
           row.append(details);
         }

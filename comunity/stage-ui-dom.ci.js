@@ -79,7 +79,7 @@ test('STAGE DOM: owner disconnects one account, preserves siblings, blocks non-o
   for(const script of d.querySelectorAll('script:not([src])'))w.eval(script.textContent.replace("    cvEl('net-connected-tab').onclick=", "    window.__networkFixture=(id,role,data)=>{tenants=[{id,role}];cvEl('tenant').replaceChildren(new Option(id,id));tenantRevision++;netRegistry=data;renderNetworks();};\n    cvEl('net-connected-tab').onclick="));
   await wait();
   const seed=(id,role,accounts)=>w.__networkFixture(id,role,networks(accounts));
-  const buttons=()=>[...$('cv-net-connected').querySelectorAll('button')];
+  const buttons=()=>[...$('cv-net-connected').querySelectorAll('button[aria-label^="Desconectar "]')];
   seed('a','member',[account('1')]);assert.equal(buttons()[0].disabled,true);
   seed('a','owner',[account('1'),account('2')]);
   assert.equal(buttons().length,2);
@@ -121,5 +121,28 @@ test('STAGE DOM: configured networks are enabled after initial authenticated loa
   await wait();assert.equal($('cv-tenant').value,'a');assertButtons();
   $('cv-tenant').value='b';$('cv-tenant').dispatchEvent(new w.Event('change',{bubbles:true}));
   await wait();assert.equal($('cv-tenant').value,'b');assertButtons();
+ }finally{w.close();}
+});
+
+
+test('STAGE DOM: an authorized platform permits reconnecting another account without unlinking existing siblings',async()=>{
+ const dom=new JSDOM(html,{url:'https://vsp-sistem-bridge-stage.onrender.com/',runScripts:'outside-only'});
+ const w=dom.window,d=w.document,$=id=>d.getElementById(id),calls=[];
+ const registry=[{platform:'youtube',status:'registered',linkAvailable:true,accounts:[{accountId:'2',name:'Existing channel',validity:'identity_verified'}]}];
+ w.fetch=async(input,opts)=>{
+  const url=new URL(String(input));
+  if(url.pathname.endsWith('/status'))return {ok:true,status:200,json:async()=>({ok:true,databaseConfigured:true})};
+  if(url.pathname.endsWith('/networks/youtube/connect')){calls.push({path:url.pathname,method:opts.method,body:JSON.parse(opts.body)});return {ok:false,status:503,json:async()=>({ok:false,code:'PROVIDER_NOT_CONFIGURED'})};}
+  return {ok:false,status:401,json:async()=>({ok:false})};
+ };
+ try{
+  for(const script of d.querySelectorAll('script:not([src])'))w.eval(script.textContent.replace("    cvEl('net-connected-tab').onclick=", "    window.__networkFixture=(id,data)=>{tenants=[{id,role:'owner'}];cvEl('tenant').replaceChildren(new Option(id,id));tenantRevision++;netRegistry=data;renderNetworks();};\\n    cvEl('net-connected-tab').onclick="));
+  await new Promise(r=>setTimeout(r,20));
+  w.__networkFixture('a',registry);
+  const find=()=>[...$('cv-net-connected').querySelectorAll('button')].find(b=>b.textContent==='Enlazar otra cuenta');
+  const old=find();assert.ok(old);assert.equal(old.disabled,false);await old.onclick();
+  assert.deepEqual(calls,[{path:'/api/comunity/tenants/a/networks/youtube/connect',method:'POST',body:{}}]);
+  assert.match($('cv-net-connected').textContent,/Existing channel/);assert.equal(find().disabled,false);
+  w.__networkFixture('b',registry);await old.onclick();assert.equal(calls.length,1,'stale detached button cannot authorize another business');
  }finally{w.close();}
 });
