@@ -80,7 +80,9 @@
       <p id="cv-status" role="status" aria-live="polite">Comprobando STAGE…</p>
       <div class="cv-grid" id="cv-access" hidden>
         <form id="cv-login" class="cv-card">
-          <h3>Entrar</h3>
+          <h3>Conecta tus páginas</h3>
+          <button type="button" id="cv-facebook-first" onclick="location.assign('/api/comunity/meta/login')">Continuar con Facebook</button>
+          <p>Acceso anterior para cuentas existentes:</p>
           <label>Correo electrónico<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
           <label>Contraseña<input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
           <button type="submit">Entrar</button>
