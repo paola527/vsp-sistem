@@ -4,7 +4,9 @@ const {randomBytes,createHash}=require('node:crypto');
 const definitions={
  tiktok:{prefix:'TIKTOK',auth:'https://www.tiktok.com/v2/auth/authorize/',token:'https://open.tiktokapis.com/v2/oauth/token/',profile:'https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name',scopes:['user.info.basic'],idKey:'client_key',scopeSeparator:',',extract:b=>[b.data?.user?.open_id,b.data?.user?.display_name]},
  linkedin:{prefix:'LINKEDIN',auth:'https://www.linkedin.com/oauth/v2/authorization',token:'https://www.linkedin.com/oauth/v2/accessToken',profile:'https://api.linkedin.com/v2/userinfo',scopes:['openid','profile'],extract:b=>[b.sub,b.name]},
- x:{prefix:'X',auth:'https://x.com/i/oauth2/authorize',token:'https://api.x.com/2/oauth2/token',profile:'https://api.x.com/2/users/me',scopes:['tweet.read','users.read','offline.access'],pkce:true,basic:true,paidGate:true,extract:b=>[b.data?.id,b.data?.name]}
+ x:{prefix:'X',auth:'https://x.com/i/oauth2/authorize',token:'https://api.x.com/2/oauth2/token',profile:'https://api.x.com/2/users/me',scopes:['tweet.read','users.read','offline.access'],pkce:true,basic:true,paidGate:true,extract:b=>[b.data?.id,b.data?.name]},
+ pinterest:{prefix:'PINTEREST',auth:'https://www.pinterest.com/oauth/',token:'https://api.pinterest.com/v5/oauth/token',profile:'https://api.pinterest.com/v5/user_account',scopes:['user_accounts:read'],basic:true,extract:b=>[b.id,b.username]},
+ snapchat:{prefix:'SNAPCHAT',auth:'https://accounts.snapchat.com/login/oauth2/authorize',token:'https://accounts.snapchat.com/login/oauth2/access_token',profile:'https://businessapi.snapchat.com/v1/public_profiles/my_profile',scopes:['snapchat-profile-api'],extract:b=>[b.public_profile?.id,b.public_profile?.display_name||b.public_profile?.snap_user_name]}
 };
 function createAdapter(platform){
  const d=definitions[platform],scope=d.scopes.join(d.scopeSeparator||' '),callback='https://vsp-sistem-bridge-stage.onrender.com/api/comunity/networks/'+platform+'/callback';
@@ -38,11 +40,13 @@ function createAdapter(platform){
  async function discover(accessToken,request=fetch){
   if(typeof accessToken!=='string'||!accessToken)throw error('TOKEN_MISSING');
   const r=await request(d.profile,{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(r.status===401)throw error('TOKEN_INVALID');
+  if(r.status===403)throw error('PERMISSION_OR_QUOTA');
   const b=await r.json();
-  if(r.status===401||b.error?.code==='access_token_invalid')throw error('TOKEN_INVALID');
-  if(!r.ok||(platform==='tiktok'&&b.error?.code!=='ok')||(platform==='x'&&b.errors?.length))throw error(r.status===403?'PERMISSION_OR_QUOTA':'DISCOVERY_UNAVAILABLE');
+  if(b.error?.code==='access_token_invalid')throw error('TOKEN_INVALID');
+  if(!r.ok||(platform==='tiktok'&&b.error?.code!=='ok')||(platform==='x'&&b.errors?.length)||(platform==='snapchat'&&b.request_status!=='SUCCESS'))throw error(r.status===403?'PERMISSION_OR_QUOTA':'DISCOVERY_UNAVAILABLE');
   const [accountId,name]=d.extract(b);
-  if(typeof accountId!=='string'||!accountId||accountId.length>256||typeof name!=='string'||!name.trim()||(platform==='x'&&!/^\d+$/.test(accountId)))throw error('INVALID_ACCOUNT');
+  if(typeof accountId!=='string'||!accountId||accountId.length>256||typeof name!=='string'||!name.trim()||(['x','pinterest'].includes(platform)&&!/^\d+$/.test(accountId)))throw error('INVALID_ACCOUNT');
   return [{accountId,name}];
  }
  return Object.freeze({configuration,begin,exchange,refresh,discover,scope,callback});

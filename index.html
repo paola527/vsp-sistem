@@ -916,7 +916,7 @@
               const data=await apiReq('tenants/'+encodeURIComponent(tenant)+'/networks/'+key+'/connect','POST',{});
               if(!tenantCurrent(tenant,revision))return;
               const url=new URL(data.authUrl);
-              const authEndpoints={youtube:['accounts.google.com','/o/oauth2/v2/auth'],google:['accounts.google.com','/o/oauth2/v2/auth'],tiktok:['www.tiktok.com','/v2/auth/authorize/'],linkedin:['www.linkedin.com','/oauth/v2/authorization'],x:['x.com','/i/oauth2/authorize'],threads:['threads.com','/oauth/authorize']};
+              const authEndpoints={youtube:['accounts.google.com','/o/oauth2/v2/auth'],google:['accounts.google.com','/o/oauth2/v2/auth'],tiktok:['www.tiktok.com','/v2/auth/authorize/'],linkedin:['www.linkedin.com','/oauth/v2/authorization'],x:['x.com','/i/oauth2/authorize'],threads:['threads.com','/oauth/authorize'],pinterest:['www.pinterest.com','/oauth/'],snapchat:['accounts.snapchat.com','/login/oauth2/authorize']};
               const allowed=authEndpoints[key];
               if(!allowed||url.protocol!=='https:'||url.hostname!==allowed[0]||url.pathname!==allowed[1]||url.port||url.username||url.password)throw Error('URL de autorización inválida');
               location.assign(url.toString());
