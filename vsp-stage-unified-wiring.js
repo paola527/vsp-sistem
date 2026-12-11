@@ -726,10 +726,12 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       context.session=login.data.session;
       const overview=await call('comunity',{operation:'overview',session:context.session});
       const tenants=overview.data?.tenants;
-      if(overview.status!==200||overview.data?.ok!==true||!Array.isArray(tenants)||tenants.length!==1||tenants[0].brands?.length!==1)
-        return stageFail(res,409,'meta_login','TENANT_SELECTION_REQUIRED');
-      context.tenantId=String(tenants[0].id);
-      context.brandId=String(tenants[0].brands[0].id);
+      if(overview.status!==200||overview.data?.ok!==true||!Array.isArray(tenants))
+        return stageFail(res,502,'meta_login','IDENTITY_OVERVIEW_UNAVAILABLE');
+      const destination=require('./comunity/stage-meta-destination').resolveMetaDestination(tenants,pages);
+      if(!destination)return stageFail(res,409,'meta_login','TENANT_SELECTION_REQUIRED');
+      context.tenantId=destination.tenantId;
+      context.brandId=destination.brandId;
     }
     // Only data received directly over the validated Meta Graph API can be imported.
     const synced=await call('comunity',{operation:'meta_import',session:context.session,
