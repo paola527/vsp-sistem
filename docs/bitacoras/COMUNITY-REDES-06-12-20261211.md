@@ -58,3 +58,11 @@
 - Floot: navegador hospedado sin sesión (401); consulta de catálogo de su propia base devolvió 24 tablas; no confundir con PostgreSQL Render. No se accedió a secretos ni se alteraron cuentas.
 - Hallazgo por inspección: index.html muestra únicamente marca de autorización en fila conectada, no control de desconexión; backend nuevo ofrece desconexión local para diez proveedores con rol owner, no revocación externa. Pendiente integración visual y prueba DOM autenticada; no modificar diseño congelado sin conservar su contrato.
 - Matriz original 144 no localizada en árbol anterior; conciliación individual no demostrada. Bloqueos previos de Meta, credenciales y acceso transaccional Render conservados. No congelación definitiva, no Codex, BBB, producción ni cargos.
+
+
+## Checkpoint congelado de avance técnico — 2026-12-11 06:04 CST
+- Indicador técnico referencial: 100/144 = 69.44%; piso histórico congelado, no sumar ejecuciones repetidas ni archivos Floot o HTTP como requisitos nuevos. El denominador 144 es la meta de referencia, no matriz conciliada.
+- Evidencia primaria: CI 48777746075, job 149957910521, commit operativo 502aff65bab4635716406b17896bb0a199e44f2f: 95 pruebas generales + 2 PostgreSQL aislado + 3 DOM = 100 aprobadas, 0 fallidas, 0 omitidas. Incremento neto +3 respecto de 97; no se reduce el indicador por cambiar de conversación. Si una regresión futura falla, registrar separadamente y reabrir, sin borrar el histórico.
+- Cruce Render: dep-dcdub0t6e07s73ada1sg LIVE sobre el mismo commit. Floot: 29/29 HTTP (4 HTTP 200 y 25 rechazos 401 no-store), 11/11 archivos spec reportados PASS (uno vacío según inventario), typecheck limpio. No sumarlos al numerador sin conciliación individual.
+- Reglas GitHub 29254387 activas para esta rama: deletion y non_fast_forward; no equivale a bloqueo total de escrituras.
+- Certificación externa y matriz 144 sin conciliación; no declarar 100% ni plataformas certificadas. Este checkpoint congela el indicador y su evidencia, no producción ni la versión final. Sin cambios operativos ni cargos.
