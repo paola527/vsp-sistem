@@ -73,3 +73,10 @@ Entrada/orden: propietario, canal ESPN. Autoridad normativa: verdalett-code (sol
 - **INT-01–INT-06:** se preserva la conciliación anterior sin cierre nuevo. La falta de una sesión auténtica en el ejecutor no demuestra defecto en la sesión de los tres usuarios, y no se simulan esos usuarios.
 - **Avance integral:** se mantiene la referencia documental **37.50%**; **no es un recálculo oficial**, porque no se dispone de nuevas aprobaciones funcionales ni de una matriz de ponderación certificada.
 - **Congelación:** se protege el bloque anterior y se añade únicamente esta evidencia negativa, sin declarar PASS ni completar el checkpoint.
+
+
+## 2026-12-10 — Terminación técnica autónoma: regresión 73a0b32
+- GitHub Actions, corrida [48691526420](https://github.com/paola527/vsp-sistem/actions/runs/48691526420), workflow_dispatch, conclusión success, 01:36:31–01:37:04 UTC del 11 dic (33 s), SHA 73a0b3208c780320f8d59f6af173641c23d5e355.
+- Floot: 36 pruebas del mismo código aprobadas según reporte de Eduardo; ejecución independiente no reconsultada en esta intervención. No sumar ejecuciones como casos distintos.
+- Acción 10: regresión de la suite GitHub aprobada; cobertura integral pendiente. Acción 06: calendario POST genera UUID nuevo por solicitud y no recibe clave idempotente; reintento de Guardar puede duplicar registros. Hallazgo estático confirmado; prueba dinámica del agente GitHub en curso según Eduardo, corrección no demostrada. Acciones 05, 06 y 11 permanecen abiertas.
+- Avance oficial de suite: corrida exitosa, no equivale a entrega. No se modifica el porcentaje integral histórico 37.50% (referencia no certificada) sin matriz ponderada y aceptación funcional. No se declara cierre de las 14 acciones. Integraciones externas excluidas.
