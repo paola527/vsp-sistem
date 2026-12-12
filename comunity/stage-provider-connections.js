@@ -166,9 +166,22 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
    const ctx=unseal(q.rows[0].context_encrypted);
    if(ctx.kind!=='network-state-v1'||ctx.platform!==p||ctx.sessionHash!==hash(s.session)||!req.vspSession.tenants.some(t=>String(t.id)===ctx.tenantId))return fail(res,403,'SESSION_OR_MEMBERSHIP_MISMATCH');
    if(req.query.error||typeof code!=='string'||!code||code.length>4096)return fail(res,400,'AUTHORIZATION_DECLINED');
-   const a=providers[p],t=await a.exchange(a.configuration(),code,ctx.verifier);
-   const accounts=normalize(await a.discover(t.accessToken));
-   await ensure(pool);await save(pool,seal,ctx.tenantId,p,t,accounts);
+   const a=providers[p];
+   let phase='token_exchange';
+   try {
+    const t=await a.exchange(a.configuration(),code,ctx.verifier);
+    phase='profile_discovery';
+    const accounts=normalize(await a.discover(t.accessToken));
+    phase='account_storage';
+    await ensure(pool);await save(pool,seal,ctx.tenantId,p,t,accounts);
+   } catch(e) {
+    if(p==='tiktok') {
+     const reason=String(e?.message||'');
+     const safe=/^TIKTOK_(NOT_CONFIGURED|GRANT_INVALID|TOKEN_UNAVAILABLE|SCOPE_MISSING|INVALID_TOKEN_RESPONSE|TOKEN_MISSING|TOKEN_INVALID|PERMISSION_OR_QUOTA|DISCOVERY_UNAVAILABLE|INVALID_ACCOUNT)$/.test(reason)?reason:'UNCLASSIFIED';
+     console.info(JSON.stringify({event:'vsp_tiktok_callback_trace',phase,reason:safe}));
+    }
+    throw e;
+   }
    return res.redirect(303,'/#comunity');
   }catch{return fail(res,502,'AUTHORIZATION_OR_DISCOVERY_FAILED')}
  });
