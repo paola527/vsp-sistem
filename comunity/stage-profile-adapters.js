@@ -25,7 +25,7 @@ function createAdapter(platform){
   if(!c)throw error('NOT_CONFIGURED');
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url');
   const url=new URL(d.auth);
-  url.search=new URLSearchParams({[d.idKey||'client_id']:c.clientId,redirect_uri:callback,response_type:'code',scope,state,...(d.pkce?{code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}:{})}).toString();
+  url.search=new URLSearchParams({[d.idKey||'client_id']:c.clientId,redirect_uri:callback,response_type:'code',scope,state,...(platform==='tiktok'?{disable_auto_auth:'1'}:{}),...(d.pkce?{code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}:{})}).toString();
   return {url:url.toString(),state,verifier};
  }
  async function token(c,params,request=fetch){
