@@ -183,6 +183,12 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
     phase='account_storage';
     await ensure(pool);await save(pool,seal,ctx.tenantId,p,t,accounts);
    } catch(e) {
+    if(p==='youtube'){
+     const known=['YOUTUBE_CLIENT_REJECTED','YOUTUBE_GRANT_INVALID','YOUTUBE_API_DISABLED','YOUTUBE_QUOTA_EXCEEDED','YOUTUBE_SCOPE_MISSING','YOUTUBE_PERMISSION_OR_QUOTA','YOUTUBE_TOKEN_INVALID','YOUTUBE_INVALID_DISCOVERY','NO_AUTHORIZED_ACCOUNTS'];
+     const reason=known.includes(e?.message)?e.message:'YOUTUBE_'+phase.toUpperCase()+'_FAILED';
+     console.info(JSON.stringify({event:'vsp_youtube_callback_trace',phase,reason}));
+     return fail(res,502,reason);
+    }
     if(p==='tiktok') {
      const reason=String(e?.message||'');
      const safe=/^TIKTOK_(NOT_CONFIGURED|GRANT_INVALID|TOKEN_UNAVAILABLE|SCOPE_MISSING|INVALID_TOKEN_RESPONSE|TOKEN_MISSING|TOKEN_INVALID|PERMISSION_OR_QUOTA|DISCOVERY_UNAVAILABLE|INVALID_ACCOUNT)$/.test(reason)?reason:'UNCLASSIFIED';
