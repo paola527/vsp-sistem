@@ -36,7 +36,7 @@ async function discover(accessToken,request=fetch){
     u.search=new URLSearchParams({part:'id,snippet',mine:'true',maxResults:'50',...(next?{pageToken:next}:{})}).toString();
     const r=await request(u.toString(),{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal:AbortSignal.timeout(10000)});
     if(r.status===403){
-      const body=await r.json().catch(()=>null);
+      let body;try{body=await r.json?.()}catch{body=null}
       const reason=body?.error?.errors?.[0]?.reason;
       if(reason==='accessNotConfigured'||body?.error?.details?.some?.(d=>d.reason==='SERVICE_DISABLED'))throw Error('YOUTUBE_API_DISABLED');
       if(['quotaExceeded','dailyLimitExceeded'].includes(reason))throw Error('YOUTUBE_QUOTA_EXCEEDED');
