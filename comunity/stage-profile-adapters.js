@@ -45,7 +45,7 @@ function createAdapter(platform){
    throw error(b.error==='invalid_grant'?'GRANT_INVALID':'TOKEN_UNAVAILABLE');
   }
   const permissions=typeof b.scope==='string'?b.scope.split(/[ ,]+/).filter(Boolean):null;
-  if(permissions&&!d.scopes.filter(x=>x!=='offline.access').every(x=>permissions.includes(x)))throw error('SCOPE_MISSING');
+  if((platform==='tiktok'&&params.grant_type==='authorization_code'&&!permissions)||(permissions&&!d.scopes.filter(x=>x!=='offline.access').every(x=>permissions.includes(x))))throw error('SCOPE_MISSING');
   if(typeof b.access_token!=='string'||!b.access_token||!Number.isFinite(b.expires_in)||b.expires_in<=0||(b.token_type!=null&&String(b.token_type).toLowerCase()!=='bearer'))throw error('INVALID_TOKEN_RESPONSE');
   return {accessToken:b.access_token,refreshToken:typeof b.refresh_token==='string'&&b.refresh_token?b.refresh_token:null,expiresIn:b.expires_in,permissions};
  }
