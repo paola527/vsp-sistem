@@ -235,6 +235,7 @@
                 <option value="3">Comunity · 3 páginas</option>
                 <option value="5">Comunity P5 · 5 páginas</option>
                 <option value="8">Comunity P8 · 8 páginas</option>
+                <option value="unlimited">Comunity VSP · Ilimitado</option>
                 <option value="custom">Cupo personalizado</option>
               </select></label>
               <label hidden>Máximo de páginas<input name="maxPages" type="number" min="0" max="100" required disabled></label>
@@ -950,7 +951,7 @@
         const entry=netRegistry?.find(n=>n.platform===key);
         const on=entry?.status==='registered'&&entry.accounts?.some(a=>a.validity==='identity_verified');
         const netKnown=Array.isArray(netRegistry);
-        const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid #ddd';
+        const row=document.createElement('div');row.dataset.network=key;row.style.cssText='display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 0;border-bottom:1px solid #ddd';
         const label=document.createElement('strong');label.style.cssText='display:flex;align-items:center;gap:12px';
         const mark=document.createElement('span');mark.setAttribute('aria-hidden','true');mark.style.cssText='display:inline-flex;width:28px;height:28px;align-items:center;justify-content:center;color:'+color;
         const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('width','22');svg.setAttribute('height','22');svg.setAttribute('focusable','false');svg.setAttribute('data-network-icon',key);
@@ -1009,7 +1010,7 @@
           const summary=document.createElement('summary');summary.textContent='Cuentas';details.append(summary);
           for(const account of entry.accounts){
             const item=document.createElement('div');item.style.cssText='display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 0';
-            const accountName=document.createElement('span');accountName.textContent=account.name+' · '+account.accountId;item.append(accountName);
+            const accountName=document.createElement('span');accountName.textContent=account.name+' · '+account.accountId+' · '+({identity_verified:'Vigente',expired_or_revoked:'Requiere autorización',permission_denied:'Permiso denegado',account_not_found:'Cuenta no encontrada',not_checked:'Sin comprobar'}[account.validity]||'Vigencia sin confirmar');item.append(accountName);
             const unlink=document.createElement('button');unlink.type='button';unlink.className='secondary';unlink.textContent='Desconectar';
             unlink.setAttribute('aria-label','Desconectar '+account.name+' de '+name);
             unlink.disabled=!owner||!tenant||tenant==='qa-ommi-001'||busy;
@@ -1071,7 +1072,7 @@
       const root=cvEl('page-inventory'),folders=cvEl('page-folders'),save=cvEl('save-page-selection');
       root.replaceChildren();folders.replaceChildren();
       const pages=Array.isArray(data?.pages)?data.pages:[];
-      const cap=Number.isInteger(data?.planPageLimit)?data.planPageLimit:null;
+      const cap=data?.unlimitedPages===true?Infinity:Number.isInteger(data?.planPageLimit)?data.planPageLimit:null;
       const existing=pages.filter(p=>p.selected);
       cvEl('inventory-title').textContent='Negocio #'+cvVal('tenant')+' · Facebook ('+pages.length+') · Instagram ('+new Set(pages.filter(p=>p.ig_user_id).map(p=>p.ig_user_id)).size+')';
       cvEl('meta-account').textContent=data?.metaAccount?'Titular Meta verificado: '+data.metaAccount:'Meta aún no ha verificado un titular para este negocio.';
@@ -1095,15 +1096,15 @@
       const update=()=>{
         const newly=[...root.querySelectorAll('input[type=checkbox]')].filter(c=>c.checked&&!c.disabled);
         const total=existing.length+newly.length;
-        save.disabled=cap===null||!newly.length||total>cap;
-        cvEl('page-quota').textContent=cap===null?'Sin cupo configurado por Súper Admin; las páginas existentes permanecen.':
-          'Páginas seleccionadas '+total+' / '+cap+(total>cap?' · Excede tu plan':'');
+        save.disabled=cap===null||!newly.length||total>cap||newly.length>100;
+        cvEl('page-quota').textContent=newly.length>100?'Selecciona hasta 100 páginas nuevas por lote.':cap===null?'Sin cupo configurado por Súper Admin; las páginas existentes permanecen.':
+          cap===Infinity?'Comunity VSP · Páginas ilimitadas · Seleccionadas '+total:'Páginas seleccionadas '+total+' / '+cap+(total>cap?' · Excede tu plan':'');
       };
       root.onchange=update;update();
     }
     cvEl('save-page-selection').onclick=()=>runBusy(async()=>{
       const tenant=cvVal('tenant'),revision=tenantRevision;
-      const ids=[...cvEl('page-inventory').querySelectorAll('input[type=checkbox]:checked')].map(c=>c.value);
+      const ids=[...cvEl('page-inventory').querySelectorAll('input[type=checkbox]:checked:not(:disabled)')].map(c=>c.value);
       const result=await apiReq(tenantSuffix('meta-page-selection'),'POST',{selectedPageIds:ids});
       if(!tenantCurrent(tenant,revision))return;
       renderPageInventory(result);await loadTenants();
@@ -1180,7 +1181,14 @@
         if(cvVal('tenant')!==id || cvEl('workspace').hidden)return;
         const panel=cvEl('meta-tools');
         if(panel)panel.open=true;
-        const section=cvEl('page-inventory-section');
+        const provider=new URLSearchParams(location.search).get('red');
+        const row=['youtube','tiktok'].includes(provider)?cvEl('accounts').querySelector('[data-network="'+provider+'"]'):null;
+        if(row){
+          networkTab(cvEl('net-connected').contains(row));
+          const accounts=row.querySelector('details');
+          if(accounts)accounts.open=true;
+        }
+        const section=row||cvEl('page-inventory-section');
         section.style.scrollMarginTop=((document.querySelector('header')?.offsetHeight||0)+12)+'px';
         section.scrollIntoView({block:'start',behavior:'auto'});
       });
@@ -1447,12 +1455,12 @@
     quotaForm.onsubmit=e=>{
       e.preventDefault();
       const p=cvFields(e.currentTarget);
-      const maxPages=Number(p.pagePlan==='custom'?p.maxPages:p.pagePlan);
+      const maxPages=p.pagePlan==='unlimited'?'unlimited':Number(p.pagePlan==='custom'?p.maxPages:p.pagePlan);
       if(!p.pagePlan||!adminTenants.some(t=>String(t.id)===p.tenantId))return;
       runBusy(async()=>{
         await apiReq('super-admin/tenants/'+encodeURIComponent(p.tenantId)+'/page-limit','POST',{maxPages});
         if(cvVal('tenant')===p.tenantId)await loadTenant();
-        setStatus('Negocio #'+p.tenantId+' · Cupo guardado de '+maxPages+' páginas.');
+        setStatus('Negocio #'+p.tenantId+' · '+(maxPages==='unlimited'?'Comunity VSP · Ilimitado':maxPages+' páginas.'));
       });
     };
     cvEl('admin-load').onclick = () => runBusy(loadAdmin);
