@@ -72,3 +72,14 @@ El acceso especial para crear páginas es independiente de la revisión de permi
 - [Versiones de Graph API](https://developers.facebook.com/docs/graph-api/changelog/versions)
 - [Grabaciones](https://developers.facebook.com/docs/app-review/submission-guide/screen-recordings/) y [errores de presentación](https://developers.facebook.com/docs/app-review/submission-guide/common-mistakes/)
 - [Preguntas sobre datos](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/data-handling-questions/tutorial) y [proveedores tecnológicos](https://developers.facebook.com/docs/development/release/tech-providers)
+
+## Evidencia operativa recuperada — 12 de diciembre de 2026, 17:42 Mérida
+
+- [Commit desplegado](https://github.com/paola527/vsp-sistem/commit/c8cfc5b355a36b3f47891d0f8c0944f6d68ae081); Render deploy `dep-dcetenl6e07s73apgnv0`, live.
+- Registro CP-META de 23:42:55 UTC: 6 credenciales de página, 6 vinculadas, 6 identidades comprobadas, 6 con pages_show_list, 6 con pages_manage_metadata, 6 lecturas de suscripciones; 0 denegadas, inválidas o sin confirmar.
+- El mismo registro informa 0 concesiones activas del creador, 0 verificadas, 0 lecturas de lista con token de usuario y aprobación especial no configurada. No extrapolar los permisos de página a un consentimiento de usuario ni a creación real.
+- [CI del commit](https://github.com/paola527/vsp-sistem/actions/runs/49039732119): 108 pruebas de aplicación, 4 PostgreSQL y 8 DOM aprobadas. Floot: 12 archivos de pruebas aprobados nuevamente y typecheck limpio.
+
+### Pendientes de presentación y activación
+
+El mecanismo OAuth y su vinculación al negocio ya están integrados. Se requiere consentimiento interactivo del titular para generar una concesión real. La evidencia agregada anterior completa el anexo operativo, pero no sustituye la grabación de consentimiento. La política final de retención y eliminación integral sigue pendiente de aprobación del responsable; no declarar plazos no implantados. La presentación y la activación de creación directa siguen condicionadas a la autoridad administrativa y a la autorización expresa de Meta. No activar variables de aprobación sin constancia.
