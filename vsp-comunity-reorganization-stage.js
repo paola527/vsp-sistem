@@ -28,7 +28,7 @@
     '.vsp-unit-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,275px),1fr));gap:12px;margin:8px 0 20px}',
     '.vsp-unit-card{border:1px solid #d7dfe6;border-radius:12px;padding:0 13px;background:#fff;min-width:0}',
     '.vsp-unit-card[open]{border-color:#0f4c5c}',
-    '.vsp-unit-card>summary{cursor:pointer;font-weight:700;padding:13px 0}',
+    '.vsp-unit-card>summary{overflow-wrap:anywhere;cursor:pointer;font-weight:700;padding:13px 0}',
     '.vsp-unit-card small{display:block;color:#536674;font-weight:400;margin-top:3px}',
     '.vsp-unit-body{padding:3px 0 14px}',
     '.vsp-unit-actions{display:flex;flex-wrap:wrap;gap:7px;margin:9px 0}',
@@ -193,19 +193,43 @@
     });
   },true);
 
+  const businessNotice=make('p',undefined,'vsp-unit-note');
+  businessNotice.setAttribute('role','status');
+  businessNotice.style.overflowWrap='anywhere';
+  businessNotice.hidden=true;
+  metaContent.prepend(businessNotice);
   function buildBusinessCards(){
+    businessNotice.hidden=true;
     businessCards.replaceChildren();
     const options=[...$('cv-tenant').options].filter(o=>o.value);
     if(!options.length){businessCards.append(make('p','No hay negocios autorizados para esta sesión.'));return;}
     for(const option of options){
       const card=make('details',undefined,'vsp-unit-card');
-      card.append(make('summary',option.textContent));
+      const duplicate=options.some(other=>other!==option && other.textContent===option.textContent);
+      const label=duplicate?'Negocio #'+option.value+' · '+option.textContent:option.textContent;
+      card.append(make('summary',label));
       const body=make('div',undefined,'vsp-unit-body');
-      body.append(make('p','Negocio autorizado de esta sesión.'));
+      const feedback=make('p','Negocio autorizado de esta sesión.');
+      feedback.setAttribute('role','status');
+      body.append(feedback);
       body.append(btn('Abrir negocio',()=>{
-        if($('cv-tenant').disabled)return;
-        $('cv-tenant').value=option.value;
-        $('cv-tenant').dispatchEvent(new Event('change',{bubbles:true}));
+        const select=$('cv-tenant');
+        if(select.disabled){
+          feedback.textContent='Espera a que termine la carga y vuelve a tocar Abrir negocio.';
+          return;
+        }
+        if(!Array.from(select.options).includes(option))return;
+        select.value=option.value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+        businessNotice.textContent='Negocio seleccionado · '+label;
+        businessNotice.hidden=false;
+        goHash('#cv-accounts');
+        metaTools.open=true;
+        requestAnimationFrame(()=>{
+          if(select.value!==option.value || !metaTools.open || workspace.hidden)return;
+          metaTools.style.scrollMarginTop=((document.querySelector('header')?.offsetHeight||0)+12)+'px';
+          metaTools.scrollIntoView({block:'start',behavior:'instant'});
+        });
       }));
       card.append(body);businessCards.append(card);
     }
@@ -344,7 +368,7 @@
     else void checkAdminPermission();
   });
   authObserver.observe(workspace,{attributes:true,attributeFilter:['hidden']});
-  $('cv-tenant').addEventListener('change',()=>{selectedUnit='';parkSections();});
+  $('cv-tenant').addEventListener('change',()=>{businessNotice.hidden=true;selectedUnit='';parkSections();});
   // Existing handler executes first; no changes to its session revocation or request semantics.
   if(location.hash==='#cv-my-account')openAccount();
   else setPane('units');
