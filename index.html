@@ -225,7 +225,22 @@
           <div id="cv-admin" class="cv-card">
             <h3>Súper Admin</h3>
             <button id="cv-admin-load" type="button">Consultar negocios</button>
-            <form id="cv-page-limit-admin" hidden><h4>Cupo independiente de páginas</h4><label>Negocio<select name="tenantId" required></select></label><label>Máximo de páginas<input name="maxPages" type="number" min="0" max="100" required></label><button type="submit">Guardar cupo de páginas</button></form>
+            <form id="cv-page-limit-admin" hidden>
+              <h4>Plan de páginas por negocio</h4>
+              <label>Negocio<select name="tenantId" required></select></label>
+              <label>Plan<select name="pagePlan" required>
+                <option value="">Selecciona un plan</option>
+                <option value="1">Básico · 1 página</option>
+                <option value="2">Standard · 2 páginas</option>
+                <option value="3">Comunity · 3 páginas</option>
+                <option value="5">Comunity P5 · 5 páginas</option>
+                <option value="8">Comunity P8 · 8 páginas</option>
+                <option value="custom">Cupo personalizado</option>
+              </select></label>
+              <label hidden>Máximo de páginas<input name="maxPages" type="number" min="0" max="100" required disabled></label>
+              <p>El cupo se comparte en el negocio. Instagram vinculado no ocupa otra página. Cambiar el cupo conserva las páginas ya administradas y los créditos.</p>
+              <button type="submit">Guardar cupo de páginas</button>
+            </form>
             <form id="cv-admin-form" hidden>
               <label>Negocio<select name="tenantId" required></select></label>
               <p id="cv-admin-summary"></p>
@@ -1357,7 +1372,8 @@
       fillSelect(sel, adminTenants, 'id', t => t.name);
       cvEl('admin-form').hidden = !adminTenants.length;
       cvEl('page-limit-admin').hidden = !adminTenants.length;
-      fillSelect(cvEl('page-limit-admin').elements.tenantId,adminTenants,'id',t=>t.name);
+      fillSelect(cvEl('page-limit-admin').elements.tenantId,adminTenants,'id',t=>'#'+t.id+' · '+t.name);
+      resetPagePlan();
       sel.onchange=()=>{const t=adminTenants.find(x=>String(x.id)===sel.value);cvEl('admin-summary').textContent=t?`Marcas: ${t.brand_count}/${t.max_brands} · Créditos: ${t.credits}`:'';};
       sel.onchange();
     }
@@ -1417,7 +1433,28 @@
         }
       } finally { button.disabled=false; }
     });
-    cvEl('page-limit-admin').onsubmit=e=>{e.preventDefault();const p=cvFields(e.currentTarget);runBusy(async()=>{await apiReq('super-admin/tenants/'+encodeURIComponent(p.tenantId)+'/page-limit','POST',{maxPages:Number(p.maxPages)});await loadTenant();setStatus('Cupo de páginas configurado por Súper Admin.');});};
+    const quotaForm=cvEl('page-limit-admin');
+    function syncPagePlan(){
+      const custom=quotaForm.elements.pagePlan.value==='custom';
+      const field=quotaForm.elements.maxPages;
+      field.disabled=!custom;
+      field.closest('label').hidden=!custom;
+      field.value='';
+    }
+    function resetPagePlan(){quotaForm.elements.pagePlan.value='';syncPagePlan();}
+    quotaForm.elements.pagePlan.onchange=syncPagePlan;
+    quotaForm.elements.tenantId.onchange=resetPagePlan;
+    quotaForm.onsubmit=e=>{
+      e.preventDefault();
+      const p=cvFields(e.currentTarget);
+      const maxPages=Number(p.pagePlan==='custom'?p.maxPages:p.pagePlan);
+      if(!p.pagePlan||!adminTenants.some(t=>String(t.id)===p.tenantId))return;
+      runBusy(async()=>{
+        await apiReq('super-admin/tenants/'+encodeURIComponent(p.tenantId)+'/page-limit','POST',{maxPages});
+        if(cvVal('tenant')===p.tenantId)await loadTenant();
+        setStatus('Negocio #'+p.tenantId+' · Cupo guardado de '+maxPages+' páginas.');
+      });
+    };
     cvEl('admin-load').onclick = () => runBusy(loadAdmin);
     cvEl('admin-form').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { const t = adminTenants.find(x => String(x.id)===String(p.tenantId)); if(!t)throw new Error('Negocio no autorizado.'); const body = {reason:p.reason,addCredits:Number(p.addCredits),maxBrands:p.maxBrands?Number(p.maxBrands):t.max_brands,expectedMax:t.expectedMax,expectedCredits:t.expectedCredits}; await apiReq('super-admin/tenants/' + encodeURIComponent(p.tenantId) + '/adjust', 'POST', body); cvEl('admin-form').reset(); await Promise.all([loadAdmin(), loadTenants()]); setStatus('Ajuste guardado.'); }); };
 
