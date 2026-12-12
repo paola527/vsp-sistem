@@ -16,7 +16,7 @@ async function inspectGrant({token,appId,appSecret,version,ownerId,request=globa
  if(!Array.isArray(permissions.data)||permissions.paging?.next||!Array.isArray(d.scopes))return blocked('PERMISSIONS_UNCONFIRMED');
  const granted=new Set(permissions.data.filter(p=>p?.status==='granted').map(p=>p.permission));
  const missingPermissions=REQUIRED.filter(p=>!granted.has(p)||!d.scopes.includes(p));
- return {eligible:missingPermissions.length===0,code:missingPermissions.length?'PERMISSIONS_MISSING':'PERMISSIONS_VERIFIED',missingPermissions,expiresAt:Math.min(d.expires_at,d.data_access_expires_at)};
+ return {granted:REQUIRED.filter(p=>!missingPermissions.includes(p)),eligible:missingPermissions.length===0,code:missingPermissions.length?'PERMISSIONS_MISSING':'PERMISSIONS_VERIFIED',missingPermissions,expiresAt:Math.min(d.expires_at,d.data_access_expires_at)};
  }catch{return blocked('GRAPH_VERIFICATION_UNAVAILABLE');}
 }
 // Permission verification alone never establishes authority to create a real Page.

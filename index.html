@@ -48,6 +48,43 @@
     .cv-creation { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 8px; }
     canvas, video, img { max-width: 100%; border-radius: 8px; }
     dialog { border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-width: 500px; width: calc(100% - 24px); }
+    #cv-accounts, #cv-unit-dashboard, #cv-meta-tools { min-width: 0; }
+    #cv-presence { margin: 12px 0 22px; border: 1px solid #b7d7cf; border-radius: 12px; overflow-wrap: anywhere; }
+    #cv-presence summary { padding: 14px; cursor: pointer; color: #154e41; font-weight: 700; background: #edf7f3; border-radius: inherit; }
+    #cv-presence summary small { display: block; margin: 4px 0 0 18px; font-weight: 500; }
+    #cv-presence fieldset { min-width: 0; margin: 0; padding: clamp(10px, 2vw, 20px); border: none; }
+    #cv-presence input, #cv-presence textarea, #cv-presence select { min-width: 0; font-size: 16px; }
+    #cv-presence p, #cv-presence h4 { margin: 0 0 10px; }
+    #cv-presence h4 { color: var(--accent); }
+    #cv-presence a { color: var(--accent); font-weight: 600; }
+    #cv-presence .vsp-field-row { align-items: center; }
+    #cv-presence .cp-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr)); gap: 16px; }
+    #cv-presence .cp-split > * { min-width: 0; }
+    #cv-presence .cp-split + .cp-split { margin-top: 14px; }
+    #cv-presence .cp-block { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 12px; }
+    #cv-presence .cp-save { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: .86rem; margin: -4px 0 10px; }
+    #cv-presence .cp-save button { padding: 4px 9px; }
+    #cv-presence .check input { flex-shrink: 0; width: 18px; height: 18px; }
+    #cp-preview { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+    #cp-banner { background: linear-gradient(125deg,#154e41,#357f80); aspect-ratio: 2.65; }
+    #cp-banner img, #cp-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+    #cp-avatar { width: 76px; height: 76px; border: 4px solid white; border-radius: 50%; margin: -34px 0 0 14px; background: #dcefe8; color: #154e41; font-weight: 700; font-size: 24px; display: grid; place-items: center; position: relative; }
+    #cp-avatar img { position: absolute; inset: 0; }
+    #cp-caption { padding: 8px 16px; }
+    #cp-preview-name { font-size: 1.2rem; line-height: 1.2; }
+    #cp-preview-category { color: #516971; font-size: .9rem; }
+    #cp-preview-about { white-space: pre-line; }
+    #cv-presence #cp-assist { display: inline-block; text-decoration: none; background: var(--accent); border-radius: 8px; color: white; padding: 9px 14px; }
+    #cv-presence [role=status]:not(:empty), #cp-review { background: #edf3f6; border-radius: 9px; padding: 10px; margin: 10px 0; }
+    #cp-permissions { font-size: .9rem; padding-left: 20px; }
+    #cp-permissions:empty { display: none; }
+    @media(max-width:620px) {
+      /* Reclaim horizontal space from the nested cards in the Redes adapter. */
+      #vsp-main:has(#cv-presence[open]) { padding-inline: 8px; }
+      #comunity:has(#cv-presence[open]), #cv-unit-dashboard:has(#cv-presence[open]),
+      #cv-unit-dashboard > #cv-meta-tools:has(#cv-presence[open]), #cv-accounts:has(#cv-presence[open]) { padding-inline: 4px; }
+      #cv-presence .vsp-field-row > * { text-align: center; width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -162,6 +199,80 @@
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
             <h3>Mis redes sociales</h3>
+            <details id="cv-presence" hidden>
+              <summary>Creador de presencia digital<small>Prepara una página de Facebook y vincúlala a tu negocio.</small></summary>
+              <form id="cp-form" autocomplete="off">
+                <fieldset id="cp-fields">
+                  <p id="cp-business"></p>
+                  <div class="cp-split">
+                    <div>
+                      <label>Nombre comercial<input id="cp-name" maxlength="75" required placeholder="Nombre de tu página"></label>
+                      <label id="cp-official-label" hidden>Categoría de Meta<select id="cp-official"></select></label>
+                      <label id="cp-category-label">Categoría<input id="cp-category" maxlength="100" required placeholder="Ej. Restaurante"></label>
+                      <label>Descripción<textarea id="cp-about" rows="3" maxlength="255" required placeholder="Qué ofreces y dónde encontrarte"></textarea></label>
+                    </div>
+                    <div>
+                      <h4>Vista previa</h4>
+                      <div id="cp-preview">
+                        <div id="cp-banner"><img id="cp-cover" hidden alt="Portada"></div>
+                        <div id="cp-avatar"><span id="cp-initial"></span><img id="cp-logo" hidden alt="Logo"></div>
+                        <div id="cp-caption"><strong id="cp-preview-name"></strong><p id="cp-preview-category"></p><p id="cp-preview-about"></p></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="cp-split">
+                    <div>
+                      <label>Logo<input id="cp-logo-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+                      <label hidden>Logo de tu galería<select id="cp-logo-gallery"></select></label>
+                      <div class="cp-save" hidden><a id="cp-logo-save" download>Descargar logo</a><button id="cp-logo-clear" type="button" class="secondary">Quitar logo</button></div>
+                    </div>
+                    <div>
+                      <label>Portada<input id="cp-cover-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+                      <label hidden>Portada de tu galería<select id="cp-cover-gallery"></select></label>
+                      <div class="cp-save" hidden><a id="cp-cover-save" download>Descargar portada</a><button id="cp-cover-clear" type="button" class="secondary">Quitar portada</button></div>
+                    </div>
+                  </div>
+                  <p><small>PNG, JPG o WebP de hasta 1.5 MB por imagen. También puedes elegir piezas aprobadas en el <a id="cp-studio" href="#studio">estudio creativo</a>.</small></p>
+                  <p id="cp-media-status" role="status"></p>
+                  <div class="cp-block">
+                    <h4>Creación asistida en Facebook</h4>
+                    <p>Copia los datos y descarga las imágenes. En Facebook, pega los datos, sube las imágenes y revisa la página antes de crearla.</p>
+                    <div class="vsp-field-row">
+                      <button type="button" id="cp-copy" class="secondary">Copiar datos</button>
+                      <a id="cp-assist" href="https://www.facebook.com/pages/create/" target="_blank" rel="noopener noreferrer">Abrir Facebook ↗</a>
+                    </div>
+                    <textarea id="cp-copy-fallback" aria-label="Datos para copiar" rows="4" readonly hidden></textarea>
+                    <p id="cp-copy-status" role="status"></p>
+                    <p>Al volver, sincroniza tu cuenta y elige la página en la lista de abajo. El cupo se comprueba al vincularla.</p>
+                    <button type="button" id="cp-sync" class="secondary">Sincronizar páginas</button>
+                  </div>
+                  <div class="cp-block">
+                    <h4>Creación desde Comunity VSP</h4>
+                    <p>Esta opción requiere autorización especial de Meta y tu confirmación para cada página.</p>
+                    <p><a target="_blank" rel="noopener noreferrer" href="/privacy.html#meta">Uso de datos y retiro de acceso</a></p>
+                    <label class="check"><input id="cp-opt-in" type="checkbox">Autorizo a Comunity VSP a cifrar y guardar mi acceso de Facebook para usar el creador en este negocio y sesión.</label>
+                    <div class="vsp-field-row">
+                      <button type="button" id="cp-authorize" disabled>Autorizar con Facebook</button>
+                      <button type="button" id="cp-check" class="secondary">Comprobar permisos</button>
+                      <button type="button" id="cp-forget" class="secondary">Retirar acceso local</button>
+                    </div>
+                    <p id="cp-access" role="status"></p>
+                    <ul id="cp-permissions"></ul>
+                    <div id="cp-automatic" hidden>
+                      <p>Elige una categoría oficial arriba. Al preparar la solicitud se enviará el borrador a Comunity VSP para su verificación.</p>
+                      <button type="button" id="cp-prepare">Revisar solicitud</button>
+                      <div id="cp-review" hidden>
+                        <p id="cp-summary"></p>
+                        <p>Meta recibirá las imágenes mediante enlaces temporales que caducan en 10 minutos.</p>
+                        <label class="check"><input id="cp-approve" type="checkbox">Soy el titular y autorizo crear esta página real, enviar a Meta los datos e imágenes elegidos y activar su vinculación con este negocio.</label>
+                        <button type="button" id="cp-create" disabled>Crear y vincular esta página</button>
+                      </div>
+                    </div>
+                    <p id="cp-result" role="status"></p>
+                  </div>
+                </fieldset>
+              </form>
+            </details>
             <div id="cv-page-inventory-section"><h4 id="cv-inventory-title" style="overflow-wrap:anywhere">Páginas de Facebook</h4><p id="cv-meta-account">Conecta Meta para consultar al titular.</p><p id="cv-page-quota"></p><div id="cv-page-inventory"></div><button id="cv-save-page-selection" type="button" disabled>Administrar páginas seleccionadas</button><h4>Carpetas de páginas administradas</h4><div id="cv-page-folders"></div></div>
             <div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><button type="button" id="cv-net-verify" class="secondary" disabled>Comprobar vigencia de Meta</button><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
             <ul id="cv-brands" hidden></ul>
@@ -236,9 +347,7 @@
                 <option value="5">Comunity P5 · 5 páginas</option>
                 <option value="8">Comunity P8 · 8 páginas</option>
                 <option value="unlimited">Comunity VSP · Ilimitado</option>
-                <option value="custom">Cupo personalizado</option>
               </select></label>
-              <label hidden>Máximo de páginas<input name="maxPages" type="number" min="0" max="100" required disabled></label>
               <p>El cupo se comparte en el negocio. Instagram vinculado no ocupa otra página. Cambiar el cupo conserva las páginas ya administradas y los créditos.</p>
               <button type="submit">Guardar cupo de páginas</button>
             </form>
@@ -739,6 +848,7 @@
       byId('vsp-video-source').replaceChildren();syncVideo();
     }
     function refreshVideoSources(){
+      creator.refreshSources();
       const rows=gallery.filter(c=>c.approved===true&&c.image_url&&!c.video_url).map(c=>({id:String(c.id),name:c.idea||'Flyer'}));
       if(studio?.approved&&studio.tenant===cvVal('tenant')&&!rows.some(c=>c.id===studio.id))rows.push({id:studio.id,name:'Flyer aprobado actual'});
       fillSelect(byId('vsp-video-source'),rows,'id',r=>r.name);syncVideo();
@@ -1110,8 +1220,265 @@
       renderPageInventory(result);await loadTenants();
       setStatus('Páginas activadas con carpetas lógicas. Tus demás páginas siguen intactas.');
     });
+
+    // A draft belongs to a single business and lives only in this tab.
+    const creator=(()=>{
+      const box=cvEl('presence'), cp=id=>byId('cp-'+id);
+      const assetNames=['logo','cover'], limit=1536*1024;
+      const assets={}, readers={};
+      let business='', revision=0, checkId=0, confirmation=null, enabled=false;
+      const active=()=>business && business===cvVal('tenant') && !box.hidden && !cvEl('workspace').hidden;
+      const brand=()=>cvVal('bridge-brand');
+      const category=()=>cp('official').value ? cp('official').selectedOptions[0].text : cp('category').value.trim();
+      const businessName=()=>cvEl('tenant').selectedOptions[0]?.text+' (#'+business+')';
+      const mediaPending=()=>assetNames.some(key=>readers[key]);
+      function invalidate(){
+        confirmation=null;
+        cp('review').hidden=true;cp('approve').checked=false;cp('create').disabled=true;
+        cp('summary').textContent='';cp('copy-fallback').hidden=true;cp('copy-fallback').value='';
+        cp('copy-status').textContent='';
+      }
+      function preview(){
+        invalidate();
+        const name=cp('name').value.trim();
+        cp('preview-name').textContent=name||'Tu página';
+        cp('initial').textContent=Array.from(name)[0]?.toUpperCase()||'';
+        cp('category').required=!cp('official').value;
+        cp('category-label').hidden=!!cp('official').value;
+        cp('preview-category').textContent=category()||'Categoría';
+        cp('preview-about').textContent=cp('about').value.trim();
+      }
+      cp('form').onsubmit=e=>e.preventDefault();
+      for(const field of ['name','category','about'])cp(field).oninput=preview;
+      cp('official').onchange=preview;
+      cp('studio').onclick=e=>{
+        e.preventDefault();
+        navLinks.find(a=>a.getAttribute('href')==='#studio')?.click();
+        byId('studio').scrollIntoView({block:'start'});
+      };
+      function setAsset(key,url=''){
+        invalidate();
+        const img=cp(key), save=cp(key+'-save');
+        assets[key]='';img.hidden=true;img.removeAttribute('src');
+        save.parentElement.hidden=true;save.removeAttribute('href');
+        cp('media-status').textContent='';
+        if(!url)return;
+        const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
+        if(!match || match[2].length>limit*4/3 || match[2].length%4 ||
+          !match[2].startsWith({png:'iVBORw0KGgo',jpeg:'/9j/',webp:'UklGR'}[match[1]])){
+          cp('media-status').textContent='Elige una imagen PNG, JPG o WebP válida de hasta 1.5 MB.';
+          return;
+        }
+        assets[key]=url;
+        img.src=url;img.hidden=false;
+        save.href=url;save.download=(key==='cover'?'portada':'logo')+'.'+match[1];save.parentElement.hidden=false;
+      }
+      function refreshSources(){
+        if(!business||business!==cvVal('tenant')||box.hidden)return;
+        const options=gallery.filter(c=>c.approved===true&&c.image_url&&!c.video_url)
+          .map(c=>({id:String(c.id),name:c.idea||'Imagen aprobada',url:c.image_url}));
+        if(studio?.approved&&studio.tenant===business&&!options.some(c=>c.id===studio.id))
+          options.push({id:studio.id,name:'Imagen aprobada del estudio',url:art.src});
+        for(const key of assetNames){
+          const picker=cp(key+'-gallery');
+          const selected=picker.value;
+          picker.replaceChildren(new Option('Seleccionar imagen',''),...options.map(c=>new Option(c.name.slice(0,80),c.id)));
+          if(options.some(c=>c.id===selected))picker.value=selected;
+          picker.parentElement.hidden=!options.length;
+          picker.onchange=()=>{
+            readers[key]=null;cp(key+'-file').value='';
+            setAsset(key,options.find(c=>c.id===picker.value)?.url);
+          };
+        }
+      }
+      for(const key of assetNames){
+        const input=cp(key+'-file'), picker=cp(key+'-gallery');
+        cp(key+'-clear').onclick=()=>{readers[key]=null;input.value='';picker.value='';setAsset(key);};
+        input.onchange=()=>{
+          const file=input.files?.[0];
+          readers[key]=null;picker.value='';setAsset(key);
+          if(!file)return;
+          if(!/^image\/(png|jpeg|webp)$/.test(file.type)||!file.size||file.size>limit){
+            input.value='';cp('media-status').textContent='Archivo no admitido. Elige PNG, JPG o WebP de hasta 1.5 MB.';return;
+          }
+          const reader=readers[key]=new FileReader();
+          reader.onloadend=()=>{
+            if(readers[key]!==reader || !active())return;
+            readers[key]=null;
+            if(reader.error)cp('media-status').textContent='No se pudo leer la imagen.';
+            else setAsset(key,reader.result);
+          };
+          reader.readAsDataURL(file);
+        };
+      }
+      cp('copy').onclick=async()=>{
+        if(!active()||!cp('form').reportValidity())return;
+        const current=revision, data=[cp('name').value.trim(),category(),cp('about').value.trim()].join('\n');
+        try{
+          await navigator.clipboard.writeText(data);
+          if(current===revision)cp('copy-status').textContent='Datos copiados.';
+        }catch{
+          if(current!==revision)return;
+          const output=cp('copy-fallback');
+          output.value=data;output.hidden=false;output.focus();output.select();
+          cp('copy-status').textContent='Selecciona el texto y pulsa Copiar.';
+        }
+      };
+      function clearAccess(){
+        checkId++;enabled=false;cp('automatic').hidden=true;
+        cp('opt-in').checked=false;cp('authorize').disabled=true;
+        cp('permissions').replaceChildren();cp('access').textContent='';
+        if(cp('official').value)cp('category').value=category();
+        cp('official').replaceChildren();cp('official-label').hidden=true;
+        preview();
+      }
+      const explain={
+        CREATOR_CONSENT_REQUIRED:'Para comprobar tus permisos, autoriza el acceso del creador.',
+        META_CREATION_AUTHORITY_UNVERIFIED:'La autorización especial de Meta está pendiente. Puedes usar la creación asistida.',
+        PERMISSIONS_MISSING:'Faltan permisos de Facebook. Revisa el acceso de la aplicación.',
+        PAGE_ALREADY_EXISTS:'Ya hay una página con ese nombre. Sincroniza y elige la existente.',
+        DUPLICATE_PAGE_REQUEST:'Hay una solicitud anterior para esta página. Sincroniza antes de continuar.',
+        MANAGE_ROLE_REQUIRED:'Necesitas permiso para administrar las páginas de este negocio.',
+        CONFIRMATION_EXPIRED:'La confirmación venció. Revisa los datos nuevamente.',
+        META_CREATION_REJECTED:'Meta rechazó la solicitud. Revisa los requisitos o utiliza la creación asistida.',
+        META_CREATION_UNCERTAIN:'Meta no confirmó el resultado. Sincroniza tus páginas y evita repetir la solicitud.',
+        PLAN_PAGE_LIMIT:'Tu negocio alcanzó su límite de páginas.',
+        PAGE_LIMIT_NOT_CONFIGURED:'El negocio no tiene cupo de páginas configurado.',
+        GRANT_INVALID:'El acceso ya no es válido. Vuelve a autorizar con Facebook.',
+        GRANT_EXPIRED_OR_UNKNOWN:'Vuelve a autorizar con Facebook para confirmar la vigencia del acceso.'
+      };
+      function drawPermissions(status){
+        const answer=v=>v===true?'sí':v===false?'no':'sin comprobar';
+        for(const id of ['pages_show_list','pages_manage_metadata']){
+          const p=status.permissions?.[id];
+          if(!p)continue;
+          const row=document.createElement('li');
+          row.textContent=id+' · Solicitado '+answer(p.requested)+' · Concedido '+answer(p.granted)+' · Utilizable '+answer(p.usable);
+          cp('permissions').append(row);
+        }
+        if(status.ownerName)cp('access').textContent='Titular de Meta · '+status.ownerName+'. ';
+        else cp('access').textContent='';
+        if(Number.isFinite(status.expiresAt)&&status.expiresAt>0)
+          cp('access').textContent+='Vigencia hasta '+new Date(status.expiresAt*1000).toLocaleString('es-MX')+'. ';
+      }
+      async function check(){
+        if(!active()||cp('fields').disabled)return;
+        clearAccess();
+        const id=checkId;
+        cp('access').textContent='Comprobando acceso con Meta…';
+        try{
+          const status=await apiReq(tenantSuffix('meta-presence/readiness'));
+          if(id!==checkId||!active())return;
+          drawPermissions(status);
+          if(status.canCreate!==true||!brand()){
+            cp('access').textContent+=explain[status.code]||'La creación directa no está habilitada. Puedes usar la creación asistida.';
+            return;
+          }
+          const {categories}=await apiReq(tenantSuffix('meta-presence/categories'),'POST',{});
+          if(id!==checkId||!active())return;
+          const rows=categories.filter(c=>c.name&&c.apiName);
+          if(!rows.length)throw Error('EMPTY_CATEGORIES');
+          const previous=category();
+          cp('official').replaceChildren(new Option('Escribir otra · Solo asistida',''),...rows.map(c=>new Option(c.name,c.apiName)));
+          cp('official').value=rows.find(c=>c.name===previous)?.apiName||'';
+          cp('official-label').hidden=false;preview();
+          enabled=true;cp('automatic').hidden=false;
+          cp('access').textContent+='Puedes preparar una solicitud de creación.';
+        }catch{
+          if(id===checkId)cp('access').textContent='No se pudo verificar el acceso o las categorías de Meta. La creación asistida sigue disponible.';
+        }
+      }
+      cp('check').onclick=check;
+      cp('opt-in').onchange=()=>{cp('authorize').disabled=!cp('opt-in').checked||!brand();};
+      cp('authorize').onclick=()=>{
+        if(!active()||!cp('opt-in').checked||!brand()||busy)return;
+        clearAccess();connectMeta(true);
+      };
+      cp('sync').onclick=()=>{if(active()&&!busy)cvEl('bridge-connect').click();};
+      cp('forget').onclick=async()=>{
+        if(!active()||cp('fields').disabled)return;
+        clearAccess();
+        const id=revision;cp('fields').disabled=true;
+        try{
+          const status=await apiReq(tenantSuffix('meta-presence/revoke'),'POST',{});
+          if(status.localGrantRemoved!==true)throw Error('UNVERIFIED');
+          if(id===revision)cp('access').textContent='Acceso local del creador retirado. Los permisos de Facebook se administran en Meta.';
+        }catch{if(id===revision)cp('access').textContent='No se pudo confirmar la retirada local. Comprueba los permisos.';}
+        finally{if(id===revision)cp('fields').disabled=false;}
+      };
+      const payload=()=>({brandId:brand(),name:cp('name').value.trim(),category:cp('official').value,
+        about:cp('about').value.trim(),logo:assets.logo,cover:assets.cover});
+      cp('prepare').onclick=async()=>{
+        if(!active()||!enabled||cp('fields').disabled||!cp('form').reportValidity())return;
+        invalidate();
+        if(mediaPending()){cp('result').textContent='Espera a que se carguen ambas imágenes.';return;}
+        const id=revision, draft=payload();
+        if(!draft.category){cp('result').textContent='Elige una categoría oficial de Meta.';cp('official').focus();return;}
+        if(!draft.name||!draft.about||!draft.brandId){cp('result').textContent='Completa el nombre y la descripción.';return;}
+        cp('fields').disabled=true;cp('result').textContent='Verificando la solicitud…';
+        try{
+          const data=await apiReq(tenantSuffix('meta-presence/prepare'),'POST',draft,90000);
+          if(id!==revision||!active())return;
+          if(!data.confirmation||!data.ownerName)throw Error('INCOMPLETE');
+          confirmation={key:data.confirmation,draft};
+          cp('summary').textContent='Página «'+draft.name+'» · '+category()+' · Titular de Meta '+data.ownerName+' · Negocio '+businessName();
+          cp('result').textContent='';cp('review').hidden=false;
+        }catch(e){if(id===revision)cp('result').textContent=explain[e.code]||'No se pudo preparar la solicitud. Revisa los datos y los permisos.';}
+        finally{if(id===revision)cp('fields').disabled=false;}
+      };
+      cp('approve').onchange=()=>{cp('create').disabled=!confirmation||!cp('approve').checked;};
+      cp('create').onclick=async()=>{
+        if(!active()||!enabled||!confirmation||!cp('approve').checked||cp('fields').disabled||busy)return;
+        const id=revision,{draft,key}=confirmation;
+        const current=payload();
+        invalidate();
+        if(mediaPending()||Object.keys(draft).some(k=>draft[k]!==current[k])){
+          cp('result').textContent='El borrador cambió. Revisa la solicitud de nuevo.';return;
+        }
+        cp('fields').disabled=true;cp('result').textContent='Esperando la respuesta de Meta…';
+        await runBusy(async()=>{
+          try{
+            const data=await apiReq(tenantSuffix('meta-presence/create'),'POST',{...draft,confirmation:key,consent:true},120000);
+            if(id!==revision||!active())return;
+            if(!data.pageId)throw Error('UNCONFIRMED');
+            cp('result').textContent=data.linked===true?'Página creada y vinculada.':'Página creada. Sincroniza tu cuenta y selecciona la página para completar el vínculo.';
+            setStatus(cp('result').textContent);
+            await loadTenants();
+          }catch(e){
+            if(id!==revision)return;
+            cp('result').textContent=explain[e.code]||'Resultado sin confirmar. Sincroniza tus páginas antes de intentar crear otra.';
+            setStatus(cp('result').textContent);
+          }finally{
+            if(id===revision){clearAccess();cp('fields').disabled=false;}
+          }
+        });
+      };
+      function reset(next=''){
+        revision++;clearAccess();box.hidden=true;cp('fields').disabled=false;
+        for(const key of assetNames){
+          readers[key]=null;const picker=cp(key+'-gallery');
+          picker.onchange=null;picker.replaceChildren();picker.parentElement.hidden=true;
+        }
+        if(!next||next!==business){
+          box.open=false;cp('form').reset();
+          for(const key of assetNames)setAsset(key);
+          cp('business').textContent='';cp('result').textContent='';preview();
+        }
+        business=next;
+      }
+      function show(){
+        if(!business||business!==cvVal('tenant')||business==='qa-ommi-001')return;
+        cp('business').textContent=businessName();
+        cp('sync').disabled=cp('opt-in').disabled=!brand();
+        box.hidden=false;
+        if(box.open)void check();
+      }
+      box.ontoggle=()=>{if(box.open)void check();else invalidate();};
+      return {reset,show,refreshSources};
+    })();
     async function loadTenant() {
       const tenant=cvVal('tenant'),revision=++tenantRevision;
+      creator.reset(tenant);
       const current=()=>tenantCurrent(tenant,revision);
       resetCalendarDraft();
       cvEl('agent-form').hidden=true;cvEl('simulate').hidden=true;cvEl('simulation').textContent='';cvEl('agent-status').textContent='';
@@ -1138,6 +1505,7 @@
       fillSelect(cvEl('bridge-brand'),brands,'id',b=>b.name);
       fillSelect(byId('vsp-paused-ad-form').elements.brandId,brands,'id',b=>b.name);
       cvEl('bridge-connect').disabled = !brands.length || cvVal('tenant')==='qa-ommi-001';
+      creator.show();
       fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
       if(cvVal('tenant')==='qa-ommi-001')renderPageInventory({pages:[],planPageLimit:null});
       else try{const inventory=await apiReq(tenantSuffix('meta-page-inventory'));if(!current())return;renderPageInventory(inventory);}catch(err){if(!current())return;cvEl('inventory-title').textContent='Negocio #'+tenant+' · Consulta pendiente';cvEl('meta-account').textContent='Error al consultar inventario: HTTP '+(err.status||'red');}
@@ -1177,7 +1545,7 @@
     let pendingInventory=null;
     function openBusinessInventory(id){
       if(cvEl('workspace').hidden){pendingInventory=id;return;}
-      requestAnimationFrame(()=>{
+      (window.requestAnimationFrame?.bind(window) || queueMicrotask)(()=>{
         if(cvVal('tenant')!==id || cvEl('workspace').hidden)return;
         const panel=cvEl('meta-tools');
         if(panel)panel.open=true;
@@ -1188,9 +1556,11 @@
           const accounts=row.querySelector('details');
           if(accounts)accounts.open=true;
         }
-        const section=row||cvEl('page-inventory-section');
+        const creatorPanel=provider==='creador'&&!cvEl('presence').hidden?cvEl('presence'):null;
+        if(creatorPanel)creatorPanel.open=true;
+        const section=row||creatorPanel||cvEl('page-inventory-section');
         section.style.scrollMarginTop=((document.querySelector('header')?.offsetHeight||0)+12)+'px';
-        section.scrollIntoView({block:'start',behavior:'auto'});
+        section.scrollIntoView?.({block:'start',behavior:'auto'});
       });
     }
     async function loadTenants() {
@@ -1202,7 +1572,11 @@
       requestedBusiness=null;
       const allowed=!!target && tenants.some(t=>String(t.id)===target);
       if(allowed)cvEl('tenant').value=target;
-      try {await loadTenant();if(allowed)openBusinessInventory(target);}
+      try {
+        await loadTenant();
+        if(allowed)openBusinessInventory(target);
+        else if(!target && new URLSearchParams(location.search).get('red')==='creador' && cvVal('tenant'))openBusinessInventory(cvVal('tenant'));
+      }
       catch(err){cvEl('meta-account').textContent='No se pudo cargar el negocio.';setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
     }
 
@@ -1350,18 +1724,20 @@
       box.textContent = out.join('\n');
       setStatus('Validación de aislamiento completada.');
     });
-    cvEl('bridge-connect').onclick = () => {
+    function connectMeta(presenceConsent=false) {
+      if(busy||cvEl('bridge-connect').disabled)return;
       // Open synchronously to avoid Safari popup blocking after the OAuth start request.
       const popup = window.open('about:blank','vsp_meta_oauth','width=620,height=720');
       runBusy(async () => {
         try {
-          const result = await apiReq(tenantSuffix('meta/connect'),'POST',{brandId:cvVal('bridge-brand')});
+          const result = await apiReq(tenantSuffix('meta/connect'),'POST',{brandId:cvVal('bridge-brand'),...(presenceConsent?{presenceConsent:true}:{})});
           if(popup && !popup.closed) popup.location.assign(result.authUrl);
           else location.assign(result.authUrl);
           setStatus('Autoriza Meta. Tus páginas y cuentas profesionales autorizadas aparecerán automáticamente.');
         } catch(err) { if(popup && !popup.closed) popup.close(); throw err; }
       });
-    };
+    }
+    cvEl('bridge-connect').onclick = () => connectMeta();
     window.addEventListener('message',event=>{
       if(event.origin!==STAGE_BASE || event.data?.type!=='VSP_META_SYNCED')return;
       runBusy(async()=>{ await loadTenants();setStatus('Meta verificado. Páginas disponibles: '+Number(event.data.count||0)); });
@@ -1388,6 +1764,7 @@
     // Real logout (including Floot revocation) and a fresh account switch.
     // No navigation, business deletion, password changes or shared-site storage wipe.
     function resetComunitySessionUI() {
+      creator.reset();
       tenantRevision++;netRegistry=null;netError=false;renderNetworks();resetCalendarDraft();
       resetStudio();byId('creative-brand').replaceChildren();syncStudio();
       storeView.reset();
@@ -1442,21 +1819,13 @@
       } finally { button.disabled=false; }
     });
     const quotaForm=cvEl('page-limit-admin');
-    function syncPagePlan(){
-      const custom=quotaForm.elements.pagePlan.value==='custom';
-      const field=quotaForm.elements.maxPages;
-      field.disabled=!custom;
-      field.closest('label').hidden=!custom;
-      field.value='';
-    }
-    function resetPagePlan(){quotaForm.elements.pagePlan.value='';syncPagePlan();}
-    quotaForm.elements.pagePlan.onchange=syncPagePlan;
+    function resetPagePlan(){quotaForm.elements.pagePlan.value='';}
     quotaForm.elements.tenantId.onchange=resetPagePlan;
     quotaForm.onsubmit=e=>{
       e.preventDefault();
       const p=cvFields(e.currentTarget);
-      const maxPages=p.pagePlan==='unlimited'?'unlimited':Number(p.pagePlan==='custom'?p.maxPages:p.pagePlan);
-      if(!p.pagePlan||!adminTenants.some(t=>String(t.id)===p.tenantId))return;
+      if(!['1','2','3','5','8','unlimited'].includes(p.pagePlan)||!adminTenants.some(t=>String(t.id)===p.tenantId))return;
+      const maxPages=p.pagePlan==='unlimited'?'unlimited':Number(p.pagePlan);
       runBusy(async()=>{
         await apiReq('super-admin/tenants/'+encodeURIComponent(p.tenantId)+'/page-limit','POST',{maxPages});
         if(cvVal('tenant')===p.tenantId)await loadTenant();

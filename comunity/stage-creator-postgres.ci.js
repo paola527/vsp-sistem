@@ -1,0 +1,252 @@
+'use strict';
+// Only an isolated local CI database. The provider boundary is replaced before any OAuth request.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {stripTypeScriptTypes}=require('node:module');
+const {randomUUID}=require('node:crypto');
+const {Pool}=require('pg');
+const {Kysely,PostgresDialect}=require('kysely');
+const {createStageApp}=require('../vsp-stage-entrypoint');
+const {sessionKey}=require('./stage-meta-presence');
+const origin='https://vsp-sistem-bridge-stage.onrender.com';
+const url=process.env.DATABASE_URL;
+const fixtureImage='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+async function isolate(t){
+  assert.equal(process.env.NODE_ENV,'test');
+  assert.equal(url,'postgresql://comunity_test:local_ephemeral_ci_only@127.0.0.1:5432/comunity_test');
+  const schema='presence_test_'+randomUUID().replaceAll('-','');
+  const admin=new Pool({connectionString:url,max:1});
+  await admin.query('CREATE SCHEMA '+schema);
+  const pool=new Pool({connectionString:url,options:'-c search_path='+schema,max:8});
+  const db=new Kysely({dialect:new PostgresDialect({pool})});
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'vsp-test-'));
+  t.after(async()=>{await db.destroy();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end();fs.rmSync(tmp,{recursive:true,force:true});});
+  const file=p=>fs.readFileSync(path.join(__dirname,'../floot-comunity',p),'utf8');
+  // Use the verbatim Floot implementation with a temporary PostgreSQL adapter.
+  for(const name of ['comunityManagePages','comunityPageCapacity']){
+    const source=stripTypeScriptTypes(file('helpers/'+name+'.tsx'))
+      .replace('import {db} from "./db";','const db=require("./db.cjs").db;')
+      .replace('import {sql} from "kysely";','const {sql}=require('+JSON.stringify(require.resolve('kysely'))+');')
+      .replace('import {pageCapacity} from "./comunityPageCapacity";','const {pageCapacity}=require("./comunityPageCapacity.cjs");')
+      .replace('export async function managePages','exports.managePages=async function managePages')
+      .replace('export function pageCapacity','exports.pageCapacity=function pageCapacity')
+      .replace('export const isPagePlan','exports.isPagePlan');
+    fs.writeFileSync(path.join(tmp,name+'.cjs'),source);
+  }
+  fs.writeFileSync(path.join(tmp,'db.cjs'),'module.exports={}');
+  require(path.join(tmp,'db.cjs')).db=db;
+  const {managePages}=require(path.join(tmp,'comunityManagePages.cjs'));
+  await pool.query(`
+    CREATE TABLE comunity_tenants(id bigint primary key);
+    CREATE TABLE comunity_tenant_users(tenant_id bigint,user_id bigint,role text);
+    CREATE TABLE comunity_brands(tenant_id bigint,id bigint);
+    CREATE TABLE comunity_tenant_page_limits(tenant_id bigint,max_pages integer,unlimited_pages boolean);
+    CREATE TABLE comunity_meta_owner_profiles(tenant_id bigint,brand_id bigint,meta_user_id text);
+    CREATE TABLE comunity_pages(tenant_id bigint,brand_id bigint,fb_page_id text,page_name text,unique(tenant_id,fb_page_id));
+    CREATE TABLE comunity_page_folders(LIKE comunity_pages INCLUDING ALL);
+    ALTER TABLE comunity_page_folders RENAME page_name TO folder_name;
+    CREATE TABLE comunity_discovered_pages(tenant_id bigint,brand_id bigint,fb_page_id text,page_name text,ig_user_id text,ig_username text,unique(tenant_id,fb_page_id));
+    CREATE TABLE comunity_instagram_accounts(tenant_id bigint,brand_id bigint,fb_page_id text,ig_user_id text unique,ig_username text);
+    INSERT INTO comunity_tenants VALUES(1),(2);
+    INSERT INTO comunity_tenant_users VALUES(1,11,'owner'),(2,22,'admin'),(1,33,'member');
+    INSERT INTO comunity_brands VALUES(1,9),(2,8);
+    INSERT INTO comunity_tenant_page_limits VALUES(1,1,false),(2,null,true);
+    INSERT INTO comunity_meta_owner_profiles VALUES(1,9,'42'),(2,8,'43');
+  `);
+  await pool.query(file('page-reservations.sql'));await pool.query(file('page-reservations.sql'));
+  return {pool,managePages};
+}
+
+test('Floot PostgreSQL: all plans, capacity races, cross-business conflicts, holds, stale owners and rollback',async t=>{
+  const {pool,managePages}=await isolate(t);
+  const count=async table=>Number((await pool.query('SELECT COUNT(*) FROM '+table)).rows[0].count);
+  const a={tenantId:'1',userId:'11',mode:'meta_select'},b={tenantId:'2',userId:'22',mode:'meta_select'};
+  await pool.query(`INSERT INTO comunity_discovered_pages SELECT 1,9,i::text,'Example '||i,NULL,NULL FROM generate_series(1,24)i;
+    INSERT INTO comunity_discovered_pages SELECT 2,8,i::text,'Example '||i,NULL,NULL FROM generate_series(1,150)i`);
+  assert.equal((await managePages({...a,ids:['1'],userId:'33'})).status,403);
+  assert.equal((await managePages({...a,ids:['1'],userId:'22'})).status,403);
+  assert.equal((await managePages({...a,ids:['25']})).status,403);
+  assert.equal((await managePages({...a,ids:['2','2']})).status,400);
+  const hold={...a,mode:'meta_reserve',ids:[],brandId:'9',ownerId:'42',reservation:'a'.repeat(64)};
+  assert.equal((await managePages({...hold,ownerId:'43'})).status,403);
+  assert.equal((await managePages(hold)).added,0);
+  assert.equal((await managePages(hold)).added,0);
+  assert.equal((await managePages({...a,ids:['2']})).error,'PLAN_PAGE_LIMIT');
+  assert.equal((await managePages({...hold,mode:'meta_select',ids:['1']})).added,1);
+  assert.equal(await count('comunity_page_reservations'),0);
+  assert.equal((await managePages({...a,ids:['1']})).added,0);
+  assert.equal((await managePages({...b,ids:['1']})).error,'PAGE_LINKED_TO_OTHER_TENANT');
+  for(const cap of [1,2,3,5,8]){
+    await pool.query('UPDATE comunity_tenant_page_limits SET max_pages=$1 WHERE tenant_id=1',[cap]);
+    const results=await Promise.all(Array.from({length:24},(_,i)=>managePages({...a,ids:[String(i+1)]})));
+    assert.equal(await count('comunity_pages'),cap);
+    assert.equal(await count('comunity_page_folders'),cap);
+    assert.ok(results.some(x=>x.error==='PLAN_PAGE_LIMIT'));
+  }
+  const many=Array.from({length:105},(_,i)=>String(i+25));
+  assert.equal((await managePages({...b,ids:many})).status,400);
+  assert.equal((await managePages({...b,ids:many.slice(0,100)})).added,100);
+  assert.equal((await managePages({...b,ids:many.slice(100)})).added,5);
+  await pool.query("ALTER TABLE comunity_page_folders ADD CHECK(fb_page_id <> '131')");
+  await assert.rejects(managePages({...b,ids:['130','131']}));
+  assert.equal(await count('comunity_pages'),113);
+  assert.equal(await count('comunity_page_folders'),113);
+});
+
+test('HTTP + PostgreSQL: creator consent, OAuth, cipher, grants, idempotence, provider failures, link, selection, revocation',async t=>{
+  const {pool,managePages}=await isolate(t);
+  const request=global.fetch,env={...process.env};
+  const auth='comunity.floot_built_app_session=fixture';
+  let posts=0,behavior='ok',permissions=['pages_show_list','pages_manage_metadata'],valid=true,allowRead=true;
+  const pages=[{id:'71',name:'Imported',access_token:'page-fixture-71',tasks:['MANAGE']}];
+  const ops=[];
+  Object.assign(process.env,{META_APP_ID:'123',META_APP_SECRET:'fixture-secret',META_REDIRECT_URI:origin+'/api/meta/callback',
+    VSP_SOCIAL_BRIDGE_SECRET:'a'.repeat(48),RENDER_SERVICE_ID:'srv-dc9a6qk9v7es739nugag'});
+  delete process.env.VSP_META_CREATION_APPROVED_APP_ID;
+  delete process.env.DATABASE_URL;
+  const app=createStageApp();app.locals.vspQaPool=pool;
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  t.after(async()=>{global.fetch=request;process.env=env;await new Promise(r=>server.close(r));});
+  const root='http://127.0.0.1:'+server.address().port;
+  const bridge=async body=>{
+    ops.push(body.operation);
+    assert.doesNotMatch(JSON.stringify(body),/user-fixture|page-fixture/);
+    const {operation,tenantId,brandId,ownerId,reservation}=body;
+    if(operation==='overview')return {ok:true,tenants:[{id:'1',brands:[{id:'9'}]},{id:'2',brands:[{id:'8'}]}]};
+    if(operation==='logout')return {ok:true};
+    if(tenantId!=='1')return {ok:false};
+    if(operation==='meta_import'){
+      for(const page of body.pages)await pool.query('INSERT INTO comunity_discovered_pages VALUES(1,9,$1,$2,null,null) ON CONFLICT DO NOTHING',[page.id,page.name]);
+      return {ok:true};
+    }
+    if(['meta_select','meta_reserve','meta_release'].includes(operation)){
+      const result=await managePages({tenantId,userId:'11',mode:operation,ids:body.selectedPageIds||[],brandId,ownerId,reservation});
+      if(result.error)return {ok:false,code:result.error};
+      if(operation!=='meta_select')return {ok:true,reserved:operation==='meta_reserve'};
+    }
+    const rows=(await pool.query('SELECT d.*,p.fb_page_id IS NOT NULL AS selected FROM comunity_discovered_pages d LEFT JOIN comunity_pages p USING(tenant_id,fb_page_id) WHERE d.tenant_id=1')).rows;
+    const limit=(await pool.query('SELECT max_pages FROM comunity_tenant_page_limits WHERE tenant_id=1')).rows[0];
+    return {ok:true,canManagePages:true,pages:rows,selectedCount:rows.filter(p=>p.selected).length,planPageLimit:limit.max_pages};
+  };
+  global.fetch=async(input,init)=>{
+    const u=new URL(input);
+    assert.equal(init.redirect,'error');
+    if(u.host==='7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app'){
+      const data=await bridge(JSON.parse(init.body));return Response.json(data,{status:data.ok?200:409});
+    }
+    assert.equal(u.origin,'https://graph.facebook.com');
+    const edge=u.pathname.split('/').slice(2).join('/');
+    const bearer=init.headers.Authorization;
+    if(edge==='oauth/access_token')return Response.json({access_token:'user-fixture'});
+    if(edge==='me')return Response.json(bearer==='Bearer user-fixture'?{id:'42',name:'Owner fixture'}:{id:bearer.split('-').pop()});
+    if(edge==='debug_token'){
+      assert.equal(bearer,'Bearer 123|fixture-secret');
+      const token=u.searchParams.get('input_token');
+      const data={is_valid:valid,app_id:'123',user_id:'42',type:'USER',expires_at:Math.floor(Date.now()/1000)+1800,data_access_expires_at:Math.floor(Date.now()/1000)+1800,scopes:permissions};
+      if(token.startsWith('page-'))Object.assign(data,{type:'PAGE',profile_id:token.split('-').pop()});
+      return Response.json({data});
+    }
+    if(edge==='me/permissions')return Response.json({data:permissions.map(permission=>({permission,status:'granted'}))});
+    if(edge==='me/accounts')return Response.json({data:pages});
+    if(edge==='71/subscribed_apps')return allowRead?Response.json({data:[]}):Response.json({error:{code:200}},{status:403});
+    if(edge==='fb_page_categories')return Response.json({data:[{name:'Cafe',api_enum:'CAFE'}]});
+    if(edge==='42/accounts'){
+      posts++;assert.equal(init.method,'POST');assert.equal(bearer,'Bearer user-fixture');
+      if(behavior==='timeout')throw Error('never echo user-fixture');
+      if(behavior==='denied')return Response.json({error:{code:200}},{status:400});
+      const params=new URLSearchParams(init.body);
+      assert.equal(params.get('category_enum'),'CAFE');
+      const picture=new URL(params.get('picture'));
+      assert.equal(picture.origin,origin);
+      assert.equal(JSON.parse(params.get('cover_photo')).url.startsWith(origin+'/api/meta/presence-media/'),true);
+      const media=await request(root+picture.pathname);
+      assert.equal(media.headers.get('content-type'),'image/png');
+      assert.equal(Buffer.from(await media.arrayBuffer()).toString('base64'),fixtureImage.split(',')[1]);
+      await new Promise(r=>setTimeout(r,120));
+      if(behavior==='pending')return Response.json({id:'77'});
+      pages.push({id:'72',name:params.get('name'),access_token:'page-fixture-72',tasks:['MANAGE']});
+      return Response.json({id:'72'});
+    }
+    throw Error('unexpected graph edge');
+  };
+  const invoke=async(route,body,tenant='1',token=auth)=>{
+    const r=await request(root+'/api/comunity/tenants/'+tenant+'/'+route,{method:body?'POST':'GET',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',Origin:origin},body:body?JSON.stringify(body):undefined});
+    const data=await r.json();
+    assert.doesNotMatch(JSON.stringify(data),/user-fixture|page-fixture|fixture-secret/);
+    return {status:r.status,...data};
+  };
+  const cp=(action,body,tenant,token)=>invoke('meta-presence/'+action,body,tenant,token);
+  async function authorize(){
+    const r=await request(root+'/api/comunity/tenants/1/meta/connect',{method:'POST',headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json',Origin:origin},body:JSON.stringify({brandId:'9',presenceConsent:true})});
+    const cookie=r.headers.get('set-cookie').split(';')[0];
+    const u=new URL((await r.json()).authUrl);
+    assert.equal(u.searchParams.get('scope'),'pages_show_list,pages_manage_metadata');
+    assert.ok(u.searchParams.get('scope').includes('pages_manage_metadata'));
+    const cb=root+'/api/meta/callback?code=fixture&state='+u.searchParams.get('state');
+    assert.equal((await request(cb,{headers:{cookie}})).status,200);
+    assert.equal((await request(cb,{headers:{cookie}})).status,400);
+  }
+  await authorize();
+  const stored=(await pool.query('SELECT * FROM vsp_stage_meta_presence_grants')).rows[0];
+  assert.equal(stored.session_hash,sessionKey(auth.split('.').slice(1).join('.')));
+  assert.doesNotMatch(JSON.stringify(stored),/user-fixture|floot_built_app_session/);
+  assert.equal((await cp('readiness',undefined,'2')).code,'CREATOR_CONSENT_REQUIRED');
+  assert.equal((await cp('readiness',undefined,'1',auth+'2')).code,'CREATOR_CONSENT_REQUIRED');
+  await pool.query("UPDATE vsp_stage_meta_presence_grants SET tenant_id='2'");
+  assert.equal((await cp('readiness',undefined,'2')).status,403);
+  await pool.query("UPDATE vsp_stage_meta_presence_grants SET tenant_id='1'");
+  const status=await cp('readiness');
+  assert.equal(status.canCreate,false);
+  assert.equal(status.permissions.pages_show_list.usable,true);
+  assert.equal(status.permissions.pages_manage_metadata.usable,true);
+  const draft={name:'New cafe',category:'CAFE',about:'Local food',brandId:'9',logo:fixtureImage,cover:fixtureImage};
+  assert.equal((await cp('prepare',draft)).code,'META_CREATION_AUTHORITY_UNVERIFIED');
+  permissions=['pages_show_list'];
+  assert.equal((await cp('readiness')).permissions.pages_manage_metadata.granted,false);
+  permissions.push('pages_manage_metadata');
+  allowRead=false;
+  assert.deepEqual((await cp('readiness')).permissions.pages_manage_metadata,{requested:true,granted:true,usable:false});
+  allowRead=true;
+  Object.assign(process.env,{VSP_META_CREATION_APPROVED_APP_ID:'123',VSP_META_CREATION_APPROVAL_REF:'mock-evidence-ci'});
+  assert.equal((await cp('categories',{})).categories[0].apiName,'CAFE');
+  assert.equal((await cp('prepare',{...draft,logo:'https://invalid.test'})).status,400);
+  assert.equal((await cp('prepare',{...draft,category:'MADE_UP'})).status,400);
+  assert.equal((await cp('prepare',{...draft,name:'  IMPORTED '})).status,409);
+  const ticket=await cp('prepare',draft);
+  assert.equal(ticket.ownerName,'Owner fixture');
+  const confirmed={...draft,confirmation:ticket.confirmation,consent:true};
+  assert.equal((await cp('create',{...confirmed,consent:false})).status,400);
+  assert.equal((await cp('create',{...confirmed,name:'Other'})).status,403);
+  assert.equal((await cp('create',{...confirmed,confirmation:ticket.confirmation+'x'})).status,403);
+  assert.equal(posts,0);
+  const race=await Promise.all(Array.from({length:8},()=>cp('create',confirmed)));
+  assert.ok(race.some(x=>x.linked),JSON.stringify(race));
+  assert.ok(race.every(x=>x.linked||x.code==='RECONCILIATION_REQUIRED'||x.code==='PLAN_PAGE_LIMIT'));
+  assert.equal(posts,1);
+  const repeat=await cp('create',confirmed);
+  assert.equal(repeat.replayed,true);assert.equal(repeat.linked,true);assert.equal(posts,1);
+  assert.equal((await cp('prepare',{...draft,name:'Another'})).code,'PLAN_PAGE_LIMIT');
+  assert.equal((await invoke('meta-page-selection',{selectedPageIds:['71']})).status,409);
+  await pool.query('UPDATE comunity_tenant_page_limits SET max_pages=8 WHERE tenant_id=1');
+  assert.equal((await invoke('meta-page-selection',{selectedPageIds:['71']})).selectedCount,2);
+  const run=async(name,mode)=>{
+    behavior=mode;
+    const data={...draft,name};
+    const {confirmation}=await cp('prepare',data);
+    return cp('create',{...data,confirmation,consent:true});
+  };
+  assert.equal((await run('Unknown','timeout')).code,'META_CREATION_UNCERTAIN');
+  assert.equal((await run(' UNKNOWN ','ok')).code,'DUPLICATE_PAGE_REQUEST');
+  assert.equal((await run('Rejected','denied')).code,'META_CREATION_REJECTED');
+  assert.equal((await run('Not yet visible','pending')).linked,false);
+  assert.equal(posts,4);
+  assert.equal((await pool.query('SELECT * FROM comunity_page_reservations')).rowCount,0);
+  assert.equal((await cp('revoke',{})).localGrantRemoved,true);
+  assert.equal((await cp('readiness')).code,'CREATOR_CONSENT_REQUIRED');
+  await authorize();valid=false;
+  assert.equal((await cp('readiness')).code,'GRANT_INVALID');
+  assert.equal((await pool.query('SELECT * FROM vsp_stage_meta_presence_grants')).rowCount,0);
+  assert.ok(ops.includes('meta_reserve')&&ops.includes('meta_release')&&ops.includes('meta_import'));
+});

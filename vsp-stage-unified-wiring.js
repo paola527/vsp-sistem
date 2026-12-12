@@ -320,6 +320,10 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       clearCookie(res);
       return res.set('Cache-Control','no-store').json({ok:true,alreadyLoggedOut:true});
     }
+    if(p.source==='comunity'&&app.locals.vspQaPool){
+      try{await app.locals.vspQaPool.query('DELETE FROM vsp_stage_meta_presence_grants WHERE session_hash=$1',[presence.sessionKey(p.session)]);}
+      catch(e){if(e.code!=='42P01')trace('meta_presence',503,'GRANT_CLEANUP_PENDING');}
+    }
     const r=await call(p.source,{operation:'logout',session:p.session});
     // Always expire the STAGE browser cookie, including on upstream failure.
     clearCookie(res);
@@ -408,18 +412,33 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       return res.set('Cache-Control','no-store').json({ok:true,...registry});
     }catch{return stageFail(res,502,'network_registry','INVENTORY_UNAVAILABLE')}
   });
-  app.post(base+'/meta-page-selection',authenticate,access,(req,res)=>{
-    if(forbidQa(req,res))return;
+  app.post(base+'/meta-page-selection',authenticate,access,async(req,res)=>{
+    if(req.vspSession.source!=='comunity')return stageFail(res,403,'pages','QA_META_DISABLED');
     const ids=req.body?.selectedPageIds;
     if(!Array.isArray(ids)||ids.length>100||
       ids.some(id=>typeof id!=='string'||!/^\d{1,32}$/.test(id))||
       new Set(ids).size!==ids.length)
       return stageFail(res,400,'pages','INVALID_PAGE_SELECTION');
-    return forward(req,res,'meta_select',{tenantId:req.params.tenantId,selectedPageIds:ids});
+    const tenantId=String(req.params.tenantId);
+    try{
+      const inv=await call('comunity',{operation:'meta_inventory',session:parse(req).session,tenantId});
+      if(inv.status!==200||!inv.data?.ok)return stageFail(res,inv.status===403?403:502,'pages','INVENTORY_UNAVAILABLE');
+      await creator.verifyPageSelection({ids,inventory:inv.data,pool:app.locals.vspQaPool,tenantId,unseal,config:creatorConfig()});
+    }catch(e){
+      return e instanceof checks.Problem?stageFail(res,e.status,'pages',e.code):stageFail(res,503,'pages','PAGE_VERIFICATION_UNAVAILABLE');
+    }
+    const r=await call('comunity',{operation:'meta_select',session:parse(req).session,tenantId,selectedPageIds:ids});
+    if(r.status!==200||r.data?.ok!==true)
+      return stageFail(res,[400,401,403,404,409].includes(r.status)?r.status:502,'pages','UPSTREAM_'+r.status);
+    const linked=(r.data.pages||[]).filter(x=>x.selected&&ids.includes(x.fb_page_id)).map(x=>x.fb_page_id);
+    if(linked.length)try{
+      await app.locals.vspQaPool.query("UPDATE vsp_stage_page_requests SET status='LINKED',updated_at=NOW() WHERE tenant_id=$1 AND page_id=ANY($2::text[]) AND status='CREATED_PENDING_LINK'",[tenantId,linked]);
+    }catch{trace('meta_presence',503,'LINK_LOG_UPDATE_PENDING');}
+    return res.set('Cache-Control','no-store').json(r.data);
   });
   app.post('/api/comunity/super-admin/tenants/:tenantId/page-limit',authenticate,strictAdmin,(req,res)=>{
     if(!/^[1-9]\d{0,18}$/.test(req.params.tenantId)||
-      (req.body?.maxPages!=='unlimited'&&(!Number.isInteger(req.body?.maxPages)||req.body.maxPages<0||req.body.maxPages>100)))
+      ![1,2,3,5,8,'unlimited'].includes(req.body?.maxPages))
       return stageFail(res,400,'page_plan','INVALID_LIMIT');
     return forward(req,res,'meta_page_limit_set',{tenantId:req.params.tenantId,maxPages:req.body.maxPages});
   });
@@ -552,16 +571,6 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   app.put(base+'/page-agents/:fbPageId',authenticate,access,(req,res)=>agent(req,res,'save'));
   app.post(base+'/page-agents/:fbPageId/simulate',authenticate,access,(req,res)=>agent(req,res,'simulate'));
   require('./comunity/stage-provider-connections').mount({app,base,authenticate,access,parse,stageFail,stateStore:()=>stateStore(),seal:v=>seal(v),unseal:v=>unseal(v),enabled:()=>metaSecret.length>=32});
-  app.use(base,authenticate,access,(req,res,next)=>{
-    // OAuth route is registered below; let the exact authorized endpoint proceed.
-    if(req.method==='POST'&&req.path==='/meta/connect')return next();
-    if(req.method==='POST'&&['/creative/animate-5s','/creative/gemini-prompt'].includes(req.path)){
-      if(qa(req)&&req.path==='/creative/animate-5s')return stageFail(res,403,'qa','QA_VIDEO_DISABLED');
-      return next();
-    }
-    return stageFail(res,503,'authority','OPERATION_NOT_WIRED');
-  });
-
   // HTTPS OAuth tied to the Floot-authenticated tenant and an existing authorized brand.
   // State contains an encrypted, short-lived context; no Meta token reaches the browser or Floot.
   const metaOrigin='https://vsp-sistem-bridge-stage.onrender.com';
@@ -575,7 +584,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   const stateStore=async()=>{
     const pool=app.locals.vspQaPool;
     if(!pool)throw Error('STAGE_DB_UNAVAILABLE');
-    await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_meta_oauth_states (state_hash TEXT PRIMARY KEY, context_encrypted TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL)");
+    await pool.query("SELECT pg_advisory_xact_lock(hashtext('vsp_stage_meta_oauth_schema')); CREATE TABLE IF NOT EXISTS vsp_stage_meta_oauth_states (state_hash TEXT PRIMARY KEY, context_encrypted TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL)");
     return pool;
   };
   const seal=ctx=>{
@@ -584,8 +593,10 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     return [iv.toString('base64url'),cipher.getAuthTag().toString('base64url'),data.toString('base64url')].join('.');
   };
   const unseal=raw=>{
-    const [i,t,c]=String(raw||'').split('.');
-    if(!i||!t||!c)throw Error('OAUTH_STATE_CORRUPT');
+    const [i,t,c,extra]=String(raw||'').split('.');
+    if(!i||!t||!c||extra!==undefined||Buffer.from(i,'base64url').length!==12||
+      Buffer.from(t,'base64url').length!==16||![i,t,c].every(x=>Buffer.from(x,'base64url').toString('base64url')===x))
+      throw Error('OAUTH_STATE_CORRUPT');
     const decipher=crypto.createDecipheriv('aes-256-gcm',metaKey,Buffer.from(i,'base64url'));
     decipher.setAuthTag(Buffer.from(t,'base64url'));
     return JSON.parse(Buffer.concat([decipher.update(Buffer.from(c,'base64url')),decipher.final()]).toString('utf8'));
@@ -612,32 +623,39 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   // Creator grants are opt-in and scoped to the current authenticated session.
   const presenceStore=async()=>{
     const pool=await stateStore();
-    await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_meta_presence_grants (tenant_id TEXT NOT NULL, session_hash TEXT NOT NULL, credential_encrypted TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, PRIMARY KEY(tenant_id,session_hash))");
+    await creator.ensureStore(pool);
     return pool;
   };
-  app.get('/api/comunity/tenants/:tenantId/meta-presence/readiness',authenticate,access,async(req,res)=>{
-    if(forbidQa(req,res))return;
-    const tenantId=String(req.params.tenantId),sessionHash=presence.sessionKey(parse(req).session);
-    const respond=status=>res.set('Cache-Control','no-store').json({ok:true,...status});
-    if(!metaReady())return respond({canCreate:false,code:'META_OAUTH_NOT_CONFIGURED'});
+  const creator=require('./comunity/stage-page-creator');
+  const checks=require('./comunity/stage-meta-checks');
+  const creatorConfig=()=>({appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version:metaVersion()});
+  async function savePages(tenantId,pageCredentials,keepExisting=false){
+      const pool=await presenceStore();
+      const client=await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for(const [pageId,pageToken] of pageCredentials) {
+          const encrypted=seal({tenantId,pageId,pageToken});
+          await client.query(`INSERT INTO vsp_stage_meta_page_credentials(tenant_id,fb_page_id,credential_encrypted) VALUES($1,$2,$3) ON CONFLICT(tenant_id,fb_page_id) DO UPDATE SET credential_encrypted=EXCLUDED.credential_encrypted,updated_at=now() WHERE NOT $4::boolean`,[tenantId,pageId,encrypted,keepExisting]);
+        }
+        await client.query('COMMIT');
+      } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
+  }
+  creator.mountCreator({app,base,authenticate,access,parse,stageFail,call,seal,unseal,origin:metaOrigin,config:creatorConfig,ready:metaReady,store:presenceStore,savePages,hasBrand});
+  app.locals.initializePresence=async()=>{
+    if(process.env.RENDER_SERVICE_ID!=='srv-dc9a6qk9v7es739nugag'||!metaReady())return;
     try{
       const pool=await presenceStore();
-      const q=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_presence_grants WHERE tenant_id=$1 AND session_hash=$2 AND expires_at>NOW()',[tenantId,sessionHash]);
-      if(q.rows.length!==1)return respond({canCreate:false,code:'CREATOR_CONSENT_REQUIRED'});
-      const g=unseal(q.rows[0].credential_encrypted);
-      if(g.tenantId!==tenantId||g.sessionHash!==sessionHash)return stageFail(res,403,'meta_presence','GRANT_BINDING_INVALID');
-      const grant=await presence.inspectGrant({token:g.token,ownerId:g.ownerId,appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version:metaVersion()});
-      return respond(presence.creationStatus(grant));
-    }catch{return stageFail(res,503,'meta_presence','GRANT_STORAGE_UNAVAILABLE')}
-  });
-  app.post('/api/comunity/tenants/:tenantId/meta-presence/revoke',authenticate,access,async(req,res)=>{
-    if(forbidQa(req,res))return;
-    try{
-      const pool=await presenceStore();
-      await pool.query('DELETE FROM vsp_stage_meta_presence_grants WHERE tenant_id=$1 AND session_hash=$2',[String(req.params.tenantId),presence.sessionKey(parse(req).session)]);
-      return res.set('Cache-Control','no-store').json({ok:true,localGrantRemoved:true});
-    }catch{return stageFail(res,503,'meta_presence','GRANT_STORAGE_UNAVAILABLE')}
-  });
+      const clean=async()=>{
+        await pool.query('DELETE FROM vsp_stage_page_media WHERE expires_at<=NOW()');
+        await pool.query('DELETE FROM vsp_stage_meta_presence_grants WHERE expires_at<=NOW()');
+        await pool.query('DELETE FROM vsp_stage_meta_oauth_states WHERE expires_at<=NOW()');
+      };
+      await clean();setInterval(()=>void clean().catch(()=>trace('meta_presence',503,'CLEANUP_PENDING')),60000).unref();
+      const results=await checks.auditStored({pool,unseal,config:creatorConfig()});
+      console.info('[CP-META] '+JSON.stringify({...results,approvalConfigured:checks.specialAccess(creatorConfig())}));
+    }catch{console.info('[CP-META] READ_UNCONFIRMED');}
+  };
   app.post('/api/comunity/tenants/:tenantId/meta/connect',authenticate,access,async(req,res)=>{
     if(req.vspSession.source!=='comunity')return stageFail(res,403,'meta_oauth','QA_META_DISABLED');
     if(!metaReady())return stageFail(res,503,'meta_oauth','META_OAUTH_NOT_CONFIGURED');
@@ -649,16 +667,26 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     if(!brand)return stageFail(res,403,'meta_oauth','BRAND_NOT_AUTHORIZED');
     const raw=crypto.randomBytes(32).toString('hex');
     const stateHash=crypto.createHash('sha256').update(raw).digest('hex');
+    const creatorOptIn=req.body?.presenceConsent===true;
+    if(creatorOptIn&&req.headers.origin&&req.headers.origin!==metaOrigin)return stageFail(res,403,'meta_presence','ORIGIN_DENIED');
+    const creatorBrowser=creatorOptIn?crypto.randomBytes(32).toString('hex'):'';
     const ctx={session:parse(req).session,source:'comunity',tenantId:String(tenant.id),
+      browserHash:creatorOptIn?presence.sessionKey(creatorBrowser):undefined,
       brandId:String(brand.id),issued:Date.now(),presenceConsent:req.body?.presenceConsent===true};
     try{
       const pool=await stateStore();
+      if(creatorOptIn){
+        // A failed or cancelled reauthorization must never leave the previous holder enabled.
+        const db=await presenceStore();
+        await db.query('DELETE FROM vsp_stage_meta_presence_grants WHERE tenant_id=$1 AND session_hash=$2',[ctx.tenantId,presence.sessionKey(ctx.session)]);
+      }
       await pool.query('INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL \'10 minutes\')',[stateHash,seal(ctx)]);
     }catch{return stageFail(res,503,'meta_oauth','STATE_STORAGE_UNAVAILABLE')}
+    if(creatorOptIn)res.cookie('vsp_meta_creator',creatorBrowser,{httpOnly:true,secure:true,sameSite:'lax',path:'/api/meta/callback',maxAge:600000});
     const url=new URL('https://www.facebook.com/'+metaVersion()+'/dialog/oauth');
     url.searchParams.set('client_id',process.env.META_APP_ID);
     url.searchParams.set('redirect_uri',metaRedirect);
-    url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages');
+    url.searchParams.set('scope',creatorOptIn?presence.REQUIRED.join(','):'pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages');
     url.searchParams.set('response_type','code');
     url.searchParams.set('state',raw);
     return res.set('Cache-Control','no-store').json({ok:true,authUrl:url.toString()});
@@ -687,6 +715,11 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       if(!/^[a-f0-9]{64}$/.test(browser)||crypto.createHash('sha256').update(browser).digest('hex')!==context.browserHash)
         return stageFail(res,403,'meta_oauth','BROWSER_BINDING_INVALID');
     }else{
+    if(context.presenceConsent===true){
+      const browser=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('vsp_meta_creator='))?.slice('vsp_meta_creator='.length)||'';
+      res.clearCookie('vsp_meta_creator',{httpOnly:true,secure:true,sameSite:'lax',path:'/api/meta/callback'});
+      if(!browser||presence.sessionKey(browser)!==context.browserHash)return stageFail(res,403,'meta_presence','BROWSER_BINDING_INVALID');
+    }
     // Re-check the original Floot session and tenant/brand after the Meta authorization.
     const overview=await call('comunity',{operation:'overview',session:context.session});
     if(overview.status!==200||overview.data?.ok!==true||!Array.isArray(overview.data.tenants))
@@ -722,7 +755,9 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       metaOwner={id:String(profile.id),name:profile.name.trim()};
       if(!firstLogin&&context.presenceConsent===true)creatorToken=token;
       if(firstLogin&&typeof profile.email==='string')metaEmail=profile.email;
-      let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=100';
+      // The creator asks only for the two Page permissions. Full network sync keeps its Instagram discovery.
+      const fields=creatorToken?'id,name,access_token':'id,name,access_token,instagram_business_account{id,username}';
+      let next='https://graph.facebook.com/'+version+'/me/accounts?fields='+fields+'&limit=100';
       const collected=new Map();
       for(let n=0;next&&n<10;n++){
         const url=new URL(next);
@@ -769,33 +804,23 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     }
     // Only data received directly over the validated Meta Graph API can be imported.
     const synced=await call('comunity',{operation:'meta_import',session:context.session,
-      tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()],metaOwner});
+      tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()],metaOwner,facebookOnly:Boolean(creatorToken)});
     if(synced.status!==200||synced.data?.ok!==true)
       return stageFail(res,[400,401,403,409].includes(synced.status)?synced.status:502,
         'meta_import',synced.data?.code||'FLOOT_IMPORT_FAILED');
-    // Keep credentials server-side, separate from discovery and bound to the authorized tenant and page.
-    try {
-      const pool=await stateStore();
-      await pool.query(`CREATE TABLE IF NOT EXISTS vsp_stage_meta_page_credentials (tenant_id TEXT NOT NULL, fb_page_id TEXT NOT NULL, credential_encrypted TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,fb_page_id))`);
-      const client=await pool.connect();
-      try {
-        await client.query('BEGIN');
-        for(const [pageId,pageToken] of pageCredentials) {
-          const encrypted=seal({tenantId:context.tenantId,pageId,pageToken});
-          await client.query(`INSERT INTO vsp_stage_meta_page_credentials(tenant_id,fb_page_id,credential_encrypted) VALUES($1,$2,$3) ON CONFLICT(tenant_id,fb_page_id) DO UPDATE SET credential_encrypted=EXCLUDED.credential_encrypted,updated_at=now()`,[context.tenantId,pageId,encrypted]);
-        }
-        await client.query('COMMIT');
-      } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
-    } catch { return stageFail(res,503,'meta_oauth','PAGE_CREDENTIAL_STORAGE_FAILED'); }
+    try{await savePages(context.tenantId,pageCredentials,Boolean(creatorToken));}
+    catch{return stageFail(res,503,'meta_oauth','PAGE_CREDENTIAL_STORAGE_FAILED');}
     // Optional creator authorization must not invalidate a successful Page connection.
     if(creatorToken){
       try{
         const grant=await presence.inspectGrant({token:creatorToken,ownerId:metaOwner.id,appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version});
-        if(grant.eligible){
+        // A partially granted token can report its individual scopes, never authorize creation.
+        if(grant.eligible||grant.granted?.length){
           const pool=await presenceStore(),sessionHash=presence.sessionKey(context.session);
-          const encrypted=seal({tenantId:context.tenantId,sessionHash,ownerId:metaOwner.id,token:creatorToken});
-          await pool.query('INSERT INTO vsp_stage_meta_presence_grants(tenant_id,session_hash,credential_encrypted,expires_at) VALUES($1,$2,$3,to_timestamp($4)) ON CONFLICT(tenant_id,session_hash) DO UPDATE SET credential_encrypted=EXCLUDED.credential_encrypted,expires_at=EXCLUDED.expires_at',[context.tenantId,sessionHash,encrypted,grant.expiresAt]);
-          trace('meta_presence',200,'CREATOR_GRANT_VERIFIED');
+          const encrypted=seal({tenantId:context.tenantId,sessionHash,ownerId:metaOwner.id,ownerName:metaOwner.name,
+            grantId:crypto.randomUUID(),brandId:context.brandId,token:creatorToken});
+          await pool.query('INSERT INTO vsp_stage_meta_presence_grants(tenant_id,session_hash,credential_encrypted,expires_at) VALUES($1,$2,$3,to_timestamp($4)) ON CONFLICT(tenant_id,session_hash) DO UPDATE SET credential_encrypted=EXCLUDED.credential_encrypted,expires_at=EXCLUDED.expires_at',[context.tenantId,sessionHash,encrypted,Math.min(grant.expiresAt,Math.floor(Date.now()/1000)+86400)]);
+          trace('meta_presence',200,grant.eligible?'CREATOR_GRANT_VERIFIED':'CREATOR_GRANT_PARTIAL');
         }else trace('meta_presence',409,grant.code);
       }catch{trace('meta_presence',503,'CREATOR_GRANT_NOT_STORED')}
     }
@@ -803,6 +828,14 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
       .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas disponibles para elegir: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
+  });
+
+  app.use(base,authenticate,access,(req,res,next)=>{
+    if(req.method==='POST'&&['/creative/animate-5s','/creative/gemini-prompt'].includes(req.path)){
+      if(qa(req)&&req.path==='/creative/animate-5s')return stageFail(res,403,'qa','QA_VIDEO_DISABLED');
+      return next();
+    }
+    return stageFail(res,503,'authority','OPERATION_NOT_WIRED');
   });
 
   app.get('/api/comunity/auth-bridge-health',async(_req,res)=>{
