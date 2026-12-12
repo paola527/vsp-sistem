@@ -16,6 +16,7 @@ async function tokenRequest(config,params,request=fetch){
   if(!config)throw Error('YOUTUBE_NOT_CONFIGURED');
   const r=await request('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:config.clientId,client_secret:config.clientSecret,...params}),redirect:'error',signal:AbortSignal.timeout(10000)});
   const b=await r.json();
+  if(!r.ok&&b?.error==='invalid_client')throw Error('YOUTUBE_CLIENT_REJECTED');
   if(!r.ok)throw Error(b.error==='invalid_grant'?'YOUTUBE_GRANT_INVALID':'YOUTUBE_TOKEN_UNAVAILABLE');
   if(typeof b.access_token!=='string'||!b.access_token||String(b.token_type).toLowerCase()!=='bearer'||!Number.isFinite(b.expires_in)||b.expires_in<=0)throw Error('YOUTUBE_INVALID_TOKEN_RESPONSE');
   if(b.scope&&!String(b.scope).split(/\s+/).includes(scope))throw Error('YOUTUBE_SCOPE_MISSING');
@@ -34,6 +35,12 @@ async function discover(accessToken,request=fetch){
     const u=new URL('https://youtube.googleapis.com/youtube/v3/channels');
     u.search=new URLSearchParams({part:'id,snippet',mine:'true',maxResults:'50',...(next?{pageToken:next}:{})}).toString();
     const r=await request(u.toString(),{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal:AbortSignal.timeout(10000)});
+    if(r.status===403){
+      const body=await r.json().catch(()=>null);
+      const reason=body?.error?.errors?.[0]?.reason;
+      if(reason==='accessNotConfigured'||body?.error?.details?.some?.(d=>d.reason==='SERVICE_DISABLED'))throw Error('YOUTUBE_API_DISABLED');
+      if(['quotaExceeded','dailyLimitExceeded'].includes(reason))throw Error('YOUTUBE_QUOTA_EXCEEDED');
+    }
     if(!r.ok)throw Error(r.status===401?'YOUTUBE_TOKEN_INVALID':r.status===403?'YOUTUBE_PERMISSION_OR_QUOTA':'YOUTUBE_DISCOVERY_UNAVAILABLE');
     const b=await r.json();if(!Array.isArray(b.items))throw Error('YOUTUBE_INVALID_DISCOVERY');
     for(const x of b.items){
