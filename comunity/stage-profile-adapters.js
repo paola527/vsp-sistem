@@ -16,6 +16,7 @@ function createAdapter(platform){
   const clientId=env['VSP_'+d.prefix+'_CLIENT_ID'],clientSecret=env['VSP_'+d.prefix+'_CLIENT_SECRET'];
   if(platform==='tiktok'){
    const id=typeof clientId==='string'?clientId.trim():'',secret=typeof clientSecret==='string'?clientSecret.trim():'';
+   console.info(JSON.stringify({event:'vsp_tiktok_config_trace',source:'VSP_TIKTOK_CLIENT_ID',clientIdSuffix:id.slice(-4),clientIdLength:id.length,secretConfigured:Boolean(secret)}));
    return id&&secret?{clientId:id,clientSecret:secret}:null;
   }
   return clientId&&clientSecret?{clientId,clientSecret}:null;
