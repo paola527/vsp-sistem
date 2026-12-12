@@ -608,6 +608,36 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     url.searchParams.set('state',raw);
     return res.set('Cache-Control','no-store').redirect(303,url.toString());
   });
+  const presence=require('./comunity/stage-meta-presence');
+  // Creator grants are opt-in and scoped to the current authenticated session.
+  const presenceStore=async()=>{
+    const pool=await stateStore();
+    await pool.query("CREATE TABLE IF NOT EXISTS vsp_stage_meta_presence_grants (tenant_id TEXT NOT NULL, session_hash TEXT NOT NULL, credential_encrypted TEXT NOT NULL, expires_at TIMESTAMPTZ NOT NULL, PRIMARY KEY(tenant_id,session_hash))");
+    return pool;
+  };
+  app.get('/api/comunity/tenants/:tenantId/meta-presence/readiness',authenticate,access,async(req,res)=>{
+    if(forbidQa(req,res))return;
+    const tenantId=String(req.params.tenantId),sessionHash=presence.sessionKey(parse(req).session);
+    const respond=status=>res.set('Cache-Control','no-store').json({ok:true,...status});
+    if(!metaReady())return respond({canCreate:false,code:'META_OAUTH_NOT_CONFIGURED'});
+    try{
+      const pool=await presenceStore();
+      const q=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_presence_grants WHERE tenant_id=$1 AND session_hash=$2 AND expires_at>NOW()',[tenantId,sessionHash]);
+      if(q.rows.length!==1)return respond({canCreate:false,code:'CREATOR_CONSENT_REQUIRED'});
+      const g=unseal(q.rows[0].credential_encrypted);
+      if(g.tenantId!==tenantId||g.sessionHash!==sessionHash)return stageFail(res,403,'meta_presence','GRANT_BINDING_INVALID');
+      const grant=await presence.inspectGrant({token:g.token,ownerId:g.ownerId,appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version:metaVersion()});
+      return respond(presence.creationStatus(grant));
+    }catch{return stageFail(res,503,'meta_presence','GRANT_STORAGE_UNAVAILABLE')}
+  });
+  app.post('/api/comunity/tenants/:tenantId/meta-presence/revoke',authenticate,access,async(req,res)=>{
+    if(forbidQa(req,res))return;
+    try{
+      const pool=await presenceStore();
+      await pool.query('DELETE FROM vsp_stage_meta_presence_grants WHERE tenant_id=$1 AND session_hash=$2',[String(req.params.tenantId),presence.sessionKey(parse(req).session)]);
+      return res.set('Cache-Control','no-store').json({ok:true,localGrantRemoved:true});
+    }catch{return stageFail(res,503,'meta_presence','GRANT_STORAGE_UNAVAILABLE')}
+  });
   app.post('/api/comunity/tenants/:tenantId/meta/connect',authenticate,access,async(req,res)=>{
     if(req.vspSession.source!=='comunity')return stageFail(res,403,'meta_oauth','QA_META_DISABLED');
     if(!metaReady())return stageFail(res,503,'meta_oauth','META_OAUTH_NOT_CONFIGURED');
@@ -620,7 +650,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const raw=crypto.randomBytes(32).toString('hex');
     const stateHash=crypto.createHash('sha256').update(raw).digest('hex');
     const ctx={session:parse(req).session,source:'comunity',tenantId:String(tenant.id),
-      brandId:String(brand.id),issued:Date.now()};
+      brandId:String(brand.id),issued:Date.now(),presenceConsent:req.body?.presenceConsent===true};
     try{
       const pool=await stateStore();
       await pool.query('INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL \'10 minutes\')',[stateHash,seal(ctx)]);
@@ -666,6 +696,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       return stageFail(res,403,'meta_oauth','MEMBERSHIP_OR_BRAND_REVOKED');
     }
     const version=metaVersion();
+    let creatorToken='';
     let metaEmail='';
     let pages=[];
     const pageCredentials=new Map();
@@ -689,6 +720,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         !profile.name.trim()||profile.name.trim().length>150)
         throw Error('INVALID_META_OWNER');
       metaOwner={id:String(profile.id),name:profile.name.trim()};
+      if(!firstLogin&&context.presenceConsent===true)creatorToken=token;
       if(firstLogin&&typeof profile.email==='string')metaEmail=profile.email;
       let next='https://graph.facebook.com/'+version+'/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&limit=100';
       const collected=new Map();
@@ -755,6 +787,18 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         await client.query('COMMIT');
       } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     } catch { return stageFail(res,503,'meta_oauth','PAGE_CREDENTIAL_STORAGE_FAILED'); }
+    // Optional creator authorization must not invalidate a successful Page connection.
+    if(creatorToken){
+      try{
+        const grant=await presence.inspectGrant({token:creatorToken,ownerId:metaOwner.id,appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version});
+        if(grant.eligible){
+          const pool=await presenceStore(),sessionHash=presence.sessionKey(context.session);
+          const encrypted=seal({tenantId:context.tenantId,sessionHash,ownerId:metaOwner.id,token:creatorToken});
+          await pool.query('INSERT INTO vsp_stage_meta_presence_grants(tenant_id,session_hash,credential_encrypted,expires_at) VALUES($1,$2,$3,to_timestamp($4)) ON CONFLICT(tenant_id,session_hash) DO UPDATE SET credential_encrypted=EXCLUDED.credential_encrypted,expires_at=EXCLUDED.expires_at',[context.tenantId,sessionHash,encrypted,grant.expiresAt]);
+          trace('meta_presence',200,'CREATOR_GRANT_VERIFIED');
+        }else trace('meta_presence',409,grant.code);
+      }catch{trace('meta_presence',503,'CREATOR_GRANT_NOT_STORED')}
+    }
     if(firstLogin)setCookie(res,{source:'comunity',session:context.session});
     const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
