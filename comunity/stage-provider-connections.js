@@ -2,6 +2,8 @@
 const crypto=require('node:crypto');
 const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter'),...require('./stage-profile-adapters'),threads:require('./stage-threads-adapter'),telegram:require('./stage-telegram-adapter'),whatsapp:require('./stage-whatsapp-adapter')});
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+// Bind TikTok authorization to the same configuration without storing raw credentials.
+const tiktokConfigBinding=c=>crypto.createHmac('sha256',c.clientSecret).update(JSON.stringify(['tiktok-oauth-v1',c.clientId,providers.tiktok.callback])).digest('hex');
 const origin='https://vsp-sistem-bridge-stage.onrender.com';
 const validProvider=p=>Object.hasOwn(providers,p);
 function normalize(accounts){
@@ -150,7 +152,7 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
   try{
    const pool=await stateStore();await ensure(pool);
    const start=providers[p].begin(config);
-   await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier})]);
+   await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier,...(p==='tiktok'?{configBinding:tiktokConfigBinding(config)}:{})})]);
    return res.set('Cache-Control','no-store').json(p==='whatsapp'?{ok:true,state:start.state,embedded:start.embedded}:{ok:true,authUrl:start.url});
   }catch{return fail(res,503,'STATE_STORAGE_UNAVAILABLE')}
  });
@@ -169,7 +171,13 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
    const a=providers[p];
    let phase='token_exchange';
    try {
-    const t=await a.exchange(a.configuration(),code,ctx.verifier);
+    const config=a.configuration();
+    if(p==='tiktok'&&(!config||ctx.configBinding!==tiktokConfigBinding(config))){
+     console.info(JSON.stringify({event:'vsp_tiktok_configuration_mismatch',bound:Boolean(ctx.configBinding)}));
+     return fail(res,409,'TIKTOK_CONFIGURATION_CHANGED');
+    }
+    if(p==='tiktok')console.info(JSON.stringify({event:'vsp_tiktok_configuration_match'}));
+    const t=await a.exchange(config,code,ctx.verifier);
     phase='profile_discovery';
     const accounts=normalize(await a.discover(t.accessToken));
     phase='account_storage';
