@@ -161,7 +161,9 @@
         </div>
         <div class="cv-grid" id="cv-tenant-content">
           <div id="cv-accounts" class="cv-card">
-            <h3>Mis redes sociales</h3><div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><button type="button" id="cv-net-verify" class="secondary" disabled>Comprobar vigencia de Meta</button><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
+            <h3>Mis redes sociales</h3>
+            <div id="cv-page-inventory-section"><h4 id="cv-inventory-title" style="overflow-wrap:anywhere">Páginas de Facebook</h4><p id="cv-meta-account">Conecta Meta para consultar al titular.</p><p id="cv-page-quota"></p><div id="cv-page-inventory"></div><button id="cv-save-page-selection" type="button" disabled>Administrar páginas seleccionadas</button><h4>Carpetas de páginas administradas</h4><div id="cv-page-folders"></div></div>
+            <div role="group" aria-label="Estado de redes" style="display:flex;gap:8px"><button type="button" id="cv-net-connected-tab" aria-pressed="true">Conectadas</button><button type="button" id="cv-net-available-tab" class="secondary" aria-pressed="false">Sin conectar</button></div><button type="button" id="cv-net-verify" class="secondary" disabled>Comprobar vigencia de Meta</button><div id="cv-net-connected" aria-live="polite"></div><div id="cv-net-available" hidden></div><h4>Mis páginas autorizadas</h4>
             <ul id="cv-brands" hidden></ul>
             <form id="cv-brand" hidden>
               <label>Nombre de la marca<input name="name" maxlength="160" required></label>
@@ -175,7 +177,6 @@
             </div>
             <p>Las páginas verificadas se muestran para que selecciones cuáles administrar. Meta no activa automáticamente todas las páginas.</p>
             <label hidden>Marca interna<select id="cv-bridge-brand"></select></label>
-            <div id="cv-page-inventory-section"><h4>Páginas de la cuenta de Facebook</h4><p id="cv-meta-account">Conecta Meta para consultar al titular.</p><p id="cv-page-quota"></p><div id="cv-page-inventory"></div><button id="cv-save-page-selection" type="button" disabled>Administrar páginas seleccionadas</button><h4>Carpetas de páginas administradas</h4><div id="cv-page-folders"></div></div>
           </div>
 
           <div class="cv-card" id="cv-instagram-card">
@@ -1057,6 +1058,7 @@
       const pages=Array.isArray(data?.pages)?data.pages:[];
       const cap=Number.isInteger(data?.planPageLimit)?data.planPageLimit:null;
       const existing=pages.filter(p=>p.selected);
+      cvEl('inventory-title').textContent='Negocio #'+cvVal('tenant')+' · Facebook ('+pages.length+') · Instagram ('+new Set(pages.filter(p=>p.ig_user_id).map(p=>p.ig_user_id)).size+')';
       cvEl('meta-account').textContent=data?.metaAccount?'Titular Meta verificado: '+data.metaAccount:'Meta aún no ha verificado un titular para este negocio.';
       if(!pages.length)root.textContent='No hay páginas disponibles. Conecta Meta para descubrirlas.';
       for(const p of pages){
@@ -1100,7 +1102,8 @@
       for(const name of ['brands','pages','instagram-accounts','page-inventory','page-folders','page','publication-page','gallery-brand','gallery-page','bridge-brand'])cvEl(name).replaceChildren();
       cvEl('bridge-connect').disabled=true;cvEl('save-page-selection').disabled=true;netRegistry=null;netError=false;renderNetworks();
       byId('vsp-paused-ad-form').reset();byId('vsp-paused-ad-form').elements.brandId.replaceChildren();byId('vsp-paused-ad-result').textContent='';
-      cvEl('meta-account').textContent='';cvEl('page-quota').textContent='';
+      cvEl('inventory-title').textContent='Negocio #'+tenant+' · Facebook e Instagram';
+      cvEl('meta-account').textContent='Consultando páginas…';cvEl('page-quota').textContent='';
       resetStudio();byId('creative-brand').replaceChildren();syncStudio();
       const t = tenants.find(x => String(x.id) === cvVal('tenant'));
       state={rows:[],brands:[]};byId('new').disabled=true;render();
@@ -1121,7 +1124,7 @@
       cvEl('bridge-connect').disabled = !brands.length || cvVal('tenant')==='qa-ommi-001';
       fillList('pages', pages, p => (p.page_name || p.fb_page_id) + ' (' + p.fb_page_id + ')', 'Sin páginas.');
       if(cvVal('tenant')==='qa-ommi-001')renderPageInventory({pages:[],planPageLimit:null});
-      else try{const inventory=await apiReq(tenantSuffix('meta-page-inventory'));if(!current())return;renderPageInventory(inventory);}catch(err){if(!current())return;renderPageInventory({pages:[],planPageLimit:null});cvEl('meta-account').textContent='Error al consultar inventario: HTTP '+(err.status||'red');}
+      else try{const inventory=await apiReq(tenantSuffix('meta-page-inventory'));if(!current())return;renderPageInventory(inventory);}catch(err){if(!current())return;cvEl('inventory-title').textContent='Negocio #'+tenant+' · Consulta pendiente';cvEl('meta-account').textContent='Error al consultar inventario: HTTP '+(err.status||'red');}
       try {
         const {instagram}=await apiReq(tenantSuffix('instagram'));
         if(!current())return;
@@ -1154,13 +1157,30 @@
       await loadAgent().catch(err => { if(current())cvEl('agent-status').textContent = 'Agente no disponible: HTTP ' + (err.status || 'sin respuesta'); });
     }
 
+    let requestedBusiness=new URLSearchParams(location.search).get('negocio');
+    let pendingInventory=null;
+    function openBusinessInventory(id){
+      if(cvEl('workspace').hidden){pendingInventory=id;return;}
+      requestAnimationFrame(()=>{
+        if(cvVal('tenant')!==id || cvEl('workspace').hidden)return;
+        const panel=cvEl('meta-tools');
+        if(panel)panel.open=true;
+        const section=cvEl('page-inventory-section');
+        section.style.scrollMarginTop=((document.querySelector('header')?.offsetHeight||0)+12)+'px';
+        section.scrollIntoView({block:'start',behavior:'auto'});
+      });
+    }
     async function loadTenants() {
       const previousTenant=cvVal('tenant');
       ({tenants}=await apiReq('tenants'));
       fillSelect(cvEl('tenant'),tenants,'id',t=>t.name);
       if(tenants.some(t=>String(t.id)===previousTenant))cvEl('tenant').value=previousTenant;
-      try {await loadTenant();}
-      catch(err){setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
+      const target=requestedBusiness;
+      requestedBusiness=null;
+      const allowed=!!target && tenants.some(t=>String(t.id)===target);
+      if(allowed)cvEl('tenant').value=target;
+      try {await loadTenant();if(allowed)openBusinessInventory(target);}
+      catch(err){cvEl('meta-account').textContent='No se pudo cargar el negocio.';setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}
     }
 
     async function loadCalendar() {
@@ -1270,10 +1290,15 @@
         if(tenants.some(t=>String(t.id)==='3'))await apiReq('ommi-transfer/verify','POST',{}).catch(()=>{});
         cvEl('access').hidden = true;
         cvEl('workspace').hidden = false;
+          if(pendingInventory){openBusinessInventory(pendingInventory);pendingInventory=null;}
         setStatus('Sesión iniciada en STAGE.');
       });
     };
-    cvEl('tenant').onchange = () => runBusy(loadTenant);
+    cvEl('tenant').onchange = () => {
+      const id=cvVal('tenant');
+      runBusy(loadTenant);
+      queueMicrotask(()=>openBusinessInventory(id));
+    };
     cvEl('page').onchange = () => runBusy(loadAgent);
     cvEl('brand').onsubmit = e => { e.preventDefault(); const p = cvFields(e.currentTarget); runBusy(async () => { await apiReq(tenantSuffix('brands'), 'POST', p); cvEl('brand').reset(); await loadTenants(); setStatus('Marca agregada.'); }); };
         cvEl('isolation').onclick = () => runBusy(async () => {
@@ -1407,6 +1432,7 @@
           await loadTenants();
           cvEl('access').hidden = true;
           cvEl('workspace').hidden = false;
+          if(pendingInventory){openBusinessInventory(pendingInventory);pendingInventory=null;}
           setStatus('Sesión autenticada en STAGE.');
           if (location.hash === '#tienda') void storeView.load();
         } catch(err) {
@@ -1424,6 +1450,6 @@
     })();
   })();
   </script>
-  <script src="/vsp-comunity-reorganization-stage.js?v=redes-2" defer></script>
+  <script src="/vsp-comunity-reorganization-stage.js?v=negocios-3" defer></script>
 </body>
 </html>
