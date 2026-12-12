@@ -34,7 +34,13 @@ function createAdapter(platform){
   if(d.basic)headers.Authorization='Basic '+Buffer.from(c.clientId+':'+c.clientSecret).toString('base64');
   const r=await request(d.token,{method:'POST',headers,body:new URLSearchParams({...(!d.basic?{[d.idKey||'client_id']:c.clientId,client_secret:c.clientSecret}:{}),...params}),redirect:'error',signal:AbortSignal.timeout(10000)});
   const b=await r.json();
-  if(!r.ok||b.error)throw error(b.error==='invalid_grant'?'GRANT_INVALID':'TOKEN_UNAVAILABLE');
+  if(!r.ok||b.error){
+   if(platform==='tiktok'){
+    const categories=['invalid_client','invalid_grant','invalid_request','invalid_scope','unauthorized_client','unsupported_grant_type','server_error','temporarily_unavailable','access_denied'];
+    console.info(JSON.stringify({event:'vsp_tiktok_token_rejection',httpStatus:r.status,category:categories.includes(b.error)?b.error:'unclassified'}));
+   }
+   throw error(b.error==='invalid_grant'?'GRANT_INVALID':'TOKEN_UNAVAILABLE');
+  }
   const permissions=typeof b.scope==='string'?b.scope.split(/[ ,]+/).filter(Boolean):null;
   if(permissions&&!d.scopes.filter(x=>x!=='offline.access').every(x=>permissions.includes(x)))throw error('SCOPE_MISSING');
   if(typeof b.access_token!=='string'||!b.access_token||!Number.isFinite(b.expires_in)||b.expires_in<=0||(b.token_type!=null&&String(b.token_type).toLowerCase()!=='bearer'))throw error('INVALID_TOKEN_RESPONSE');
