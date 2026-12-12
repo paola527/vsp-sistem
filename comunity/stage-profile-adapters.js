@@ -37,7 +37,10 @@ function createAdapter(platform){
   if(!r.ok||b.error){
    if(platform==='tiktok'){
     const categories=['invalid_client','invalid_grant','invalid_request','invalid_scope','unauthorized_client','unsupported_grant_type','server_error','temporarily_unavailable','access_denied'];
-    console.info(JSON.stringify({event:'vsp_tiktok_token_rejection',httpStatus:r.status,category:categories.includes(b.error)?b.error:'unclassified'}));
+    const description=typeof b.error_description==='string'?b.error_description.toLowerCase():'';
+    const hints=['client_secret','client secret','client_key','client key','redirect_uri','redirect uri','sandbox','production','expired','invalid','mismatch','missing','disabled','not found','not match','unauthorized','not authorized','incorrect'].filter(h=>description.includes(h));
+    const logId=typeof b.log_id==='string'&&/^[0-9]{14,64}[a-zA-Z0-9_-]{0,64}$/.test(b.log_id)?b.log_id:null;
+    console.info(JSON.stringify({event:'vsp_tiktok_token_rejection',httpStatus:r.status,category:categories.includes(b.error)?b.error:'unclassified',descriptionHints:hints,providerLogId:logId}));
    }
    throw error(b.error==='invalid_grant'?'GRANT_INVALID':'TOKEN_UNAVAILABLE');
   }
