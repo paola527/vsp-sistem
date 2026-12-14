@@ -1,5 +1,5 @@
 import {wordmark,icon,esc,btn} from './ui.mjs';
- import {welcome,access,menu,tabs,enabled,panel,networkView,businessView,agentView} from './views.mjs';
+ import {welcome,access,menu,tabs,enabled,panel,networkView,businessView,agentView,planView} from './views.mjs';
  import {paint} from './globe.mjs';
  import {estudio,bindEstudio} from './estudio.mjs';
  import {pautar,bindPautar} from './pautar.mjs';
@@ -28,6 +28,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
    if(check)check.onchange=()=>{s.email=app.querySelector('[name=email]').value;s.register=check.checked;render()};
    return;
   }
+  if(screen==='choose-plan'){app.innerHTML=planView(s);return;}
   const view={net:networkView,business:businessView,active:businessView,ads:estudio,gallery:estudio,pautar,agent:agentView}[screen];
   app.innerHTML=panel(s)+`<div id="work" class="stack"><h2>${tabs.find(t=>t[0]===screen)[1]}</h2>${view(s)}</div>`;
   const work=app.querySelector('#work');
@@ -55,6 +56,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   if(['access','reset'].includes(key)){s.register=false;s.email=app.querySelector('[name=email]')?.value;go(key);return}
   if(tabs.some(t=>t[0]===key)){go(key);if(key==='net')run(()=>refresh(s,render));return}
   if(!s.signed)return;
+  if(key==='choose-plan'){dialog.close();return run(async()=>{if(!s.tenant)throw Error('Primero registra tu negocio.');const data=await request(scope(s)+'cp16/plan-request');s.requestedCapacity=data.requestedCapacity;go('choose-plan')});}
   if(key==='profile')return info('Mi cuenta',profile(s));
   if(key==='settings')return info('Configuración','<p>Cuenta de trabajo y conexiones</p>'+btn('manage','Redes','Share2'));
   if(key==='manage'){dialog.close();go('net');run(()=>refresh(s,render));return}
@@ -83,6 +85,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   s={...initial(),signed:true,tenants:s.tenants,viewer:s.viewer,tenant,brand:tenant?.brands?.[0]?.id};
   go('net');
   await refresh(s,render,true);
+  if(!s.limit&&s.tenant?.role==='owner'){const data=await request(scope(s)+'cp16/plan-request');s.requestedCapacity=data.requestedCapacity;go('choose-plan');}
  }
  async function open(){
   const data=await request('tenants');
@@ -100,6 +103,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   const form=event.target;
   if(form.id==='access')return run(()=>submitAccess(s,form,open,go,notice));
   if(!s.signed)return;
+  if(form.id==='plan-request')return run(async()=>{const capacity=Number(new FormData(form).get('capacity'));const data=await request(scope(s)+'cp16/plan-request','POST',{capacity});s.requestedCapacity=data.requestedCapacity;render();notice('Solicitud registrada. Cupo pendiente de confirmación.');});
   if(form.id==='onboard')return run(async()=>{
    const id=s.tenant?.id;
    await request(s.tenant?scope(s)+'brands':'onboard','POST',{name:new FormData(form).get('name')});
