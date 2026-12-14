@@ -371,7 +371,7 @@
       <form id="vsp-animate-form" class="cv-card">
         <h3>Animación IA de flyer (MP4 · 5 segundos)</h3>
         <p id="vsp-video-config">Verificando proveedor y tarifa autorizada.</p>
-        <label>Flyer aprobado<select id="vsp-video-source" required></select></label>
+        <label>Elegir flyer de Galería<select id="vsp-video-source" required></select></label>
         <label>Texto para el video<textarea name="prompt" minlength="1" maxlength="300" required></textarea></label>
         <label>Proporción<select name="aspectRatio"><option>9:16</option><option>16:9</option></select></label>
         <button id="vsp-video-start" type="submit" disabled>Animar</button><button id="vsp-video-regenerate" type="button" disabled>Regenerar video</button><button id="vsp-video-approve" type="button" disabled>Aprobar video</button><button id="vsp-video-save" type="button" disabled>Guardar video en galería</button>
@@ -700,7 +700,7 @@
       const valid=studio&&studio.tenant===cvVal('tenant');
       byId('approve').disabled=studioBusy||!valid||studio.approved;
       byId('creative-edit').disabled=studioBusy||!valid;
-      byId('creative-animate').disabled=studioBusy||!valid||!videoEnabled||videoBusy;
+      byId('creative-animate').disabled=studioBusy||videoBusy||!cvVal('tenant');
       byId('vsp-save-gallery').disabled=studioBusy||!valid||!studio.approved||studio.saved;
       byId('export').hidden=!valid||!studio.approved;
       byId('creative-generate').disabled=studioBusy||!cvVal('tenant')||!byId('creative-brand').value;
@@ -794,15 +794,16 @@
     byId('creative-edit').onclick=()=>{byId('copy').focus();};
     byId('creative-animate').onclick=async()=>{
       const item=studio,epoch=studioEpoch;
-      if(!item||studioBusy||videoBusy||!videoEnabled||item.tenant!==cvVal('tenant'))return;
-      if(!item.approved)await studioAction('approve');
-      if(epoch!==studioEpoch||studio!==item||!item.approved||item.tenant!==cvVal('tenant'))return;
+      if(studioBusy||videoBusy||!cvVal('tenant'))return;
+      if(item&&item.tenant===cvVal('tenant')&&!item.approved)await studioAction('approve');
+      if(epoch!==studioEpoch||studio!==item)return;
       refreshVideoSources();
       const source=byId('vsp-video-source');
-      source.value=item.id;
-      if(source.value!==item.id)return;
-      if(videoJob&&videoJob.creationId!==item.id){videoJob=null;byId('vsp-animate-preview').hidden=true;byId('vsp-animate-preview').removeAttribute('src');byId('vsp-animate-download').hidden=true;byId('vsp-animate-download').removeAttribute('href');videoStatus.textContent='';}
-      syncVideo();videoForm.scrollIntoView({block:'start'});videoForm.elements.prompt.focus();
+      if(item?.approved&&item.tenant===cvVal('tenant'))source.value=item.id;
+      else source.selectedIndex=-1;
+      syncVideo();videoForm.scrollIntoView({block:'start'});
+      if(!source.options.length)videoStatus.textContent='No hay flyers aprobados en tu galería. Genera y aprueba uno primero.';
+      else{videoStatus.textContent='Selecciona un flyer de tu galería o utiliza el flyer actual.';source.focus();}
     };
 
     /* Comunity VSP + conexión Meta autenticada + STAGE */
@@ -1002,7 +1003,11 @@
     }
     byId('vsp-video-approve').onclick=()=>void videoAction('approve');
     byId('vsp-video-save').onclick=()=>void videoAction('save');
-    byId('vsp-video-source').onchange=syncVideo;
+    byId('vsp-video-source').onchange=()=>{
+      if(videoBusy)return;
+      if(videoJob&&videoJob.creationId!==byId('vsp-video-source').value){videoJob=null;byId('vsp-animate-preview').hidden=true;byId('vsp-animate-preview').removeAttribute('src');byId('vsp-animate-download').hidden=true;byId('vsp-animate-download').removeAttribute('href');videoStatus.textContent='';}
+      syncVideo();
+    };
     async function runBusy(fn) {
       if (busy) return;
       busy = true;
