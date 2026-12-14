@@ -19,6 +19,7 @@ import { resolveMetaIdentity } from "../../helpers/comunityMetaIdentity";
 import { managePages } from "../../helpers/comunityManagePages";
 import { isPagePlan } from "../../helpers/comunityPageCapacity";
 import { syncManagedInstagram, publicationSource } from "../../helpers/comunityPagePublishing";
+import {flyers} from "../../helpers/comunityFlyers";
 import {cp16} from "../../helpers/comunityCp16";
 
 const reply=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -206,7 +207,8 @@ return reply({ok:true,session:cookie,hasBusiness:false});
    const r=await overview(req);
    if(!r.ok)return reply({ok:false},r.status);
    const {user}=await getServerUserSession(req);
-   return reply({...(superjson.parse<Record<string,unknown>>(await r.text())),viewer:user.displayName,viewerId:String(user.id),roleAuthority:"floot",role:user.role==="admin"?"super_admin":"tenant"});
+   const overviewData=superjson.parse<{tenants:Array<{id:string;role:string;credits:number}>}>(await r.text());
+   return reply({...overviewData,viewer:user.displayName,viewerId:String(user.id),roleAuthority:"floot",role:user.role==="admin"?"super_admin":"tenant"});
   }
   if(body.operation==="action"){
    const allowed=["create_brand","create_draft","clone_creation","create_paused_campaign","save_agent","simulate_agent"];
@@ -293,68 +295,19 @@ return reply({ok:true,session:cookie,hasBusiness:false});
    });
    return reply({ok:result.status===200,...result},result.status);
   }
-  if(["flyer_lookup","flyer_approve","flyer_save","flyer_gallery"].includes(body.operation)){
+  if(body.operation==="flyer_gallery"){
    const {user}=await getServerUserSession(req);
    const tenantId=String(body.tenantId||"");
-   if(!/^[1-9]\d{0,18}$/.test(tenantId))return reply({ok:false,code:"INVALID_TENANT"},400);
-   const result=await db.transaction().execute(async trx=>{
-    const member=await trx.selectFrom("comunityTenantUsers").select("role").where("tenantId","=",tenantId).where("userId","=",String(user.id)).executeTakeFirst();
-    if(!member)return {status:403,code:"TENANT_FORBIDDEN"};
-    if(body.operation==="flyer_gallery"){
-     const rows=await sql`SELECT c.id::text,c.brand_id::text,c.idea,c.fb_caption,c.fb_status,c.fb_page_id,c.image_url,c.video_url,c.cloned_from::text,(r.approved_at IS NOT NULL) AS approved FROM comunity_creations c LEFT JOIN comunity_flyer_receipts r ON r.tenant_id=c.tenant_id::text AND r.creation_id=c.id::text WHERE c.tenant_id=${tenantId}::bigint AND (r.creation_id IS NULL OR r.saved_at IS NOT NULL) ORDER BY c.created_at DESC LIMIT 100`.execute(trx);
-     return {status:200,creations:rows.rows};
-    }
-    if(!["owner","admin"].includes(member.role))return {status:403,code:"TENANT_FORBIDDEN"};
-    const tenant=await trx.selectFrom("comunityTenants").select("credits").where("id","=",tenantId).forUpdate().executeTakeFirst();
-    if(!tenant)return {status:404,code:"TENANT_NOT_FOUND"};
-    if(body.operation==="flyer_lookup"){
-     const requestId=String(body.requestId||"");
-     const row=await sql<{id:string;brand_id:string;idea:string;aspect_ratio:string;image_url:string;approved:boolean;saved:boolean}>`SELECT c.id::text,c.brand_id::text,c.idea,c.aspect_ratio,c.image_url,(r.approved_at IS NOT NULL) AS approved,(r.saved_at IS NOT NULL) AS saved FROM comunity_flyer_receipts r JOIN comunity_creations c ON c.id::text=r.creation_id AND c.tenant_id::text=r.tenant_id WHERE r.tenant_id=${tenantId} AND r.request_id=${requestId}`.execute(trx);
-     if(!row.rows.length)return {status:200,found:false,credits:tenant.credits};
-     const x=row.rows[0];
-     if(x.brand_id!==String(body.brandId)||x.idea!==body.idea||x.aspect_ratio!==body.aspectRatio)return {status:409,code:"REQUEST_CONFLICT"};
-     return {status:200,found:true,id:x.id,imageUrl:x.image_url,credits:tenant.credits,approved:x.approved,saved:x.saved};
-    }
-    const id=String(body.creationId||"");
-    if(!/^[1-9]\d{0,18}$/.test(id))return {status:400,code:"INVALID_CREATION"};
-    const row=body.operation==="flyer_approve"?
-     await sql`UPDATE comunity_flyer_receipts SET approved_at=COALESCE(approved_at,NOW()) WHERE tenant_id=${tenantId} AND creation_id=${id} RETURNING creation_id`.execute(trx):
-     await sql`UPDATE comunity_flyer_receipts SET saved_at=COALESCE(saved_at,NOW()) WHERE tenant_id=${tenantId} AND creation_id=${id} AND approved_at IS NOT NULL RETURNING creation_id`.execute(trx);
-    if(!row.rows.length)return {status:409,code:"CREATION_NOT_FOUND_OR_NOT_APPROVED"};
-    return {status:200,id,credits:tenant.credits,approved:true,saved:body.operation==="flyer_save"};
-   });
-   return reply({ok:result.status===200,...result},result.status);
+   if(!/^[1-9][0-9]{0,18}$/.test(tenantId))return reply({ok:false,code:"INVALID_TENANT"},400);
+   const member=await db.selectFrom("comunityTenantUsers").select("role").where("tenantId","=",tenantId).where("userId","=",String(user.id)).executeTakeFirst();
+   if(!member)return reply({ok:false,code:"TENANT_FORBIDDEN"},403);
+   const rows=await sql`SELECT c.id::text,c.brand_id::text,c.idea,c.fb_caption,c.fb_status,c.fb_page_id,c.image_url,c.video_url,r.motion,c.cloned_from::text,(r.approved_at IS NOT NULL) AS approved FROM comunity_creations c LEFT JOIN comunity_flyer_receipts r ON r.tenant_id=c.tenant_id::text AND r.creation_id=c.id::text WHERE c.tenant_id=${tenantId}::bigint AND c.cp16_business IS NULL AND (r.creation_id IS NULL OR r.saved_at IS NOT NULL) ORDER BY c.created_at DESC LIMIT 100`.execute(db.withoutPlugins());
+   return reply({ok:true,creations:rows.rows});
   }
-  if(body.operation==="flyer_commit"){
+  if(["flyer_drafts","flyer_recover","flyer_lookup","flyer_release","flyer_commit","flyer_approve","flyer_save"].includes(body.operation)){
    const {user}=await getServerUserSession(req);
-   const tenantId=String(body.tenantId||""),brandId=String(body.brandId||"");
-   const requestId=String(body.requestId||""),idea=body.idea,ratio=body.aspectRatio;
-   const image=body.imageUrl;
-   if(!/^[1-9]\d{0,18}$/.test(tenantId)||!/^[1-9]\d{0,18}$/.test(brandId)||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)||
-      typeof idea!=="string"||!idea.trim()||idea.length>2000||!["1:1","4:5","9:16","16:9"].includes(ratio)||
-      typeof image!=="string"||image.length>12000100||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image))
-     return reply({ok:false,code:"INVALID_FLYER"},400);
-   const digest=createHash("sha256").update(JSON.stringify([brandId,idea,ratio,image])).digest("hex");
-   const result=await db.transaction().execute(async trx=>{
-    const member=await trx.selectFrom("comunityTenantUsers").select("role").where("tenantId","=",tenantId).where("userId","=",String(user.id)).executeTakeFirst();
-    if(!member||!["owner","admin"].includes(member.role))return {status:403,code:"TENANT_FORBIDDEN"};
-    const tenant=await trx.selectFrom("comunityTenants").select("credits").where("id","=",tenantId).forUpdate().executeTakeFirst();
-    if(!tenant)return {status:404,code:"TENANT_NOT_FOUND"};
-    await sql`CREATE TABLE IF NOT EXISTS comunity_flyer_receipts (tenant_id TEXT NOT NULL, request_id TEXT NOT NULL, payload_hash TEXT NOT NULL, creation_id TEXT NOT NULL, PRIMARY KEY(tenant_id,request_id))`.execute(trx);
-    const prior=await sql<{payload_hash:string;creation_id:string}>`SELECT payload_hash,creation_id FROM comunity_flyer_receipts WHERE tenant_id=${tenantId} AND request_id=${requestId}`.execute(trx);
-    if(prior.rows.length)return prior.rows[0].payload_hash===digest?{status:200,id:prior.rows[0].creation_id,credits:tenant.credits,replayed:true}:{status:409,code:"REQUEST_CONFLICT"};
-    const brand=await trx.selectFrom("comunityBrands").select("id").where("tenantId","=",tenantId).where("id","=",brandId).executeTakeFirst();
-    if(!brand)return {status:403,code:"BRAND_FORBIDDEN"};
-    if(tenant.credits<1)return {status:409,code:"INSUFFICIENT_CREDITS"};
-    const draft=await trx.insertInto("comunityCreations").values({tenantId,brandId,idea,fbCaption:idea,fbStatus:"draft",aiGenerated:true,aspectRatio:ratio,imageUrl:image,videoUrl:null,fbPageId:null,clonedFrom:null}).returning("id").executeTakeFirstOrThrow();
-    if(typeof body.businessKey==="string")await sql`UPDATE comunity_creations SET cp16_business=${body.businessKey},
-      fb_page_id=${body.businessKey.startsWith("facebook:")?body.businessKey.slice(9):null} WHERE tenant_id=${tenantId} AND id=${draft.id}`.execute(trx);
-    await trx.updateTable("comunityTenants").set({credits:tenant.credits-1}).where("id","=",tenantId).execute();
-    await sql`INSERT INTO comunity_flyer_receipts(tenant_id,request_id,payload_hash,creation_id) VALUES(${tenantId},${requestId},${digest},${String(draft.id)})`.execute(trx);
-    return {status:200,id:String(draft.id),credits:tenant.credits-1,replayed:false};
-   });
-   return reply({ok:result.status===200,...result},result.status);
+   const result=await flyers(db.withoutPlugins(),String(user.id),body);
+   return reply(result,result.status);
   }
   if(body.operation==="agent_config"){
    const target=new URL(request.url);

@@ -58,7 +58,7 @@ function createStageApp() {
   app.get(['/cp-ui-16','/cp-ui-16/:file'],(req,res)=>{
     const file=req.params.file||'index.html';
     if(!['index.html','main.css','estudio.css','pautar.css','montserrat.woff2','OFL.txt',
-         'connections.mjs','session.mjs','ui.mjs','views.mjs','main.mjs','globe.mjs','vectors.mjs','estudio.mjs','pautar.mjs'].includes(file))
+         'connections.mjs','flyer.mjs','session.mjs','ui.mjs','views.mjs','main.mjs','globe.mjs','vectors.mjs','estudio.mjs','pautar.mjs'].includes(file))
       return res.sendStatus(404);
     res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
       'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app https://floot.com"});
@@ -122,10 +122,29 @@ function runCalendarProbe() {
   });
 }
 
+// Read model metadata only. Never submit content, credentials to logs or paid test jobs.
+async function checkCreativeModels(){
+  const model=process.env.VSP_GEMINI_IMAGE_MODEL||'gemini-2.5-flash-image';
+  const key=process.env.GEMINI_API_KEY||process.env.GOOGLE_API_KEY;
+  const groq=process.env.GROQ_API_KEY;
+  for(const [provider,url,headers] of [
+    ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model),key&&{'x-goog-api-key':key}],
+    ['groq','https://api.groq.com/openai/v1/models/openai/gpt-oss-120b',groq&&{Authorization:'Bearer '+groq}]
+  ]){
+    if(!headers)continue;
+    try{
+      const r=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(9000)});
+      const data=r.ok?await r.json():null;
+      const available=provider==='gemini'?data?.supportedGenerationMethods?.includes('generateContent'):data?.active;
+      console.info('[GF-MODEL]',provider,r.status,available===true?'available':'unconfirmed');
+    }catch{console.info('[GF-MODEL]',provider,'unreachable')}
+  }
+}
+
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const app = createStageApp();
-  app.listen(port, () => { console.log(`STAGE listening on ${port}`); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe(); });
+  app.listen(port, () => { console.log(`STAGE listening on ${port}`); void checkCreativeModels(); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe(); });
 }
 
 module.exports = { createStageApp };

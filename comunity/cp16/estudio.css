@@ -40,3 +40,8 @@
  .est-create .grid2 button,.est-anim .grid3 button{flex-direction:column;font-size:clamp(11px,3vw,14px);padding:8px 2px}
  .est-heading strong{font-size:13px}
 }
+
+.flyer-motion{display:grid;gap:8px;max-width:100%;min-width:0}
+.flyer-motion :is(canvas,video){max-width:100%;max-height:60vh;margin:auto}
+.est-create select{min-width:0;width:100%;max-width:100%}
+.est-create .box{min-width:0;overflow-wrap:anywhere}

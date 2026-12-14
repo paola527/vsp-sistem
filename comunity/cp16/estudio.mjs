@@ -1,3 +1,4 @@
+import {studioClient,balance,confirmRevision,animate} from './flyer.mjs';
 import { esc, icon, networks, logo, labels } from './ui.mjs';
 
 const formats = 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime';
@@ -37,8 +38,8 @@ function progress(label) {
 function creator(s) {
   const d = s.studio;
   const prompt = `<div class="est-prompt">
-    <textarea data-field="prompt" aria-label="Describe tu flyer" placeholder="Describe tu flyer. Incluye el mensaje, los colores y la promoción que quieres destacar.">${esc(d.prompt)}</textarea>
-    ${action('clip','Adjuntar','Paperclip',{compact:true,selected:d.attach})}
+    <textarea data-field="prompt" maxlength="2000" aria-label="Describe tu flyer" placeholder="Describe tu flyer. Incluye el mensaje, los colores y la promoción que quieres destacar.">${esc(d.prompt)}</textarea>
+    ${d.preview?'':action('clip','Adjuntar','Paperclip',{compact:true,selected:d.attach})}
     ${d.attach?`<div class="est-pop">
       ${action('photos','Fotos y videos','Images')}${action('files','Archivos','Files')}
       <input hidden type="file" data-source="photos" accept="image/*,video/*">
@@ -54,44 +55,41 @@ function creator(s) {
     </div>
     ${!d.open?'':`
       ${d.platforms?platforms(s,'channels'):''}
-      ${d.busy?progress(d.busy):preview?`
-        <div class="est-media">${media(preview)}</div>
+      <div class="box stack">
+        <strong role="status">${esc(balance(d.quota,preview?.revisions))}</strong>
+        <small>Editar y regenerar comparten cinco revisiones. Solo consumes un flyer al guardarlo.</small>
+        ${action('refresh','Actualizar saldo y borradores','RefreshCw',{disabled:!!d.busy})}
+        ${d.drafts?.length?`<label>Recuperar borrador<select data-draft ${d.busy?'disabled':''}><option value="">Elegir diseño</option>${d.drafts.map(x=>`<option value="${esc(x.id)}" ${x.id===preview?.id?'selected':''}>#${esc(x.id)} · ${esc(x.name)}</option>`).join('')}</select></label>`:''}
+      </div>
+      ${d.busy?progress(d.busy):''}
+      ${preview?`<div class="est-media">${media(preview)}</div>
         <label>Nombre de la pieza<input data-field="name" maxlength="140" value="${esc(d.name)}"></label>
-        ${imported?'<small class="muted">Importación sin créditos de generación. El original se conserva.</small>':''}
-      `:prompt}
-      ${!imported?'<small class="muted">La publicidad se creará automáticamente en los formatos y tamaños correspondientes a las plataformas seleccionadas arriba.</small>':''}
+        ${imported?'<small>El original se conserva. La importación no consume flyers.</small>':''}
+        ${preview.type==='image'?action('animate-preview','Animar','WandSparkles',{disabled:!!d.busy}):''}
+        <div class="flyer-motion"></div>
+        ${action('new','Nuevo flyer','ImagePlus',{disabled:!!d.busy})}`:''}
+      ${(!preview||d.editingPrompt)&&!d.busy?`${prompt}
+        <label>Proporción<select data-field="ratio">${['1:1','4:5','9:16','16:9'].map(r=>`<option ${d.ratio===r?'selected':''}>${r}</option>`).join('')}</select></label>`:''}
       <div class="est-actions est-creative">
-        ${action('generate','Generar','WandSparkles',{primary:!preview,disabled:!!preview||!!d.busy})}
-        ${action('edit','Editar','Pencil',{disabled:!preview||!!d.busy})}
-        ${action('regenerate','Regenerar','RefreshCw',{disabled:!preview||imported||!!d.busy})}
-        ${action('save','Guardar','Save',{primary:!!preview,disabled:!preview||!!d.busy})}
-      </div>`}
-  </div>`;
-}
-
-function animation(d) {
-  return `<div class="stack box est-anim">
-    <label>Instrucciones de animación
-      <textarea rows="3" data-field="motion" maxlength="300" placeholder="Describe el movimiento para los cinco segundos de video.">${esc(d.motion)}</textarea>
-    </label>
-    ${d.busy?progress(d.busy):d.video?`<div class="est-media">${media(d.video)}</div>`:''}
-    <div class="grid3">
-      ${d.video?action('play','Reproducir','Play'):action('start','Animar','WandSparkles',{disabled:!!d.busy,primary:true})}
-      ${action('redo','Regenerar','RefreshCw',{disabled:!d.video||!!d.busy})}
-      ${action('save-video','Guardar','Save',{disabled:!d.video||!!d.busy,primary:!!d.video})}
-    </div>
+        ${action('generate',d.editingPrompt?'Aplicar edición':'Generar','WandSparkles',{primary:!preview||d.editingPrompt,disabled:!!d.busy||!!preview&&!d.editingPrompt||!d.quota?.remaining||preview?.revisions>=5})}
+        ${action('edit','Editar','Pencil',{disabled:!preview||!!d.busy||preview?.revisions>=5||!imported&&!d.quota?.remaining})}
+        ${action('regenerate','Regenerar','RefreshCw',{disabled:!preview||imported||!!d.busy||preview?.revisions>=5||!d.quota?.remaining})}
+        ${action('save','Guardar','Save',{primary:!!preview,disabled:!preview||!!d.busy||!imported&&!d.quota?.remaining})}
+      </div>
+      <details><summary>Alternativa voluntaria</summary><a href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Abrir Google Flow</a></details>`}
   </div>`;
 }
 
 function gallery(s) {
   const d = s.studio;
   if (!s.item) return `<div class="stack">
+    ${d.busy?progress(d.busy):action('refresh','Actualizar galería','RefreshCw')}
     <label class="est-search">${icon('Search',22)}
       <input type="search" data-field="search" placeholder="Buscar campaña..." aria-label="Buscar campaña" value="${esc(d.search)}">
     </label>
     <div class="est-gallery">${s.items.map((item,i)=>`
       <button type="button" data-piece="${i}" aria-label="${esc(item.name)}" title="${esc(item.name)}">
-        <span>${media(item,true)}${item.type==='video'?icon('Play',18):''}</span>
+        <span>${item.url?media(item,true):icon(item.type==='video'?'Play':'Images',32)}${item.type==='video'?icon('Play',18):''}</span>
         <b>${esc(item.name)}</b>
       </button>`).join('')}</div>
     <div class="est-empty muted" role="status" ${s.items.length?'hidden':''}>
@@ -107,20 +105,15 @@ function gallery(s) {
       ${platforms(s,'targets')}
     </div>
     <div class="est-media">${media(item)}</div>
-    ${action('version','Editar','Pencil',{disabled:!!d.busy,selected:d.editing})}
-    ${d.editing?`<div class="stack box">
-      <label>Nombre de la nueva versión<input data-field="version" maxlength="140" value="${esc(d.version)}"></label>
-      <small class="muted">Guardar crea una copia. La pieza original permanece en Galería.</small>
-      ${action('save-version','Guardar','Save',{primary:true,disabled:!!d.busy})}
-    </div>`:''}
+    ${action('version',item.creationId?'Nueva pieza a partir del título':'Editar','Pencil',{disabled:!!d.busy})}
     <div class="est-actions est-tools">
-      ${action('animate','Animar','WandSparkles',{disabled:item.type!=='image'||!!d.busy,selected:d.animate})}
+      ${action('animate',item.motion==='reveal'?'Reproducir animación':'Animar','WandSparkles',{disabled:item.type!=='image'||!!d.busy,selected:d.animate})}
       ${action('schedule','Programar','CalendarClock',{disabled:!!d.busy})}
       ${action('campaign','Pautar','Megaphone',{disabled:!!d.busy})}
       ${action('publish','Publicar','Send',{disabled:!!d.busy})}
       ${action('agent','Agente IA','Bot',{disabled:!!d.busy})}
     </div>
-    ${d.animate?animation(d):''}
+    <div class="flyer-motion"></div>
   </div>`;
 }
 
@@ -188,43 +181,121 @@ export function bindEstudio(root,s,ctx) {
       ctx.render();
       try {
         const item=await readFile(file);
-        if(s.studio===d){d.preview=item;d.name=item.name;}
+        if(s.studio===d){d.preview=item;d.name=item.name;d.editingPrompt=false;}
       } catch(error){if(s.studio===d)ctx.notice(error.message);}
       finally{if(s.studio===d){d.busy='';ctx.render();}}
     };
   });
+  const api=d.client??=studioClient(String(s.tenant.id),String(s.active.brandId),s.active.key);
+  const current=()=>s.studio===d&&ctx.live();
+  const task=async(label,work)=>{
+    if(d.busy)return;
+    d.busy=label;ctx.render();
+    try{await work()}
+    catch(error){
+      if(current())ctx.notice(error.message);
+      if(error.status===409&&current())await list(false).catch(()=>{});
+    }
+    finally{d.busy='';if(current())ctx.render()}
+  };
+  const display=item=>{
+    Object.assign(d,{preview:item,name:(item.idea||d.prompt).slice(0,140),quota:item.quota,editingPrompt:false,attach:false});
+    if(item.idea)d.prompt=item.idea;
+    if(item.aspectRatio)d.ratio=item.aspectRatio;
+  };
+  const list=async(restore)=>{
+    const data=await api.list();
+    if(!current())return;
+    d.drafts=data.drafts;d.quota=data.quota;
+    if(restore&&!d.preview&&!d.prompt.trim()&&d.drafts.length){
+      const item=await api.recover(d.drafts[0].id);
+      if(current())display(item);
+    }
+  };
+  const reload=async()=>{
+    const result=await api.gallery();
+    if(current())s.items=result.items.map(item=>item.id===d.lastSaved?.id?{...item,url:d.lastSaved.url}:item);
+  };
+  if(s.screen==='ads'&&d.open&&!d.quota&&!d.requested){
+    d.requested=true;void task('Buscando borradores…',()=>list(true));return;
+  }
+  if(s.screen==='gallery'&&!d.galleryLoaded&&!d.busy){
+    d.galleryLoaded=true;void task('Abriendo galería…',reload);return;
+  }
+  const selector=root.querySelector('[data-draft]');
+  if(selector)selector.onchange=()=>{
+    if(!selector.value)return;
+    void task('Abriendo borrador…',async()=>{
+      const item=await api.recover(selector.value);
+      if(current())display(item);
+    });
+  };
   root.querySelectorAll('[data-piece]').forEach(piece=>{
-    piece.onclick=()=>{
-      s.item=s.items[piece.dataset.piece];
+    piece.onclick=()=>task('Abriendo pieza…',async()=>{
+      const {item}=await api.source(s.items[piece.dataset.piece].id);
+      if(!current())return;
+      s.item=item;
       Object.assign(d,{editing:false,animate:false,targets:[],video:null,motion:''});
-      ctx.render();
-    };
+    });
   });
   root.querySelectorAll('[data-studio]').forEach(button=>{
     button.onclick=()=>{
-      if(d.busy)return;
+      if(d.busy||!current())return;
       const id=button.dataset.studio;
       switch(id){
-        case 'open': d.open=!d.open;d.attach=false;break;
+        case 'open': d.open=!d.open;d.attach=false;if(d.open)d.requested=false;break;
+        case 'refresh': return task('Actualizando…',s.screen==='gallery'?reload:()=>list(false));
+        case 'new': Object.assign(d,{preview:null,name:'',prompt:'',editingPrompt:false,attach:false});break;
         case 'platforms': d.platforms=!d.platforms;d.attach=false;break;
         case 'clip': d.attach=!d.attach;break;
-        case 'photos': case 'files': return root.querySelector(`[data-source="${id}"]`).click();
-        case 'edit': d.preview=null;break;
+        case 'photos': case 'files': return root.querySelector('[data-source="'+id+'"]').click();
+        case 'edit':
+          if(d.preview.imported){d.preview=null;break}
+          if(!confirmRevision())return;
+          d.editingPrompt=true;ctx.render();root.querySelector('[data-field=prompt]')?.focus();return;
         case 'back': s.item=null;break;
-        case 'version': d.editing=!d.editing;d.animate=false;d.version=(s.item.name+' · copia').slice(0,140);break;
-        case 'animate': d.animate=!d.animate; d.editing=false;break;
-        case 'play': return root.querySelector('.est-anim video')?.play().catch(()=>ctx.notice('No se pudo reproducir el video.'));
+        case 'version':
+          if(s.item.creationId){
+            Object.assign(d,{open:true,preview:null,prompt:s.item.name,editingPrompt:false,requested:false});
+            return ctx.go('ads');
+          }
+          return ctx.notice('La pieza importada se conserva. Adjunta una nueva versión desde Publicidad.');
+        case 'animate': case 'animate-preview': {
+          const item=id==='animate'?s.item:d.preview,host=root.querySelector('.flyer-motion');
+          button.disabled=true;
+          item.motion='reveal';
+          animate(item.url,host).then(()=>{
+            if(current()&&host.isConnected)ctx.notice('Animación local lista.');
+          }).catch(()=>{if(current())ctx.notice('No se pudo reproducir la animación.')}).finally(()=>button.disabled=false);
+          return;
+        }
         case 'schedule': case 'campaign': case 'publish': s.intent=id;return ctx.go('pautar');
         case 'agent': return ctx.go('agent');
-        case 'generate': case 'regenerate':
-          if(!d.channels.length){d.platforms=true;ctx.render();return ctx.notice('Selecciona al menos una plataforma.');}
+        case 'generate': case 'regenerate':{
           if(!d.prompt.trim())return ctx.notice('Describe tu flyer antes de generarlo.');
-          return ctx.notice('La generación está pendiente de integración.');
-        case 'start': case 'redo':
-          if(!d.motion.trim())return ctx.notice('Describe el movimiento del video.');
-          return ctx.notice('El motor de animación aún no está habilitado.');
-        case 'save': case 'save-video': case 'save-version':
-          return ctx.notice('El guardado todavía no está conectado a tu negocio.');
+          const prior=d.preview;
+          if(prior&&!d.editingPrompt&&!confirmRevision())return;
+          const ratio=d.ratio||'1:1';
+          return task('Generando imagen con Gemini…',async()=>{
+            const item=await api.generate(d.prompt.trim(),ratio,prior?.id);
+            if(!current())return;
+            d.drafts=[{id:item.id,name:d.prompt.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
+            display(item);
+          });
+        }
+        case 'save':return task('Guardando en galería…',async()=>{
+          const item=d.preview;
+          if(item.imported)await api.upload(item,d.name.trim()||item.name);
+          else{
+            const result=await api.save(item,d.name);
+            if(!current())return;
+            d.lastSaved={id:item.id,url:item.url};
+            d.quota=result.quota;d.drafts=d.drafts.filter(x=>x.id!==item.id);
+          }
+          if(!current())return;
+          Object.assign(d,{preview:null,prompt:'',editingPrompt:false,galleryLoaded:false});
+          s.item=null;ctx.notice('Guardado en galería.');d.busy='';ctx.go('gallery');
+        });
       }
       ctx.render();
     };

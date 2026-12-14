@@ -61,7 +61,7 @@ import {sql, type Kysely} from "kysely";
    const media=sql`SELECT c.id::text,coalesce(c.cp16_title,c.idea) AS name,
      CASE WHEN c.video_url IS NOT NULL THEN 'video' ELSE 'image' END AS type,
      CASE WHEN c.video_url IS NULL AND r.approved_at IS NOT NULL THEN c.id::text END AS "creationId",
-     c.cloned_from::text AS "parentId",c.fb_status AS status`;
+     c.cloned_from::text AS "parentId",c.fb_status AS status,r.motion`;
    const from=sql`FROM comunity_creations c LEFT JOIN comunity_flyer_receipts r ON r.tenant_id=c.tenant_id::text AND r.creation_id=c.id::text WHERE ${filter}`;
    if(operation==='cp16_gallery'){
     const result=await sql`${media} ${from} ORDER BY c.created_at DESC,c.id DESC`.execute(tx);

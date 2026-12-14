@@ -9,6 +9,7 @@ const message=m=>$('status').textContent=m;
 const path=()=> 'tenants/'+id+'/cp16/';
 for(const p of plans){
  const radio=document.querySelector('[name=capacity][value="'+p.capacity+'"]');
+ radio.parentElement.querySelector('span').append(' · '+(p.capacity*2)+' flyers');
  radio.parentElement.insertAdjacentHTML('beforeend','<span class="price">$'+p.mxn.toLocaleString('es-MX')+'<small>MXN / mes</small></span>');
 }
 async function run(fn){

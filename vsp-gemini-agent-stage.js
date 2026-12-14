@@ -58,7 +58,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
   });
 
   // Internal provider, not a public route: credit authority must settle each request.
-  router.generateFlyerImage = async ({idea, aspectRatio = '1:1'}) => {
+  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage}) => {
     if (typeof idea !== 'string' || !idea.trim() || idea.length > 2000 || !['1:1','4:5','9:16','16:9'].includes(aspectRatio))
       throw Object.assign(new Error('INVALID_FLYER_INPUT'), {status:400});
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -84,17 +84,25 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
         }
       } catch { /* Preserve the existing image generation if text refinement is unavailable. */ }
     }
+    const parts=[];
+    if(sourceImage){
+      const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(sourceImage);
+      if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
+      parts.push({inlineData:{mimeType:match[1],data:match[2]}});
+    }
+    parts.push({text:(sourceImage?'Revisa la imagen adjunta según las indicaciones del usuario. Conserva los elementos que no pida cambiar. ':'Genera una imagen de flyer publicitario. ')+
+      'Proporción '+aspectRatio+'. '+idea.trim()+(direction?'\nDirección creativa complementaria; prevalece la solicitud original:\n'+direction:'')});
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({contents:[{parts:[{text:'Genera una imagen de flyer publicitario. Proporción '+aspectRatio+'. '+idea.trim()+(direction?'\nDirección creativa complementaria; prevalece la solicitud original:\n'+direction:'')}]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio}}})
+      body:JSON.stringify({contents:[{parts}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio}}})
     });
-    if(!response.ok) throw Object.assign(new Error('IMAGE_PROVIDER_HTTP_'+response.status),{status:502});
+    if(!response.ok) throw Object.assign(new Error('IMAGE_PROVIDER_HTTP_'+response.status),{status:response.status===429?429:502});
     const data=await response.json();
     const image=data?.candidates?.flatMap(c=>c.content?.parts||[]).find(p=>p.inlineData?.data)?.inlineData;
     if(!image || !['image/png','image/jpeg','image/webp'].includes(image.mimeType) || typeof image.data!=='string' || image.data.length>12000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data))
       throw Object.assign(new Error('INVALID_IMAGE_PROVIDER_RESPONSE'),{status:502});
-    return {mimeType:image.mimeType,base64:image.data};
+    return {mimeType:image.mimeType,base64:image.data,optimizer:direction?'groq':'original'};
   };
 
   router.post('/tenants/:tenantId/creative/animate-5s', async (req, res) => {

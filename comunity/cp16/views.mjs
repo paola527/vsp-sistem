@@ -20,7 +20,7 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  </form></div>`;
  }
  export function planView(s,tiers){
- return `<section class="stack"><h2>Elegir plan</h2><p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${tiers.map(({capacity:n,mxn})=>`<label class="choose"><span>COMUNITY V${n} · $${mxn.toLocaleString("es-MX")} MXN/mes<small>${n} ${n===1?'negocio':'negocios'}</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Continuar con la suscripción</button></form><p class="muted">${s.requestedCapacity?'Plan guardado · COMUNITY V'+s.requestedCapacity+'. Continúa para aplicar tu cupón o renovar.':'Puedes aplicar tu cupón antes de pagar.'}</p>${btn('net','Volver a Redes')}</section>`;
+ return `<section class="stack"><h2>Elegir plan</h2><p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${tiers.map(({capacity:n,mxn})=>`<label class="choose"><span>COMUNITY V${n} · $${mxn.toLocaleString("es-MX")} MXN/mes<small>${n} ${n===1?'negocio':'negocios'} · ${n*2} flyers</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Continuar con la suscripción</button></form><p class="muted">${s.requestedCapacity?'Plan guardado · COMUNITY V'+s.requestedCapacity+'. Continúa para aplicar tu cupón o renovar.':'Puedes aplicar tu cupón antes de pagar.'}</p>${btn('net','Volver a Redes')}</section>`;
  }
  export function enabled(s,tab){
  if(tab==='net')return true;

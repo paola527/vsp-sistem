@@ -453,40 +453,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     return forward(req,res,'action',{payload:{action:'create_brand',tenantId:req.params.tenantId,name:String(req.body?.name||'').trim()}});
   });
   // The image provider is internal; all successful images settle through Floot.
-  app.post(base+'/creative/flyer',authenticate,access,async(req,res)=>{
-    if(req.vspSession.source!=='comunity')return stageFail(res,403,'creative','LIVE_SOURCE_REQUIRED');
-    const b=req.body||{},tenant=current(req),brandId=String(b.brandId||'');
-    const idea=typeof b.idea==='string'?b.idea.trim():'',aspectRatio=b.aspectRatio,requestId=b.requestId;
-    if(!hasBrand(req,brandId)||!idea||idea.length>2000||
-      !['1:1','4:5','9:16','16:9'].includes(aspectRatio)||
-      typeof requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))
-      return stageFail(res,400,'creative','INVALID_FLYER_INPUT');
-    const p=parse(req);
-    const input={tenantId:req.params.tenantId,brandId,requestId,idea,aspectRatio};
-    const lookup=await call('comunity',{operation:'flyer_lookup',session:p.session,...input});
-    if(lookup.status!==200||lookup.data?.ok!==true)return stageFail(res,[400,401,403,409].includes(lookup.status)?lookup.status:502,'creative_lookup',lookup.data?.code||'UPSTREAM_'+lookup.status);
-    if(lookup.data.found)return res.set('Cache-Control','no-store').json({...lookup.data,ok:true,requestId,replayed:true});
-    if(!Number.isInteger(lookup.data.credits)||lookup.data.credits<1)
-      return stageFail(res,409,'creative','INSUFFICIENT_CREDITS');
-    try{
-      const image=await geminiRouter.generateFlyerImage({idea,aspectRatio});
-      const imageUrl='data:'+image.mimeType+';base64,'+image.base64;
-      const result=await call('comunity',{operation:'flyer_commit',session:p.session,...input,imageUrl});
-      if(result.status!==200||result.data?.ok!==true)
-        return stageFail(res,[400,401,403,404,409,429].includes(result.status)?result.status:502,'creative_settlement',result.data?.code||'UPSTREAM_'+result.status);
-      return res.set('Cache-Control','no-store').json({ok:true,id:result.data.id,credits:result.data.credits,imageUrl,requestId,replayed:result.data.replayed===true});
-    }catch(e){
-      return stageFail(res,[400,503].includes(e?.status)?e.status:502,'creative_provider','IMAGE_GENERATION_FAILED');
-    }
-  });
   require('./comunity/stage-video').attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail});
-  for(const op of ['approve','save']){
-    app.post(base+'/creative/flyer/:creationId/'+op,authenticate,access,(req,res)=>{
-      if(req.vspSession.source!=='comunity')return stageFail(res,403,'creative','LIVE_SOURCE_REQUIRED');
-      if(!/^[1-9]\d{0,18}$/.test(req.params.creationId))return stageFail(res,400,'creative','INVALID_CREATION');
-      return forward(req,res,'flyer_'+op,{tenantId:req.params.tenantId,creationId:req.params.creationId});
-    });
-  }
   app.post(base+'/creations',authenticate,access,(req,res)=>{
     if(forbidQa(req,res))return;
     const b=req.body||{};
@@ -633,6 +600,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     return pool;
   };
   const cp16=require('./comunity/cp16-context').mount({app,base,authenticate,access,parse,call,registry:loadRegistry,stageFail,origin:metaOrigin});
+  require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter});
   const creator=require('./comunity/stage-page-creator');
   const checks=require('./comunity/stage-meta-checks');
   const creatorConfig=()=>({appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version:metaVersion()});

@@ -4,6 +4,8 @@ on:
     branches: [comunity-vsp-integration, vsp-copia-mejorada]
     paths:
       - 'comunity/**'
+      - 'floot-comunity/helpers/comunityFlyers.tsx'
+      - 'floot-comunity/flyers.sql'
       - 'floot-comunity/helpers/comunity*Page*.tsx'
       - 'floot-comunity/page-reservations.sql'
       - 'package.json'
@@ -55,7 +57,7 @@ jobs:
       - name: Install isolated DOM and PostgreSQL test dependencies
         run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund jsdom@26.1.0 kysely@0.28.8
       - name: Creator and Floot page capacity in the isolated database
-        run: node --test comunity/stage-creator-postgres.ci.js
+        run: node --test comunity/stage-creator-postgres.ci.js comunity/flyer-postgres.ci.js
       - name: Stage frontend functional DOM checks (no external calls)
         run: node --test comunity/stage-ui-dom.ci.js comunity/stage-creator-ui.ci.js
       - name: Server starts without paid API calls

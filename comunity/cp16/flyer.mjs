@@ -1,0 +1,125 @@
+const messages={
+  SUBSCRIPTION_UNCONFIRMED:'No hay una suscripción activa confirmada. Puedes abrir tus borradores.',
+  FLYER_QUOTA_EXHAUSTED:'Ya guardaste todos los flyers del plan. Tu borrador se conserva.',
+  REVISION_LIMIT:'Ya usaste las cinco revisiones de este flyer.',
+  DRAFT_NOT_CURRENT:'La pieza cambió en otra ventana. Vuelve a abrir el borrador.',
+  CREATION_NOT_FOUND_OR_REPLACED:'Esta versión ya no está disponible. Abre el último borrador.',
+  IMAGE_GENERATION_FAILED:'Gemini no pudo entregar la imagen. No se consumió ningún flyer.',
+  GENERATION_IN_PROGRESS:'Hay una generación en curso. Espera antes de volver a intentarlo.',
+  SUBSCRIPTION_UNAVAILABLE:'No se pudo verificar el plan. Vuelve a intentarlo.'
+};
+export function balance(quota,revisions=0){
+ const info=quota?.plan?quota.plan+' · '+quota.remaining+' de '+quota.limit+' flyers disponibles':
+   quota?messages.SUBSCRIPTION_UNCONFIRMED:'Consultando suscripción…';
+ return info+' · '+(5-revisions)+' de 5 revisiones restantes';
+}
+export function confirmRevision(){
+ return confirm('Si continúas, perderás el diseño actual que no hayas guardado. ¿Deseas continuar?');
+}
+export function studioClient(tenant,brandId,business){
+ const prefix='/api/comunity/tenants/'+encodeURIComponent(tenant)+'/'+(business?'cp16/':'')+'creative/';
+ const query='?brandId='+encodeURIComponent(brandId);
+ let attempt;
+ async function send(path,body){
+  const headers={Accept:'application/json'};
+  if(business)headers['x-cp-business']=business;
+  if(body)headers['Content-Type']='application/json';
+  const r=await fetch(prefix+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',
+   headers,body:body?JSON.stringify({...body,brandId}):undefined,signal:AbortSignal.timeout(body?125000:45000)});
+  const d=await r.json().catch(()=>null);
+  if(!r.ok||!d?.ok)throw Object.assign(Error(messages[d?.code]||({401:'Ingresa para continuar.',403:'Comprueba el negocio y la marca seleccionados.',429:'Espera unos minutos para reintentar.'}[r.status])||'No se pudo completar la operación. Vuelve a intentarlo.'),{code:d?.code,status:r.status});
+  return d;
+ }
+ const piece=async promise=>{
+  const d=await promise;
+  if(!d.id||!Number.isInteger(d.revisions)||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(d.imageUrl))
+   throw Error('No se pudo leer el flyer. Consulta tus borradores.');
+  const img=new Image();img.src=d.imageUrl;
+  await img.decode().catch(()=>{throw Error('Imagen no válida. Se conserva la vista anterior.')});
+  return {...d,id:String(d.id),url:d.imageUrl,type:'image',name:d.idea||'Flyer',tenant};
+ };
+ return {
+  list:()=>send('flyer/drafts'+query),
+  recover:id=>piece(send('flyer/'+encodeURIComponent(id)+query)),
+  async generate(idea,aspectRatio,parentId){
+   const signature=JSON.stringify([idea,aspectRatio,parentId]);
+   if(attempt?.signature!==signature)attempt={signature,requestId:crypto.randomUUID()};
+   const data=await piece(send('flyer',{idea,aspectRatio,parentId,requestId:attempt.requestId}));
+   attempt=null;
+   return data;
+  },
+  approve:item=>send('flyer/'+item.id+'/approve',{}),
+  async save(item,name){
+   if(!item.approved)await this.approve(item);
+   return send('flyer/'+item.id+'/save',{motion:item.motion,name});
+  },
+  gallery:()=>send('gallery'),
+  source:id=>send('gallery/'+encodeURIComponent(id)),
+  upload:(item,name)=>send('gallery',{requestId:item.requestId??=crypto.randomUUID(),url:item.url,name})
+ };
+}
+
+// Local five-second reveal. Persist the effect with its source, never a second billable piece.
+export async function animate(url,host){
+ const img=new Image();img.src=url;await img.decode();
+ if(!host.isConnected)return;
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+ const scale=Math.min(1,1280/Math.max(img.width,img.height));
+ canvas.width=Math.max(2,Math.round(img.width*scale/2)*2);
+ canvas.height=Math.max(2,Math.round(img.height*scale/2)*2);
+ const w=canvas.width,h=canvas.height;
+ canvas.setAttribute('aria-label','Animación local del flyer de cinco segundos');
+ const status=document.createElement('small');status.textContent='Creando animación local de 5 s…';
+ host.replaceChildren(canvas,status);
+ const mime=globalThis.MediaRecorder&&canvas.captureStream&&['video/mp4','video/webm;codecs=vp8','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+ let stream,recorder;
+ const chunks=[];
+ try{
+  if(mime){
+   stream=canvas.captureStream(25);
+   recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:3500000});
+   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+   recorder.start();
+  }
+ }catch{recorder=null;stream?.getTracks().forEach(t=>t.stop())}
+ const start=performance.now();
+ await new Promise(resolve=>{
+  function frame(now){
+   const p=Math.max(0,Math.min(1,(now-start)/5000));
+   ctx.fillStyle='#122036';ctx.fillRect(0,0,w,h);
+   ctx.drawImage(img,0,0,w,h);
+   if(p<.32){
+    ctx.fillStyle='#122036';
+    for(let i=0;i<8;i++){
+     const a=Math.max(0,1-(p-i*.015)/.21);
+     if(a>0)ctx.fillRect(i*w/8,0,Math.ceil(w/8),h*Math.min(1,a**3));
+    }
+   }
+   if(p>.27&&p<.85){
+    const x=(p-.27)/.58*2.1*w-w*.65;
+    const light=ctx.createLinearGradient(x,0,x+w*.32,h*.08);
+    light.addColorStop(0,'#ffffff00');light.addColorStop(.5,'#ffffff40');light.addColorStop(1,'#ffffff00');
+    ctx.fillStyle=light;ctx.fillRect(0,0,w,h);
+   }
+   if(p<1&&canvas.isConnected)requestAnimationFrame(frame);else resolve();
+  }
+  requestAnimationFrame(frame);
+ });
+ if(recorder?.state==='recording')await new Promise(resolve=>{recorder.onstop=resolve;recorder.stop()});
+ stream?.getTracks().forEach(t=>t.stop());
+ if(!canvas.isConnected)return;
+ status.textContent='Animación local · 5 segundos · sin cargos externos';
+ if(chunks.length){
+  const file=new Blob(chunks,{type:mime.split(';')[0]}),link=document.createElement('a');
+  const ext=mime.startsWith('video/mp4')?'mp4':'webm';
+  link.download='flyer-5s.'+ext;link.textContent='Descargar '+ext.toUpperCase();
+  const reader=new FileReader();
+  reader.onload=()=>{
+   if(!canvas.isConnected)return;
+   const video=document.createElement('video');video.src=link.href=reader.result;
+   video.controls=true;video.playsInline=true;video.muted=true;
+   canvas.replaceWith(video);host.append(link);
+  };
+  reader.readAsDataURL(file);
+ }
+}
