@@ -15,8 +15,8 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  ${s.register&&!reset?'<label>Nombre del negocio<input name="name" required minlength="2" maxlength="140" autocomplete="organization"></label>':''}
  ${confirm?'<label>Código de ocho dígitos<input name="code" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="one-time-code"></label>':''}
  ${s.screen==='reset'?'':`<label>${confirm?'Nueva contraseña':'Contraseña'}<input name="password" type="password" required ${s.register||confirm?'minlength="12" maxlength="256" autocomplete="new-password" placeholder="Mínimo 12 caracteres"':'maxlength="1024" autocomplete="current-password"'}></label>`}
- ${reset?`<button class="primary">${confirm?'Guardar contraseña':'Enviar código'}</button>${btn('access','Volver al acceso','ArrowLeft')}`:`<label class="checked"><input type="checkbox" name="new" ${s.register?'checked':''}>Es mi primera vez en COMUNITY VSP®</label>
- <div class="grid3"><button class="primary">${s.register?'Crear cuenta':'Ingresar'}</button>${btn('reset','¿Olvidaste tu contraseña?')}</div>`}
+ ${reset?`<button class="primary">${confirm?'Guardar contraseña':'Enviar código'}</button>${btn('access','Volver al acceso','ArrowLeft')}`:`<label class="checked"><input type="checkbox" name="new" ${s.register?'checked':''}>Registrarme y elegir plan</label>
+ <div class="grid3"><button class="primary">${s.register?'Crear cuenta y continuar':'Ingresar'}</button>${btn('reset','¿Olvidaste tu contraseña?')}</div>`}
  </form></div>`;
  }
  export function enabled(s,tab){
