@@ -1,0 +1,232 @@
+import {esc,icon,btn,networks,labels} from './ui.mjs';
+
+const views = [
+  ['post','Publicación','FileText'], ['story','Historia','CircleDashed'], ['reel','Reel','Clapperboard'],
+  ['video','Video','Video'], ['schedule','Programadas','CalendarDays'], ['drafts','Borradores','Files'],
+  ['published','Publicadas','Send'], ['campaign','Campañas','Megaphone'], ['stats','Estadísticas','ChartColumn']
+];
+const steps = [
+  ['goal','Objetivo','Target'], ['content','Contenido','Image'], ['audience','Público','Users'],
+  ['location','Ubicación','MapPin'], ['networks','Plataformas','Share2'], ['budget','Presupuesto','Wallet'],
+  ['duration','Duración','CalendarDays'], ['payment','Pago','CreditCard'], ['review','Revisión','ClipboardCheck']
+];
+const zones = ['America/Merida','America/Mexico_City','America/Cancun','America/Monterrey','America/Tijuana','UTC'];
+const goals = ['Más mensajes','Más visitas','Más interacciones','Más clientes potenciales','Mayor reconocimiento','Más ventas'];
+const freq = [['once','Una sola vez'],['daily','Diariamente'],['weekly','Semanalmente'],['monthly','Mensualmente']];
+const pad = v => String(v).padStart(2,'0');
+const money = n => new Intl.NumberFormat('es-MX',{style:'currency',currency:'MXN',currencyDisplay:'code'}).format(n);
+const option = (v,label,current) => `<option value="${esc(v)}"${String(v)===String(current)?' selected':''}>${esc(label)}</option>`;
+const options = (pairs,current) => pairs.map(([v,l])=>option(v,l,current)).join('');
+const numbers = (start,count,value) => Array.from({length:count},(_,i)=>option(i+start,pad(i+start),value)).join('');
+const media = (s,p) => (s.items||[]).find(it=>String(it.id)===p.mediaId);
+const destinations = s => (s.accounts||[]).filter(a=>networks.includes(a.platform));
+const destinationKey = a => a.platform+':'+a.accountId;
+const label = a => labels[a.platform]+' · '+a.name;
+const choice = (field,title,opts) => `<label>${title}<select data-pfield="${field}">${opts}</select></label>`;
+const field = (p,k,title,attrs='') => `<label>${title}<input data-pfield="${k}" value="${esc(p[k])}" ${attrs}></label>`;
+
+function parts(d,timeZone) {
+  const dt = new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const {year,month,day,hour,minute} = Object.fromEntries(dt.formatToParts(d).map(x=>[x.type,x.value]));
+  return {date:year+'-'+month+'-'+day, clock:hour+':'+minute};
+}
+function initialize(s) {
+  const today = parts(new Date(),zones[0]).date;
+  const p = s.pauta ||= {
+    view:'',section:'',mediaId:'',type:'post',text:'',targets:[],date:today,zone:zones[0],
+    hour:'9',minute:'0',period:'AM',frequency:'once',rows:[],
+    goal:'',audience:'auto',min:'18',max:'65',gender:'Todos',interests:'',
+    location:'',radius:'10',places:[],budget:'',days:'1',start:'',account:''
+  };
+  if (['publish','schedule','campaign'].includes(s.intent)) {
+    p.view = s.intent==='publish' ? 'post' : s.intent;
+    p.type = 'post';
+    p.section = '';
+    p.mediaId = String(s.item?.id??'');
+    // Never silently select multiple accounts for a single platform choice.
+    const available=destinations(s);
+    p.targets=available.filter(a=>s.studio?.targets?.includes(a.platform) &&
+      available.filter(x=>x.platform===a.platform).length===1).map(destinationKey);
+    s.intent = null;
+  }
+  if (!media(s,p)) p.mediaId='';
+  p.targets=p.targets.filter(key=>destinations(s).some(a=>destinationKey(a)===key));
+  return p;
+}
+function grid(list,current,kind,disabled=false) {
+  return `<div class="grid3 pa-tiles">${list.map(([key,title,glyph])=>
+    btn('pa-'+kind+'-'+key,title,glyph,key===current,disabled)).join('')}</div>`;
+}
+function content(s,p) {
+  const item=media(s,p);
+  const preview=item && /^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(item.url);
+  return `<div class="pa-piece">${preview ? (item.type==='video'
+    ? `<video preload="metadata" playsinline controls src="${esc(item.url)}"></video>`
+    : `<img src="${esc(item.url)}" alt="">`) : ''}
+    ${choice('mediaId','Contenido de Galería',option('',s.items?.length?'Selecciona una pieza':'Sin piezas guardadas',p.mediaId)+
+      (s.items||[]).map(v=>option(v.id,v.name,p.mediaId)).join(''))}</div>`;
+}
+function targets(s,p) {
+  const choices=destinations(s).map(a=>{
+    const key=destinationKey(a);
+    return `<label><input type="checkbox" data-ptarget="${esc(key)}" ${p.targets.includes(key)?'checked':''}>${esc(label(a))}</label>`;
+  });
+  return `<div class="pa-targets" role="group" aria-label="Destinos autorizados">${choices.join('')||
+    '<span class="muted">No hay destinos verificados para este negocio.</span>'}</div>`;
+}
+function caption(p) {
+  return `<label>Texto de publicación<textarea rows="3" data-pfield="text">${esc(p.text)}</textarea></label>`;
+}
+
+// Preserve the Monday-first grid and per-day counts of the existing STAGE calendar.
+// Use the selected IANA zone for event labels, UTC only for date arithmetic.
+function calendar(p) {
+  const [year,month] = p.date.split('-').map(Number);
+  const first = new Date(Date.UTC(year,month-1,1)), offset = (first.getUTCDay()+6)%7;
+  const stamp = (date,opts) => date.toLocaleDateString('es-MX',{...opts,timeZone:'UTC'});
+  const days = new Date(Date.UTC(year,month,0)).getUTCDate();
+  const today = parts(new Date(),p.zone).date;
+  const counts = new Map(), records = [];
+  for (const row of p.rows) {
+    if (!row.scheduledAt || !Number.isFinite(Date.parse(row.scheduledAt))) continue;
+    const {date,clock}=parts(new Date(row.scheduledAt),p.zone);
+    counts.set(date,(counts.get(date)||0)+1);
+    if (date===p.date) records.push(`<li><time>${clock}</time> ${esc(row.title)} · ${esc(row.network)}</li>`);
+  }
+  const cells = Array.from({length:days},(_,i)=>{
+    const date = p.date.slice(0,8)+pad(i+1), n=counts.get(date);
+    return `<button type="button" data-pday="${date}" aria-pressed="${date===p.date}"${date===today?' aria-current="date"':''}
+      class="${date===p.date?'selected':''}">${i+1}${n?`<small>${n}</small>`:''}</button>`;
+  });
+  return `<div class="box stack pa-calendar">
+    <div class="pa-head"><button type="button" data-pmonth="-1" aria-label="Mes anterior">${icon('ChevronLeft',20)}</button>
+      <strong aria-live="polite">${stamp(first,{month:'long',year:'numeric'})}</strong>
+      <button type="button" data-pmonth="1" aria-label="Mes siguiente">${icon('ChevronRight',20)}</button></div>
+    <div class="pa-month">${['L','M','M','J','V','S','D'].map(d=>'<span>'+d+'</span>').join('')}
+      ${'<span></span>'.repeat(offset)}${cells.join('')}</div>
+    <strong>${stamp(new Date(p.date+'T00:00:00Z'),{weekday:'long',day:'numeric',month:'long'})}</strong>
+    ${records.length?`<ul>${records.join('')}</ul>`:''}
+    </div>`;
+}
+function timing(p) {
+  return `<div class="grid2">
+    ${field(p,'date','Fecha de publicación','type="date" required')}
+    ${choice('zone','Zona horaria',options(zones.map(z=>[z,z==='America/Merida'?'Mérida, Yucatán · America/Merida':z]),p.zone))}
+    </div><div class="pa-time">
+    ${choice('hour','Hora',numbers(1,12,p.hour))}
+    ${choice('minute','Minutos',numbers(0,60,p.minute))}
+    ${choice('period','AM/PM',options([['AM','AM'],['PM','PM']],p.period))}
+    </div>${choice('frequency','Frecuencia',options(freq,p.frequency))}`;
+}
+function composer(s,p) {
+  const schedule = p.view==='schedule';
+  const incompatible = ['video','reel'].includes(p.type) && media(s,p)?.type==='image';
+  return `${schedule?calendar(p):''}<div class="box stack">
+    ${content(s,p)}
+    ${schedule?choice('type','Tipo de publicación',options(views.slice(0,4),p.type)):''}
+    ${incompatible?'<p class="notice">Este formato requiere un video.</p>':''}
+    ${targets(s,p)}${caption(p)}${schedule?timing(p):''}
+    <button class="primary" type="button" disabled>${schedule?'Guardar programación':'Publicar ahora'}</button>
+    <span class="muted">Envío pendiente de autorización y validación del servicio.</span></div>`;
+}
+function estimate(p) {
+  return +p.budget>0 && Number.isInteger(+p.days) && +p.days>0 ? money(+p.budget * +p.days) : '—';
+}
+function review(s,p) {
+  const rows = [
+    ['Objetivo',p.goal],['Contenido',media(s,p)?.name],['Texto',p.text],
+    ['Público',p.audience==='auto'?'Automático Advantage+':`${p.min}–${p.max} años · ${p.gender} · ${p.interests}`],
+    ['Ubicación',p.places.map(({name,radius})=>name+' ('+radius+' km)').join(', ')],
+    ['Plataformas',destinations(s).filter(a=>p.targets.includes(destinationKey(a))).map(label).join(', ')],
+    ['Presupuesto diario',+p.budget>0?money(+p.budget):''],['Inicio',p.start],['Días',p.days],
+    ['Total estimado',estimate(p)],['Cuenta publicitaria',p.account]
+  ];
+  return `<dl class="pa-review">${rows.map(([k,v])=>`<dt>${k}</dt><dd>${esc(v||'Pendiente')}</dd>`).join('')}</dl>
+    <p class="notice">Revisión de borrador. No se harán cargos ni se activará la campaña.</p>`;
+}
+function campaignSection(s,p) {
+  switch (p.section) {
+    case 'goal': return choice('goal','Objetivo de Meta',option('','Selecciona un objetivo',p.goal)+options(goals.map(g=>[g,g]),p.goal));
+    case 'content': return caption(p);
+    case 'audience': return choice('audience','Público',options([['auto','Automático Advantage+'],['manual','Personalizado']],p.audience))+
+      (p.audience==='manual'?`<div class="grid2">${field(p,'min','Edad mínima','type="number" min="18" max="100"')}
+        ${field(p,'max','Edad máxima','type="number" min="18" max="100"')}</div>
+        ${choice('gender','Género',options(['Todos','Mujeres','Hombres'].map(g=>[g,g]),p.gender))}
+        ${field(p,'interests','Intereses')}`:'');
+    case 'location': return `<div class="grid2">
+        ${field(p,'location','Ubicación','type="search" placeholder="Ciudad o región"')}
+        ${field(p,'radius','Radio (km)','type="number" min="1" step="1"')}</div>
+      ${btn('pa-add','Agregar ubicación','MapPin')}
+      ${p.places.map(({name,radius},i)=>`<div class="row">${esc(name)} · ${esc(radius)} km
+        <button type="button" data-premove="${i}" aria-label="Quitar ${esc(name)}">${icon('X',18)}</button></div>`).join('')}
+      <span class="muted">Las ubicaciones deben verificarse con el proveedor.</span>`;
+    case 'networks': return targets(s,p);
+    case 'budget': return `${field(p,'budget','Presupuesto diario (MXN)','type="number" min="1" step="0.01"')}
+      <output data-ptotal>${estimate(p)}</output><span class="muted">Total estimado para ${esc(p.days)} días. El alcance depende del proveedor.</span>`;
+    case 'duration': return `<div class="grid2">${field(p,'start','Fecha de inicio','type="date"')}
+      ${field(p,'days','Duración en días','type="number" min="1" step="1"')}</div>
+      <output data-ptotal>${estimate(p)}</output>`;
+    case 'payment': return `${field(p,'account','ID de cuenta publicitaria','autocomplete="off"')}
+      <span class="muted">El pago se gestiona con el proveedor. No ingreses datos bancarios.</span>`;
+    case 'review': return review(s,p);
+    default: return '';
+  }
+}
+function campaign(s,p) {
+  const ready = !!media(s,p);
+  return `${content(s,p)}${ready?'':'<p class="muted">Selecciona contenido para configurar la campaña.</p>'}
+    ${grid(steps,p.section,'step',!ready)}
+    ${ready && p.section ? `<div class="box stack">${campaignSection(s,p)}</div>` : ''}`;
+}
+export function pautar(s) {
+  const p = initialize(s);
+  let body='';
+  if (views.slice(0,5).some(([name])=>name===p.view)) body = composer(s,p);
+  else if (p.view==='campaign') body = campaign(s,p);
+  else if (p.view) body = '<p class="muted">Consulta pendiente de validación para el negocio activo.</p>';
+  return `<section class="pa stack" aria-label="Pautar">${grid(views,p.view,'view')}${body}</section>`;
+}
+export function bindPautar(root,s,ctx) {
+  const el = root.querySelector('.pa');
+  if (!el) return;
+  const p = s.pauta;
+  for (const input of el.querySelectorAll('[data-pfield]')) {
+    const key=input.dataset.pfield;
+    input.oninput=()=>{
+      if (key!=='date') p[key]=input.value;
+      if (key==='budget'||key==='days') el.querySelector('[data-ptotal]').textContent=estimate(p);
+    };
+    input.onchange=()=>{
+      if (key==='date' && !/^\d{4}-\d{2}-\d{2}$/.test(input.value)) { input.value=p.date; return; }
+      p[key]=input.value;
+      if (['date','zone','mediaId','type','audience'].includes(key)) ctx.render();
+    };
+  }
+  for (const box of el.querySelectorAll('[data-ptarget]')) {
+    box.onchange=()=>{ p.targets=[...el.querySelectorAll('[data-ptarget]:checked')].map(b=>b.dataset.ptarget); };
+  }
+  el.onclick=e=>{
+    const button=e.target.closest('button');
+    if (!button || button.disabled) return;
+    const {action='',pmonth,pday,premove} = button.dataset;
+    if (action.startsWith('pa-view-')) {
+      p.view=action.slice(8);
+      if (views.slice(0,4).some(([name])=>name===p.view)) p.type=p.view;
+    } else if (action.startsWith('pa-step-')) p.section=action.slice(8);
+    else if (pmonth) {
+      const [year,month]=p.date.split('-').map(Number);
+      p.date=new Date(Date.UTC(year,month-1+Number(pmonth),1)).toISOString().slice(0,10);
+    } else if (pday) p.date=pday;
+    else if (premove!=null) p.places.splice(Number(premove),1);
+    else if (action==='pa-add') {
+      const name=p.location.trim(), radius=Number(p.radius);
+      if (!name || !Number.isSafeInteger(radius) || radius<1) return ctx.notice('Escribe una ubicación y un radio válido.');
+      const place=p.places.find(v=>v.name.toLowerCase()===name.toLowerCase());
+      if (place) place.radius=radius;
+      else p.places.push({name,radius});
+      p.location='';
+    } else return;
+    ctx.render();
+  };
+}

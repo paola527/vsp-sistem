@@ -1,0 +1,88 @@
+import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
+ export const tabs=[['net','Redes','Share2'],['business','Mis negocios','Store'],['active','Negocio activo','Building2'],['ads','Publicidad','Megaphone'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']];
+ export function welcome(){
+ return `<canvas width="500" height="500" role="img" aria-label="Planeta digital en movimiento"></canvas>
+ <a class="cta" href="/cp-ui-16#acceso" target="_top"><span class="wave">${icon('Hand',29)}</span>Regístrate o ingresa</a>
+ <div class="socials">Publica en tus redes sociales<div class="row">${networks.slice(0,4).map(p=>`<i>${logo(p,27)}</i>`).join('')}</div></div>`;
+ }
+ export function access(s){
+ const confirm=s.screen==='confirm', reset=confirm||s.screen==='reset';
+ return `<div class="stack access">
+ <h1>${reset?'Recupera tu contraseña':s.register?'Crea tu cuenta':'Ingresa a tu cuenta'}</h1>
+ ${confirm?'<p class="muted">Si el correo está registrado, revisa tu bandeja de entrada e ingresa el código que recibiste.</p>':''}
+ <form id="access" class="stack">
+ <label>Correo electrónico<input required name="email" type="email" autocomplete="email" maxlength="254" value="${esc(s.email)}" ${confirm?'readonly':''}></label>
+ ${s.register&&!reset?'<label>Nombre del negocio<input name="name" required minlength="2" maxlength="140" autocomplete="organization"></label>':''}
+ ${confirm?'<label>Código de ocho dígitos<input name="code" required pattern="[0-9]{8}" maxlength="8" inputmode="numeric" autocomplete="one-time-code"></label>':''}
+ ${s.screen==='reset'?'':`<label>${confirm?'Nueva contraseña':'Contraseña'}<input name="password" type="password" required ${s.register||confirm?'minlength="12" maxlength="256" autocomplete="new-password" placeholder="Mínimo 12 caracteres"':'maxlength="1024" autocomplete="current-password"'}></label>`}
+ ${reset?`<button class="primary">${confirm?'Guardar contraseña':'Enviar código'}</button>${btn('access','Volver al acceso','ArrowLeft')}`:`<label class="checked"><input type="checkbox" name="new" ${s.register?'checked':''}>Es mi primera vez en COMUNITY VSP®</label>
+ <div class="grid3"><button class="primary">${s.register?'Crear cuenta':'Ingresar'}</button>${btn('reset','¿Olvidaste tu contraseña?')}</div>`}
+ </form></div>`;
+ }
+ export function enabled(s,tab){
+ if(tab==='net')return true;
+ if(!s.accounts.length)return false;
+ if(tab==='business')return true;
+ if(tab==='active')return !!s.choices.length;
+ return !!s.active && s.choices.some(b=>b.key===s.active.key);
+ }
+ export function panel(s){
+ const row=items=>items.map(([key,label,glyph])=>key==='active'&&!s.active?
+ '<button type="button" data-action="active" aria-label="Negocio activo" '+(enabled(s,key)?'>':'disabled>')+'</button>':
+ btn(key,key==='active'?s.active.name:label,glyph,s.screen===key,!enabled(s,key))).join('');
+ return `<nav id="panel" class="stack" aria-label="Panel principal"><div class="grid3">${row(tabs.slice(0,3))}</div><div class="grid4">${row(tabs.slice(3))}</div></nav>`;
+ }
+ export function networkView(s){
+ const t=s.tenant;
+ const picker=(name,label,list,selected)=>`<label>${label}<select name="${name}">${list.map(o=>`<option value="${esc(o.id)}" ${String(o.id)===String(selected)?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label>`;
+ return `<section class="stack">
+ ${s.tenants.length>1?picker('tenant','Cuenta de trabajo',s.tenants,t?.id):''}
+ ${t?.brands?.length>1?picker('brand','Marca',t.brands,s.brand):''}
+ ${!t||!t.brands?.length?`<form class="stack" id="onboard"><label>${t?'Nombre de tu marca':'Nombre de tu negocio'}<input name="name" minlength="2" maxlength="100" required></label><button class="primary">Guardar</button></form>`:''}
+ <div class="box">${networks.map(platform=>{
+ const entry=s.registry?.find(n=>n.platform===platform),accounts=entry?.accounts||[],valid=accounts.some(x=>x.validity==='identity_verified');
+ return `<div class="netrow stack">
+ <div class="row between"><div class="row">${logo(platform,28)}<strong>${labels[platform]}</strong></div>
+ <div class="row">${btn('connect-'+platform,valid?'Administrar':'Enlazar','',false,!t||s.loading||!entry||(!valid&&entry.linkAvailable===false))}
+ ${valid?`<span class="valid" aria-label="Conexión verificada">${icon('CircleCheck',24)}</span>`:''}</div></div>
+ ${entry?.linkAvailable===false&&!valid?'<small>Autorización del proveedor pendiente.</small>':''}
+ ${s.manage===platform?`<div class="stack">${accounts.map((a,i)=>`<div class="row between"><span>${esc(a.name)} <small>${a.validity==='identity_verified'?'Verificada':'Sin verificar'}</small></span>
+ ${btn('unlink-'+i,'Desenlazar','Unlink',false,t?.role!=='owner')}</div>`).join('')}
+ ${btn('authorize-'+platform,'Enlazar','Link2',false,entry?.linkAvailable===false)}</div>`:''}</div>`;
+ }).join('')}</div>
+ ${s.loading?'<p role="status">Verificando conexiones…</p>':s.accounts.length?'':`<p class="muted">Enlaza una red para elegir tus negocios.</p>`}
+ ${s.registry?btn('verify','Verificar conexiones','RefreshCw',false,s.loading):''}
+ </section>`;
+ }
+ export function businessView(s){
+ const many=s.limit!==1, change=s.screen==='active';
+ const options=change?s.choices:s.options;
+ return `<form class="stack" id="${change?'active':'choose'}">
+ <p>${change||!many?'Seleccione el negocio con el que va a trabajar.':'Seleccione los negocios con los que va a trabajar.'}</p>
+ <p class="muted">${esc(s.plan)} · ${s.limit===Infinity?'Sin límite de negocios':s.limit?`${s.limit} negocio${many?'s':''}`:'Cupo por confirmar'}</p>
+ ${options.map((v,i)=>`<label class="choose">${logo(v.platform)}<span>${esc(v.name)}<small>${labels[v.platform]}</small></span>
+ <input type="${change||!many?'radio':'checkbox'}" name="choice" value="${i}" ${change?s.active?.key===v.key?'checked':'':s.choices.some(b=>b.key===v.key)?'checked':''}></label>`).join('')}
+ ${options.length?`<button class="primary" ${!s.limit?'disabled':''}>Confirmar selección</button>`:'<p class="muted">No hay páginas o cuentas validadas para seleccionar.</p>'}
+ ${change&&s.choices.length<s.limit?btn('business','Agregar negocio','Plus'):''}</form>`;
+ }
+ export function agentView(s){
+ const a=s.agent||{};
+ return `<section class="stack"><p class="muted">Capacita al agente de la página seleccionada y prueba sus respuestas sin enviar mensajes.</p>
+ <form id="training" class="stack">
+ <label>Página autorizada<select name="page">${s.accounts.map((v,i)=>`<option value="${i}" ${i===s.page?'selected':''}>${labels[v.platform]} · ${esc(v.name)}</option>`).join('')}</select></label>
+ ${[['business_profile','Perfil del negocio'],['catalog_and_prices','Catálogo y precios'],['faq_and_rules','Preguntas frecuentes e instrucciones']].map(([k,l])=>`<label>${l}<textarea name="${k}" maxlength="8000">${esc(a[k])}</textarea></label>`).join('')}
+ <div class="fields"><label>Tono<input name="tone" maxlength="120" value="${esc(a.tone||'Amable y directo')}" required></label>
+ <label>Respuestas diarias<input type="number" min="1" max="1000" name="daily_reply_limit" value="${esc(a.daily_reply_limit??150)}" required></label></div>
+ <label>Contacto para atención personal<input name="whatsapp_handoff" maxlength="250" value="${esc(a.whatsapp_handoff)}"></label>
+ <label class="checked"><input type="checkbox" name="activate" ${a.enabled?'checked':''}>Activar respuestas de la página</label>
+ <button class="primary">Guardar y vincular</button></form>
+ <form id="simulator" class="box stack"><h3>Simulador</h3><label>Mensaje de prueba<textarea name="message" required maxlength="2000"></textarea></label><button>Simular respuesta</button><output>${esc(s.response)}</output></form></section>`;
+ }
+ export function menu(s){
+ const list=s.signed?[['profile','Mi cuenta','UserRound'],['settings','Configuración','Settings'],['password','Seguridad y contraseña','LockKeyhole'],['plans','Planes de crédito','CreditCard']]:[];
+ return `<div class="stack"><div class="row between"><h2>Menú</h2><button type="button" id="close" aria-label="Cerrar">${icon('X')}</button></div>
+ <nav class="stack">${list.map(a=>btn(...a)).join('')}
+ <a href="/privacy.html" target="_blank" rel="noopener">${icon('ShieldCheck')}Aviso de privacidad</a>
+ <a href="/terms.html" target="_blank" rel="noopener">${icon('BookOpen')}Términos</a>
+ ${btn('help','Ayuda y soporte','CircleHelp')}${btn('about','Acerca de','Info')}${s.signed?btn('logout','Cerrar sesión','LogOut'):''}</nav></div>`;
+ }
