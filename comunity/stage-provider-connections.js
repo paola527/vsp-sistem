@@ -152,7 +152,7 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
   try{
    const pool=await stateStore();await ensure(pool);
    const start=providers[p].begin(config);
-   await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier,...(p==='tiktok'?{configBinding:tiktokConfigBinding(config)}:{})})]);
+   await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier,...(req.body?.interface==='cp16'?{cp16:true}:{}),...(p==='tiktok'?{configBinding:tiktokConfigBinding(config)}:{})})]);
    return res.set('Cache-Control','no-store').json(p==='whatsapp'?{ok:true,state:start.state,embedded:start.embedded}:{ok:true,authUrl:start.url});
   }catch{return fail(res,503,'STATE_STORAGE_UNAVAILABLE')}
  });
@@ -196,7 +196,7 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
     }
     throw e;
    }
-   return res.redirect(303,'/#comunity');
+   return res.redirect(303,ctx.cp16===true?'/cp-ui-16#redes':'/#comunity');
   }catch{return fail(res,502,'AUTHORIZATION_OR_DISCOVERY_FAILED')}
  });
 }

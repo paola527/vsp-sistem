@@ -157,6 +157,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const tenants=r.data.tenants.slice();
     if(p.source==='qa'&&!tenants.some(t=>String(t.id)==='qa-ommi-001'))tenants.push({id:'qa-ommi-001',name:'Ommi — Agente QA',brands:[],pages:[{fbPageId:'qa-ommi-001',pageName:'Ommi — Agente QA'}],creations:[]});
     req.vspSession={tenantId:null,role:r.data.role==='super_admin'?'super_admin':'tenant',roleAuthority:r.data.roleAuthority==='floot'?'floot':null,source:p.source,tenants};
+    req.vspSession.viewer=typeof r.data.viewer==='string'?r.data.viewer.slice(0,140):null;
     req.vspToken=getToken(req);
     next();
   }
@@ -331,7 +332,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       return res.set('Cache-Control','no-store').json({ok:true,alreadyLoggedOut:r.status===401});
     return stageFail(res,502,'logout','UPSTREAM_SESSION_REVOCATION_UNCONFIRMED');
   });
-  app.get('/api/comunity/tenants',authenticate,(req,res)=>res.json({ok:true,tenants:req.vspSession.tenants}));
+  app.get('/api/comunity/tenants',authenticate,(req,res)=>res.json({ok:true,tenants:req.vspSession.tenants,...(req.vspSession.viewer?{viewer:req.vspSession.viewer}:{})}));
   for(const key of ['brands','pages','creations']) {
     app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,(req,res)=>{
       if(key==='creations'&&req.vspSession.source==='comunity')return forward(req,res,'flyer_gallery',{tenantId:req.params.tenantId});
@@ -387,17 +388,16 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     return forward(req,res,'meta_inventory',{tenantId:req.params.tenantId});
   });
   // Unified read model over existing Floot records; never expose credential material.
-  app.get(base+'/network-registry',authenticate,access,async(req,res)=>{
-    if(forbidQa(req,res))return;
+  async function loadRegistry(req,verify){
     const p=parse(req),tenantId=String(req.params.tenantId);
     try {
       const [inventory,ig]=await Promise.all(['meta_inventory','instagram_list'].map(operation=>call(p.source,{operation,session:p.session,tenantId})));
       for(const r of [inventory,ig])if(r.status!==200||r.data?.ok!==true)
-        return stageFail(res,[401,403].includes(r.status)?r.status:502,'network_registry','UPSTREAM_'+r.status);
+        return {error:'UPSTREAM_'+r.status,status:[401,403].includes(r.status)?r.status:502};
       const {networkRegistry,authorizedInstagram}=require('./comunity/stage-network-registry');
       const instagram=authorizedInstagram(inventory.data,ig.data.instagram);
       const registry=networkRegistry(tenantId,inventory.data,ig.data.instagram);
-      if(req.query.verify==='1'){
+      if(verify){
         // Verification uses only encrypted credentials already bound to this authorized tenant.
         let credentials=null;
         try{
@@ -408,9 +408,15 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         if(credentials)await require('./comunity/stage-network-validity').verifyRegistry({registry,instagram,credentials,unseal,request:fetch,version:metaVersion()});
         else for(const n of registry.networks)for(const a of n.accounts)a.validity='unconfirmed';
       }
-      await require('./comunity/stage-provider-connections').extendRegistry({registry,pool:app.locals.vspQaPool,seal,unseal,enabled:metaSecret.length>=32,verify:req.query.verify==='1'});
-      return res.set('Cache-Control','no-store').json({ok:true,...registry});
-    }catch{return stageFail(res,502,'network_registry','INVENTORY_UNAVAILABLE')}
+      await require('./comunity/stage-provider-connections').extendRegistry({registry,pool:app.locals.vspQaPool,seal,unseal,enabled:metaSecret.length>=32,verify:verify});
+      return {registry,inventory:inventory.data,instagram};
+    }catch{return {error:'INVENTORY_UNAVAILABLE',status:502}}
+  }
+  app.get(base+'/network-registry',authenticate,access,async(req,res)=>{
+    if(forbidQa(req,res))return;
+    const result=await loadRegistry(req,req.query.verify==='1');
+    if(result.error)return stageFail(res,result.status,'network_registry',result.error);
+    return res.set('Cache-Control','no-store').json({ok:true,...result.registry});
   });
   app.post(base+'/meta-page-selection',authenticate,access,async(req,res)=>{
     if(req.vspSession.source!=='comunity')return stageFail(res,403,'pages','QA_META_DISABLED');
@@ -626,6 +632,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     await creator.ensureStore(pool);
     return pool;
   };
+  const cp16=require('./comunity/cp16-context').mount({app,base,authenticate,access,parse,call,registry:loadRegistry,stageFail,origin:metaOrigin});
   const creator=require('./comunity/stage-page-creator');
   const checks=require('./comunity/stage-meta-checks');
   const creatorConfig=()=>({appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version:metaVersion()});
@@ -672,7 +679,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const creatorBrowser=creatorOptIn?crypto.randomBytes(32).toString('hex'):'';
     const ctx={session:parse(req).session,source:'comunity',tenantId:String(tenant.id),
       browserHash:creatorOptIn?presence.sessionKey(creatorBrowser):undefined,
-      brandId:String(brand.id),issued:Date.now(),presenceConsent:req.body?.presenceConsent===true};
+      brandId:String(brand.id),issued:Date.now(),cp16:req.body?.interface==='cp16',presenceConsent:req.body?.presenceConsent===true};
     try{
       const pool=await stateStore();
       if(creatorOptIn){
@@ -825,6 +832,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       }catch{trace('meta_presence',503,'CREATOR_GRANT_NOT_STORED')}
     }
     if(firstLogin)setCookie(res,{source:'comunity',session:context.session});
+    if(context.cp16===true)return res.redirect(303,'/cp-ui-16#redes');
     const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
       .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas disponibles para elegir: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');

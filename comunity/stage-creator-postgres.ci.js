@@ -40,7 +40,7 @@ async function isolate(t){
   await pool.query(`
     CREATE TABLE comunity_tenants(id bigint primary key);
     CREATE TABLE comunity_tenant_users(tenant_id bigint,user_id bigint,role text);
-    CREATE TABLE comunity_brands(tenant_id bigint,id bigint);
+    CREATE TABLE comunity_brands(tenant_id bigint,id bigint primary key,unique(id,tenant_id));
     CREATE TABLE comunity_tenant_page_limits(tenant_id bigint,max_pages integer,unlimited_pages boolean);
     CREATE TABLE comunity_meta_owner_profiles(tenant_id bigint,brand_id bigint,meta_user_id text);
     CREATE TABLE comunity_pages(tenant_id bigint,brand_id bigint,fb_page_id text,page_name text,unique(tenant_id,fb_page_id));
@@ -55,6 +55,7 @@ async function isolate(t){
     INSERT INTO comunity_meta_owner_profiles VALUES(1,9,'42'),(2,8,'43');
   `);
   await pool.query(file('page-reservations.sql'));await pool.query(file('page-reservations.sql'));
+  await pool.query(file('cp16-businesses.sql'));await pool.query(file('cp16-businesses.sql'));
   return {pool,managePages};
 }
 
@@ -92,6 +93,56 @@ test('Floot PostgreSQL: all plans, capacity races, cross-business conflicts, hol
   await assert.rejects(managePages({...b,ids:['130','131']}));
   assert.equal(await count('comunity_pages'),113);
   assert.equal(await count('comunity_page_folders'),113);
+});
+
+test('CP16 Floot PostgreSQL: one quota across Facebook/Instagram, channels and reservations',async t=>{
+  const {pool,managePages}=await isolate(t);
+  await pool.query(`INSERT INTO comunity_brands VALUES (1,10);
+    INSERT INTO comunity_discovered_pages VALUES (1,9,'51','Page','79','profile'),(1,9,'52','Second page',NULL,NULL);
+    UPDATE comunity_tenant_page_limits SET max_pages=3 WHERE tenant_id=1`);
+  const cmd={mode:'meta_select',tenantId:'1',userId:'11',ids:[]};
+  const channel=(platform,accountId,brandId='9')=>({platform,accountId,brandId});
+  const bot=channel('telegram','999'),yt=channel('youtube','UCxx'),tt=channel('tiktok','tt-1');
+  const select=(channels,extra={})=>managePages({...cmd,channels,...extra});
+  const count=async table=>(await pool.query('SELECT 1 FROM '+table+' WHERE tenant_id=1')).rowCount;
+  assert.equal((await select([bot],{userId:'33'})).status,403);
+  assert.equal((await select([bot],{userId:'22'})).status,403);
+  assert.equal((await select([channel('telegram','999','8')])).error,'BRAND_NOT_AUTHORIZED');
+  for(const bad of [null,{},[bot,bot],[null],[channel('facebook','51')],[channel('instagram','79')],
+    [channel('x','7')],[channel('telegram',' x')],[channel('youtube','')],[channel('youtube','X'.repeat(257))]]){
+    assert.equal((await select(bad)).error,'INVALID_CHANNEL_SELECTION');
+  }
+  const hold={...cmd,mode:'meta_reserve',brandId:'9',ownerId:'42',reservation:'b'.repeat(64)};
+  assert.equal((await select([bot],hold)).error,'INVALID_CHANNEL_SELECTION');
+  assert.equal((await managePages(hold)).added,0);
+  assert.equal((await select([yt,bot],{ids:['51']})).error,'PLAN_PAGE_LIMIT');
+  assert.equal(await count('comunity_channel_businesses'),0);
+  assert.equal(await count('comunity_pages'),0);
+  assert.equal((await select([bot],{ids:['51']})).added,2);
+  assert.equal(await count('comunity_instagram_accounts'),1);
+  assert.equal((await select([bot],{ids:['51']})).added,0);
+  assert.equal((await select([channel('telegram','999','10')])).error,'BRAND_CONFLICT');
+  assert.equal((await select([yt])).error,'PLAN_PAGE_LIMIT');
+  assert.equal((await managePages({...hold,mode:'meta_release'})).added,0);
+  const race=await Promise.all([select([yt]),select([tt]),managePages(hold),managePages({...cmd,ids:['52']})]);
+  assert.equal(race.filter(x=>x.error==='PLAN_PAGE_LIMIT').length,3);
+  assert.equal(await count('comunity_channel_businesses')+await count('comunity_pages')+await count('comunity_page_reservations'),3);
+  await managePages({...hold,mode:'meta_release'});
+  await pool.query('UPDATE comunity_tenant_page_limits SET max_pages=5 WHERE tenant_id=1');
+  await select([yt,tt],{ids:['52']});
+  assert.equal(await count('comunity_channel_businesses'),3);
+  assert.equal(await count('comunity_pages'),2);
+  assert.equal((await managePages(hold)).error,'PLAN_PAGE_LIMIT');
+  assert.equal((await select([channel('youtube','new')])).error,'PLAN_PAGE_LIMIT');
+  await pool.query('UPDATE comunity_tenant_page_limits SET max_pages=8 WHERE tenant_id=1');
+  const retry=await Promise.all(Array.from({length:12},()=>select([channel('youtube','retry')])));
+  assert.equal(retry.filter(x=>x.added===1).length,1);
+  assert.equal(retry.filter(x=>x.added===0).length,11);
+  assert.equal((await select([channel('youtube','valid')],{ids:['888']})).error,'PAGE_NOT_IN_META_INVENTORY');
+  assert.equal(await count('comunity_channel_businesses'),4);
+  const unlimited={tenantId:'2',userId:'22'};
+  assert.equal((await select(Array.from({length:12},(_,i)=>channel('youtube','UC'+i,'8')),unlimited)).added,12);
+  assert.equal(await count('comunity_channel_businesses'),4);
 });
 
 test('HTTP + PostgreSQL: creator consent, OAuth, cipher, grants, idempotence, provider failures, link, selection, revocation',async t=>{

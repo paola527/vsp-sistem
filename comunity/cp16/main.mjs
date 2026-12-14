@@ -3,6 +3,8 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
  import {paint} from './globe.mjs';
  import {estudio,bindEstudio} from './estudio.mjs';
  import {pautar,bindPautar} from './pautar.mjs';
+ import {request,submitAccess} from './session.mjs';
+ import {scope,refresh,choose,networkAction,profile} from './connections.mjs';
  const app=document.querySelector('#app'),dialog=document.querySelector('#menu'),toast=document.querySelector('#notice');
  const initial=()=>({screen:'welcome',signed:false,tenants:[],accounts:[],choices:[],options:[],items:[],item:null,active:null});
  let s=initial(),timer;
@@ -51,8 +53,68 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   if(key==='help')return info('Ayuda y soporte','<p>Ingresa con tu correo. Si es tu primera vez, marca la casilla de registro. En Redes, autoriza una cuenta y confirma tu negocio. Si necesitas ayuda, contacta al administrador de tu cuenta sin compartir contraseñas ni códigos.</p>');
   if(key==='about')return info('COMUNITY VSP®','<p>La herramienta de los Community Managers</p><small>CP-UI-16 · STAGE</small>');
   if(['access','reset'].includes(key)){s.register=false;s.email=app.querySelector('[name=email]')?.value;go(key);return}
-  if(tabs.some(t=>t[0]===key))go(key);
+  if(tabs.some(t=>t[0]===key)){go(key);if(key==='net')run(()=>refresh(s,render));return}
+  if(!s.signed)return;
+  if(key==='profile')return info('Mi cuenta',profile(s));
+  if(key==='settings')return info('Configuración','<p>Cuenta de trabajo y conexiones</p>'+btn('manage','Redes','Share2'));
+  if(key==='manage'){dialog.close();go('net');run(()=>refresh(s,render));return}
+  if(key==='plans')return run(async()=>{
+    const {plans}=await request('store/catalog');
+    info('Planes de crédito',profile(s)+'<small>Precios propuestos. Sin cargos.</small>'+plans.map(p=>'<p>'+esc(p.flyers)+' flyers · '+esc(p.animations)+' animaciones · $'+esc(p.priceMinor/100)+' MXN al mes</p>').join(''));
+  });
+  if(key==='password'||key==='logout'){
+   if(key==='password'&&!confirm('¿Cerrar la sesión y pedir un código para cambiar la contraseña?'))return;
+   dialog.close();return run(async()=>{await request('logout','POST',{});sessionStorage.removeItem('cp16-return');s=initial();go(key==='password'?'reset':'welcome')});
+  }
+  if(/^(connect-|authorize-|unlink-|verify$)/.test(key))run(()=>networkAction(s,key,render,notice));
  });
- app.onsubmit=event=>{event.preventDefault();notice('Interfaz en revisión. El acceso aún no está habilitado aquí.')};
+ async function run(fn){
+  if(app.inert)return;
+  app.inert=true;
+  try{await fn()}
+  catch(e){
+   if(e.status===401&&s.signed){dialog.close();s=initial();go('access')}
+   notice(e.message);
+  }
+  finally{app.inert=false}
+ }
+ async function selectTenant(id){
+  const tenant=s.tenants.find(t=>String(t.id)===id)||s.tenants[0];
+  s={...initial(),signed:true,tenants:s.tenants,viewer:s.viewer,tenant,brand:tenant?.brands?.[0]?.id};
+  go('net');
+  await refresh(s,render,true);
+ }
+ async function open(){
+  const data=await request('tenants');
+  const target=location.hash==='#redes'?sessionStorage.getItem('cp16-return'):null;
+  sessionStorage.removeItem('cp16-return');
+  s={...initial(),signed:true,tenants:data.tenants,viewer:data.viewer};
+  await selectTenant(target);
+ }
+ app.onchange=e=>{
+  if(e.target.name==='tenant')run(()=>selectTenant(e.target.value));
+  if(e.target.name==='brand')s.brand=e.target.value;
+ };
+ app.onsubmit=event=>{
+  event.preventDefault();
+  const form=event.target;
+  if(form.id==='access')return run(()=>submitAccess(s,form,open,go,notice));
+  if(!s.signed)return;
+  if(form.id==='onboard')return run(async()=>{
+   const id=s.tenant?.id;
+   await request(s.tenant?scope(s)+'brands':'onboard','POST',{name:new FormData(form).get('name')});
+   s.tenants=(await request('tenants')).tenants;await selectTenant(id);
+  });
+  if(['choose','active'].includes(form.id))run(()=>choose(s,form,render,go));
+ };
+ function recheck(){
+  if(s.signed&&s.tenant&&!s.loading&&!app.inert&&!document.hidden&&!dialog.open)refresh(s,render).catch(e=>{
+   if(e.status===401){s=initial();go('access')}
+   notice(e.message);
+  });
+ }
+ document.addEventListener('visibilitychange',recheck);
+ setInterval(()=>{if(s.active)recheck()},120000);
  if(location.hash==='#acceso'&&window===window.top)s.screen='access';
  render();
+ if(window===window.top)run(async()=>{try{await open()}catch(e){if(e.status!==401)throw e}});

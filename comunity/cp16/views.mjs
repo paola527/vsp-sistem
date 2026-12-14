@@ -43,15 +43,15 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  const entry=s.registry?.find(n=>n.platform===platform),accounts=entry?.accounts||[],valid=accounts.some(x=>x.validity==='identity_verified');
  return `<div class="netrow stack">
  <div class="row between"><div class="row">${logo(platform,28)}<strong>${labels[platform]}</strong></div>
- <div class="row">${btn('connect-'+platform,valid?'Administrar':'Enlazar','',false,!t||s.loading||!entry||(!valid&&entry.linkAvailable===false))}
+ <div class="row">${btn('connect-'+platform,accounts.length?'Administrar':'Enlazar','',false,!t||s.loading||!entry||(!accounts.length&&entry.linkAvailable===false))}
  ${valid?`<span class="valid" aria-label="Conexión verificada">${icon('CircleCheck',24)}</span>`:''}</div></div>
  ${entry?.linkAvailable===false&&!valid?'<small>Autorización del proveedor pendiente.</small>':''}
  ${s.manage===platform?`<div class="stack">${accounts.map((a,i)=>`<div class="row between"><span>${esc(a.name)} <small>${a.validity==='identity_verified'?'Verificada':'Sin verificar'}</small></span>
- ${btn('unlink-'+i,'Desenlazar','Unlink',false,t?.role!=='owner')}</div>`).join('')}
+ ${btn('unlink-'+i,a.validity==='disconnected'?'Volver a enlazar':'Desenlazar','Unlink',false,t?.role!=='owner')}</div>`).join('')}
  ${btn('authorize-'+platform,'Enlazar','Link2',false,entry?.linkAvailable===false)}</div>`:''}</div>`;
  }).join('')}</div>
  ${s.loading?'<p role="status">Verificando conexiones…</p>':s.accounts.length?'':`<p class="muted">Enlaza una red para elegir tus negocios.</p>`}
- ${s.registry?btn('verify','Verificar conexiones','RefreshCw',false,s.loading):''}
+ ${t?btn('verify','Verificar conexiones','RefreshCw',false,s.loading):''}
  </section>`;
  }
  export function businessView(s){
@@ -60,9 +60,10 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  return `<form class="stack" id="${change?'active':'choose'}">
  <p>${change||!many?'Seleccione el negocio con el que va a trabajar.':'Seleccione los negocios con los que va a trabajar.'}</p>
  <p class="muted">${esc(s.plan)} · ${s.limit===Infinity?'Sin límite de negocios':s.limit?`${s.limit} negocio${many?'s':''}`:'Cupo por confirmar'}</p>
+ ${s.canManage?'':'<p class="notice">Se requieren permisos de administración para confirmar negocios.</p>'}
  ${options.map((v,i)=>`<label class="choose">${logo(v.platform)}<span>${esc(v.name)}<small>${labels[v.platform]}</small></span>
  <input type="${change||!many?'radio':'checkbox'}" name="choice" value="${i}" ${change?s.active?.key===v.key?'checked':'':s.choices.some(b=>b.key===v.key)?'checked':''}></label>`).join('')}
- ${options.length?`<button class="primary" ${!s.limit?'disabled':''}>Confirmar selección</button>`:'<p class="muted">No hay páginas o cuentas validadas para seleccionar.</p>'}
+ ${options.length?`<button class="primary" ${!s.limit||!s.canManage?'disabled':''}>Confirmar selección</button>`:'<p class="muted">No hay páginas o cuentas validadas para seleccionar.</p>'}
  ${change&&s.choices.length<s.limit?btn('business','Agregar negocio','Plus'):''}</form>`;
  }
  export function agentView(s){

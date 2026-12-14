@@ -2,13 +2,24 @@ import {db} from "./db";
 import {sql} from "kysely";
 import {pageCapacity} from "./comunityPageCapacity";
 
+type Channel={platform:string;accountId:string;brandId:string};
 type Command={tenantId:string;userId:string;ids:string[];mode:"meta_select"|"meta_reserve"|"meta_release";
+  channels?:Channel[];
   reservation?:string;brandId?:string;ownerId?:string;legacy?:{id:string;name:string}};
 type Result={added:number}|{error:string;status:number};
+const channelKey=(platform:string,id:string)=>platform+":"+id;
 export async function managePages(input:Command):Promise<Result>{
-  const {tenantId,userId,ids,mode,reservation,brandId,ownerId,legacy}=input;
+  const {tenantId,userId,ids,mode,reservation,brandId,ownerId,legacy,channels=[]}=input;
   if(!Array.isArray(ids)||ids.length>100||new Set(ids).size!==ids.length||
     ids.some(x=>typeof x!=="string"||!/^\d{1,32}$/.test(x)))return {error:"INVALID_PAGE_SELECTION",status:400};
+  // Only the trusted bridge supplies channels after verifying the tenant's provider grants.
+  if(!Array.isArray(channels)||channels.length+ids.length>100||
+    (input.channels!==undefined&&(mode!=="meta_select"||reservation!==undefined))||
+    channels.some(c=>!c||!["tiktok","youtube","telegram"].includes(c.platform)||
+      typeof c.accountId!=="string"||!c.accountId||c.accountId.length>256||c.accountId.trim()!==c.accountId||c.accountId.includes("\0")||
+      typeof c.brandId!=="string"||!/^[1-9]\d{0,18}$/.test(c.brandId))||
+    new Set(channels.map(c=>channelKey(c.platform,c.accountId))).size!==channels.length)
+    return {error:"INVALID_CHANNEL_SELECTION",status:400};
   if((mode!=="meta_select"||reservation!==undefined)&&
      (typeof reservation!=="string"||!/^[a-f0-9]{64}$/.test(reservation)||!/^\d{1,19}$/.test(brandId||"")||
        (mode==="meta_select"&&ids.length!==1)))return {error:"INVALID_RESERVATION",status:400};
@@ -37,9 +48,24 @@ export async function managePages(input:Command):Promise<Result>{
         WHERE tenant_id=${tenantId}`.execute(raw);
     const managed=new Map(existing.rows.map(p=>[p.fb_page_id,p.brand_id]));
     if(brandId&&ids.some(id=>managed.has(id)&&managed.get(id)!==brandId))return {error:"BRAND_CONFLICT",status:409};
+    const assignments=await sql<{platform:string;account_id:string;brand_id:string}>`SELECT platform,account_id,brand_id::text
+      FROM comunity_channel_businesses WHERE tenant_id=${tenantId}`.execute(raw);
+    const linked=new Map(assignments.rows.map(c=>[channelKey(c.platform,c.account_id),c.brand_id]));
+    if(channels.length){
+      const brands=await sql<{id:string}>`SELECT id::text FROM comunity_brands WHERE tenant_id=${tenantId} FOR SHARE`.execute(raw);
+      const allowed=new Set(brands.rows.map(b=>b.id));
+      for(const c of channels){
+        if(!allowed.has(c.brandId))return {error:"BRAND_NOT_AUTHORIZED",status:403};
+        const bound=linked.get(channelKey(c.platform,c.accountId));
+        if((bound&&bound!==c.brandId)||(brandId&&brandId!==c.brandId))return {error:"BRAND_CONFLICT",status:409};
+      }
+    }
+    const newChannels=channels.filter(c=>!linked.has(channelKey(c.platform,c.accountId)));
     const additions=ids.filter(id=>!managed.has(id)).sort();
     const limit=config.rows[0];
-    const error=pageCapacity(limit?.max_pages,limit?.unlimited_pages===true,managed.size,holds.rows.length-(own?1:0),mode==="meta_reserve"?1:additions.length);
+    const added=additions.length+newChannels.length;
+    const error=pageCapacity(limit?.max_pages,limit?.unlimited_pages===true,managed.size+linked.size,
+      holds.rows.length-(own?1:0),mode==="meta_reserve"?1:added);
     if(error)return {error,status:409};
     if(mode==="meta_reserve"){
       if(!own)await sql`INSERT INTO comunity_page_reservations(tenant_id,request_hash,user_id,brand_id,expires_at)
@@ -79,7 +105,11 @@ export async function managePages(input:Command):Promise<Result>{
       if(p.ig_user_id&&p.ig_username)await sql`INSERT INTO comunity_instagram_accounts(tenant_id,brand_id,fb_page_id,ig_user_id,ig_username)
           VALUES(${tenantId},${p.brand_id},${id},${p.ig_user_id},${p.ig_username}) ON CONFLICT(ig_user_id) DO NOTHING`.execute(raw);
     }
+    for(const c of newChannels){
+      await sql`INSERT INTO comunity_channel_businesses(tenant_id,platform,account_id,brand_id)
+        VALUES(${tenantId},${c.platform},${c.accountId},${c.brandId})`.execute(raw);
+    }
     if(own)await release();
-    return {added:additions.length};
+    return {added};
   });
 }
