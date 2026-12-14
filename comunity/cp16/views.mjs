@@ -19,8 +19,13 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  <div class="grid3"><button class="primary">${s.register?'Crear cuenta y continuar':'Ingresar'}</button>${btn('reset','¿Olvidaste tu contraseña?')}</div>`}
  </form></div>`;
  }
+ function draftLink(s){
+  const t=s.tenant;
+  if(!t||!['owner','admin'].includes(t.role)||!t.brands?.length)return '';
+  return `<a href="/?negocio=${encodeURIComponent(t.id)}#studio">Abrir estudio y recuperar borradores de marca</a>`;
+ }
  export function planView(s,tiers){
- return `<section class="stack"><h2>Elegir plan</h2><p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${tiers.map(({capacity:n,mxn})=>`<label class="choose"><span>COMUNITY V${n} · $${mxn.toLocaleString("es-MX")} MXN/mes<small>${n} ${n===1?'negocio':'negocios'} · ${n*2} flyers</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Continuar con la suscripción</button></form><p class="muted">${s.requestedCapacity?'Plan guardado · COMUNITY V'+s.requestedCapacity+'. Continúa para aplicar tu cupón o renovar.':'Puedes aplicar tu cupón antes de pagar.'}</p>${btn('net','Volver a Redes')}</section>`;
+ return `<section class="stack"><h2>Elegir plan</h2>${draftLink(s)}<p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${tiers.map(({capacity:n,mxn})=>`<label class="choose"><span>COMUNITY V${n} · $${mxn.toLocaleString("es-MX")} MXN/mes<small>${n} ${n===1?'negocio':'negocios'} · ${n*2} flyers</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Continuar con la suscripción</button></form><p class="muted">${s.requestedCapacity?'Plan guardado · COMUNITY V'+s.requestedCapacity+'. Continúa para aplicar tu cupón o renovar.':'Puedes aplicar tu cupón antes de pagar.'}</p>${btn('net','Volver a Redes')}</section>`;
  }
  export function enabled(s,tab){
  if(tab==='net')return true;
@@ -39,6 +44,7 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  const t=s.tenant;
  const picker=(name,label,list,selected)=>`<label>${label}<select name="${name}">${list.map(o=>`<option value="${esc(o.id)}" ${String(o.id)===String(selected)?'selected':''}>${esc(o.name)}</option>`).join('')}</select></label>`;
  return `<section class="stack">
+ ${draftLink(s)}
  ${s.tenants.length>1?picker('tenant','Cuenta de trabajo',s.tenants,t?.id):''}
  ${t?.brands?.length>1?picker('brand','Marca',t.brands,s.brand):''}
  ${!t||!t.brands?.length?`<form class="stack" id="onboard"><label>${t?'Nombre de tu marca':'Nombre de tu negocio'}<input name="name" minlength="2" maxlength="100" required></label><button class="primary">Guardar</button></form>`:''}

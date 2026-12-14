@@ -47,7 +47,10 @@ async function check(action='status'){
  $('terms').textContent=active?'Vigente hasta el '+new Date(data.expires).toLocaleString('es-MX')+'. '+(free?'Sin cobro automático. Tu trabajo se conserva al vencer.':'Pago de prueba confirmado.'):
  'Solo pruebas. El cupón activa 15 días gratis sin tarjeta. El presupuesto publicitario se paga por separado.';
  message(active?(free?'Cupón aplicado · 15 días gratis':'Suscripción de prueba confirmada'):data.renewal?'Tu plan venció. Conservamos tu trabajo. Renueva para continuar.':data.state==='open'?'Pago pendiente. Puedes retomarlo o cancelarlo.':data.checkoutEnabled?'Revisa tu plan antes de continuar.':'Pago de prueba no disponible.');
- if(active)$('coupon').value='';
+ if(active){
+  $('coupon').value='';
+  frame.contentWindow?.postMessage({kind:'cp16-plan-active',tenantId:id},location.origin);
+ }
 }
 async function save(){
  const capacity=plan.capacity,route='tenants/'+id+'/cp16/plan-request';

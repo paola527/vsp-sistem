@@ -387,6 +387,7 @@
       <p id="creative-access" role="status">Solo se descuenta un flyer al guardarlo en galería. Incluye cinco revisiones por pieza.</p>
       <label id="creative-scope" hidden>Negocio de COMUNITY<select id="creative-business"></select></label>
       <label>Recuperar diseño sin gastar saldo<select id="creative-drafts" disabled></select></label>
+      <button type="button" class="secondary" id="creative-refresh" disabled>Actualizar saldo y borradores</button>
       <button type="button" class="secondary" id="creative-new" disabled>Nuevo flyer</button>
       <div class="split">
         <form id="brief">
@@ -720,6 +721,7 @@
       byId('creative-regenerate').disabled=studioBusy||!valid||studio.saved||!canGenerate;
       for(const el of brief.querySelectorAll('input,textarea,select'))el.disabled=studioBusy;
       draftSelect.disabled=studioBusy||draftSelect.options.length<2;
+      byId('creative-refresh').disabled=studioBusy||!client;
       byId('creative-new').disabled=studioBusy||!valid;
       byId('creative-access').textContent=(engine&&client?engine.balance(quota,revisions):'Ingresa y elige una marca para consultar tu plan.')+
        ' Solo se descuenta un flyer al guardar en galería.';
@@ -805,6 +807,25 @@
         for(const option of options)businessSelect.add(new Option(option.name,option.key));
         byId('creative-scope').hidden=!options.length;
       }).catch(()=>{});
+    }
+    async function refreshFlyers(){
+      if(!client||studioBusy)return;
+      const epoch=studioEpoch;
+      studioBusy=true;syncStudio();
+      try{
+        await readDrafts(epoch);
+        if(epoch!==studioEpoch)return;
+        if(studio&&!studio.saved)draftSelect.value=studio.id;
+        hint(quota?.remaining?'Saldo actualizado. Se conserva tu diseño.':quota?.plan?'Sin flyers disponibles. Tus diseños se conservan.':'Sin suscripción activa. Puedes recuperar tus borradores.');
+      }catch(e){if(epoch===studioEpoch){quota=null;hint(e.message)}}
+      finally{if(epoch===studioEpoch){studioBusy=false;syncStudio()}}
+    }
+    byId('creative-refresh').onclick=refreshFlyers;
+    if(window!==window.top&&location.search==='?landing=1'){
+      window.addEventListener('message',event=>{
+        if(event.origin!==location.origin||event.source!==window.parent||event.data?.kind!=='cp16-plan-active')return;
+        if(String(event.data.tenantId)===cvVal('tenant'))void refreshFlyers();
+      });
     }
     brandSelect.onchange=loadStudioBusinesses;
     businessSelect.onchange=connectStudio;
@@ -1771,7 +1792,7 @@
       if(allowed)cvEl('tenant').value=target;
       try {
         await loadTenant();
-        if(allowed)openBusinessInventory(target);
+        if(allowed&&location.hash!=='#studio')openBusinessInventory(target);
         else if(!target && new URLSearchParams(location.search).get('red')==='creador' && cvVal('tenant'))openBusinessInventory(cvVal('tenant'));
       }
       catch(err){cvEl('meta-account').textContent='No se pudo cargar el negocio.';setStatus('Sesión válida; módulo no disponible (HTTP '+(err.status||'red')+').');}

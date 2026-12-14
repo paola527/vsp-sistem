@@ -150,3 +150,16 @@ test('STAGE DOM: an authorized platform permits reconnecting another account wit
   w.__networkFixture('b',registry);await old.onclick();assert.equal(calls.length,1,'stale detached button cannot authorize another business');
  }finally{w.close();}
 });
+
+test('GF: brand drafts accessible from plan and network views without assigning capacity',async()=>{
+ const {planView,networkView}=await import('./cp16/views.mjs');
+ const tenant={id:'77',role:'owner',brands:[{id:'10'}]};
+ const state={tenant,tenants:[tenant],accounts:[],options:[]};
+ for(const view of [planView,networkView]){
+  tenant.role='owner';
+  assert.ok(view(state,[]).includes('/?negocio=77#studio'));
+  tenant.role='reader';
+  assert.ok(!view(state,[]).includes('/?negocio=77#studio'));
+ }
+ assert.equal(state.limit,undefined);
+});
