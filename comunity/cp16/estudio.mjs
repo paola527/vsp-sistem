@@ -58,6 +58,7 @@ function creator(s) {
       <div class="box stack">
         <strong role="status">${esc(balance(d.quota,preview?.revisions))}</strong>
         <small>Editar y regenerar comparten cinco revisiones. Solo consumes un flyer al guardarlo.</small>
+        ${d.quota&&!d.quota.plan&&s.tenant?.role==='owner'?`<a data-plan-link target="_blank" rel="noopener" href="/landing?cuenta=${encodeURIComponent(s.tenant.id)}#planes">Elegir plan o aplicar cupón</a>`:''}
         ${action('refresh','Actualizar saldo y borradores','RefreshCw',{disabled:!!d.busy})}
         ${d.drafts?.length?`<label>Recuperar borrador<select data-draft ${d.busy?'disabled':''}><option value="">Elegir diseño</option>${d.drafts.map(x=>`<option value="${esc(x.id)}" ${x.id===preview?.id?'selected':''}>#${esc(x.id)} · ${esc(x.name)}</option>`).join('')}</select></label>`:''}
       </div>
@@ -222,6 +223,15 @@ export function bindEstudio(root,s,ctx) {
   if(s.screen==='gallery'&&!d.galleryLoaded&&!d.busy){
     d.galleryLoaded=true;void task('Abriendo galería…',reload);return;
   }
+  const planLink=root.querySelector('[data-plan-link]');
+  if(planLink)planLink.onclick=()=>{
+    const resume=()=>{
+      if(document.hidden)return;
+      document.removeEventListener('visibilitychange',resume);
+      if(current()&&!d.busy)void task('Actualizando saldo…',()=>list(false));
+    };
+    document.addEventListener('visibilitychange',resume);
+  };
   const selector=root.querySelector('[data-draft]');
   if(selector)selector.onchange=()=>{
     if(!selector.value)return;

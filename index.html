@@ -387,6 +387,7 @@
       <p id="creative-access" role="status">Solo se descuenta un flyer al guardarlo en galería. Incluye cinco revisiones por pieza.</p>
       <label id="creative-scope" hidden>Negocio de COMUNITY<select id="creative-business"></select></label>
       <label>Recuperar diseño sin gastar saldo<select id="creative-drafts" disabled></select></label>
+      <a id="creative-plan" hidden target="_blank" rel="noopener">Elegir plan o aplicar cupón</a>
       <button type="button" class="secondary" id="creative-refresh" disabled>Actualizar saldo y borradores</button>
       <button type="button" class="secondary" id="creative-new" disabled>Nuevo flyer</button>
       <div class="split">
@@ -721,6 +722,11 @@
       byId('creative-regenerate').disabled=studioBusy||!valid||studio.saved||!canGenerate;
       for(const el of brief.querySelectorAll('input,textarea,select'))el.disabled=studioBusy;
       draftSelect.disabled=studioBusy||draftSelect.options.length<2;
+      const planLink=byId('creative-plan');
+      const owner=tenants.find(t=>String(t.id)===cvVal('tenant'))?.role==='owner';
+      planLink.hidden=studioBusy||!owner||!quota||!!quota.plan;
+      if(!planLink.hidden)planLink.href='/landing?cuenta='+encodeURIComponent(cvVal('tenant'))+'#planes';
+      else planLink.removeAttribute('href');
       byId('creative-refresh').disabled=studioBusy||!client;
       byId('creative-new').disabled=studioBusy||!valid;
       byId('creative-access').textContent=(engine&&client?engine.balance(quota,revisions):'Ingresa y elige una marca para consultar tu plan.')+
@@ -821,6 +827,18 @@
       finally{if(epoch===studioEpoch){studioBusy=false;syncStudio()}}
     }
     byId('creative-refresh').onclick=refreshFlyers;
+    let pendingPlanAccount=null;
+    byId('creative-plan').onclick=e=>{
+      if(window!==window.top&&location.search==='?landing=1'){
+        e.preventDefault();
+        parent.postMessage({kind:'cp16-choose-plan',tenantId:cvVal('tenant')},location.origin);
+      }else pendingPlanAccount=cvVal('tenant');
+    };
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden||!pendingPlanAccount)return;
+      const account=pendingPlanAccount;pendingPlanAccount=null;
+      if(account===cvVal('tenant'))void refreshFlyers();
+    });
     if(window!==window.top&&location.search==='?landing=1'){
       window.addEventListener('message',event=>{
         if(event.origin!==location.origin||event.source!==window.parent||event.data?.kind!=='cp16-plan-active')return;

@@ -163,3 +163,14 @@ test('GF: brand drafts accessible from plan and network views without assigning 
  }
  assert.equal(state.limit,undefined);
 });
+
+test('GF: owner can open plan selection without losing a draft or preselecting capacity',async()=>{
+ const {estudio}=await import('./cp16/estudio.mjs');
+ const state={screen:'ads',tenant:{id:'24',role:'owner'},studio:{open:true,quota:{plan:null},prompt:'Mi idea'}};
+ assert.match(estudio(state),/cuenta=24#planes/);
+ assert.match(estudio(state),/Mi idea/);
+ assert.doesNotMatch(estudio(state),/capacity=/);
+ state.tenant.role='admin';assert.doesNotMatch(estudio(state),/data-plan-link/);
+ state.tenant.role='owner';state.studio.quota={plan:'V1',remaining:1,limit:2};
+ assert.doesNotMatch(estudio(state),/data-plan-link/);
+});
