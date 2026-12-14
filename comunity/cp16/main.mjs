@@ -1,3 +1,4 @@
+import {plans as tiers} from './prices.mjs';
 import {wordmark,icon,esc,btn} from './ui.mjs';
  import {welcome,access,menu,tabs,enabled,panel,networkView,businessView,agentView,planView} from './views.mjs';
  import {paint} from './globe.mjs';
@@ -28,7 +29,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
    if(check)check.onchange=()=>{s.email=app.querySelector('[name=email]').value;s.register=check.checked;render()};
    return;
   }
-  if(screen==='choose-plan'){app.innerHTML=planView(s);return;}
+  if(screen==='choose-plan'){app.innerHTML=planView(s,tiers);return;}
   const view={net:networkView,business:businessView,active:businessView,ads:estudio,gallery:estudio,pautar,agent:agentView}[screen];
   app.innerHTML=panel(s)+`<div id="work" class="stack"><h2>${tabs.find(t=>t[0]===screen)[1]}</h2>${view(s)}</div>`;
   const work=app.querySelector('#work');
@@ -89,6 +90,13 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
  }
  async function open(){
   const data=await request('tenants');
+  if(location.hash==='#acceso'&&new URLSearchParams(location.search).get('studio')==='1'&&data.tenants.length){
+   location.replace('/landing#crear');return;
+  }
+  const requested=Number(new URLSearchParams(location.search).get('capacity'));
+  if(location.hash==='#acceso'&&tiers.some(p=>p.capacity===requested)&&data.tenants.length){
+   location.replace('/landing?capacity='+requested+'#registro');return;
+  }
   const target=location.hash==='#redes'?sessionStorage.getItem('cp16-return'):null;
   sessionStorage.removeItem('cp16-return');
   s={...initial(),signed:true,tenants:data.tenants,viewer:data.viewer};
@@ -103,7 +111,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   const form=event.target;
   if(form.id==='access')return run(()=>submitAccess(s,form,open,go,notice));
   if(!s.signed)return;
-  if(form.id==='plan-request')return run(async()=>{const capacity=Number(new FormData(form).get('capacity'));const data=await request(scope(s)+'cp16/plan-request','POST',{capacity});s.requestedCapacity=data.requestedCapacity;render();notice('Solicitud registrada. Cupo pendiente de confirmación.');});
+  if(form.id==='plan-request')return run(async()=>{const capacity=Number(new FormData(form).get('capacity'));const data=await request(scope(s)+'cp16/plan-request','POST',{capacity});if(data.requestedCapacity===capacity)location.assign('/landing?cuenta='+encodeURIComponent(s.tenant.id)+'&capacity='+capacity+'#registro');});
   if(form.id==='onboard')return run(async()=>{
    const id=s.tenant?.id;
    await request(s.tenant?scope(s)+'brands':'onboard','POST',{name:new FormData(form).get('name')});

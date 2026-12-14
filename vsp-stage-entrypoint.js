@@ -44,12 +44,16 @@ function createStageApp() {
     const file=req.params.file||'index.html';
     if(!['index.html','landing.css','landing.mjs','visual.html','visual.css','visual.mjs'].includes(file))return res.sendStatus(404);
     res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-      'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app https://floot.com"});
+      'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; frame-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app https://floot.com"});
     if(file.endsWith('.mjs'))res.type('application/javascript');
-    return res.sendFile(file,{root:landingRoot});
+    // Previous design link now opens the same functional landing, preserving the URL and fragment.
+    return res.sendFile(file==='visual.html'?'index.html':file,{root:landingRoot});
   });
 
   // CP-UI-16 is opt-in. Preserve the frozen entry point, including existing callbacks.
+  app.get('/cp-ui-16/prices.mjs',(_req,res)=>res
+    .set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+    .type('application/javascript').sendFile(path.join(__dirname,'floot-comunity','helpers','comunityCp16Prices.tsx')));
   const cpRoot=path.join(__dirname,'comunity','cp16');
   app.get(['/cp-ui-16','/cp-ui-16/:file'],(req,res)=>{
     const file=req.params.file||'index.html';

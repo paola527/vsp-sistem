@@ -33,7 +33,7 @@ export async function managePages(input:Command):Promise<Result>{
         AND user_id=${userId} AND brand_id=${brandId}`.execute(raw);
     if(mode==="meta_release"){await release();return {added:0};}
     const config=await sql<{max_pages:number|null;unlimited_pages:boolean}>`SELECT max_pages,unlimited_pages
-      FROM comunity_tenant_page_limits WHERE tenant_id=${tenantId} FOR UPDATE`.execute(raw);
+      FROM comunity_cp16_page_limits WHERE tenant_id=${tenantId} FOR UPDATE`.execute(raw);
     const holds=await sql<{request_hash:string;brand_id:string;user_id:string}>`SELECT request_hash,brand_id::text,user_id::text
       FROM comunity_page_reservations WHERE tenant_id=${tenantId}`.execute(raw);
     const own=holds.rows.find(x=>x.request_hash===reservation&&x.user_id===userId&&x.brand_id===brandId);

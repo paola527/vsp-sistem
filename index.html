@@ -346,6 +346,7 @@
                 <option value="3">Comunity · 3 páginas</option>
                 <option value="5">Comunity P5 · 5 páginas</option>
                 <option value="8">Comunity P8 · 8 páginas</option>
+                <option value="10">COMUNITY V10 · 10 páginas</option>
                 <option value="unlimited">Comunity VSP · Ilimitado</option>
               </select></label>
               <p>El cupo se comparte en el negocio. Instagram vinculado no ocupa otra página. Cambiar el cupo conserva las páginas ya administradas y los créditos.</p>
@@ -642,6 +643,48 @@
     render();
     /* Estudio creativo */
     const art=byId('art'),brief=byId('brief');
+    if(window!==window.top&&location.search==='?landing=1'&&location.hash==='#studio'){
+      document.documentElement.classList.add('embedded-creative');
+      const style=document.createElement('style');
+      style.textContent=`
+       .embedded-creative body>:not(main),.embedded-creative #vsp-main>:not(#studio){display:none!important}
+       .embedded-creative body,.embedded-creative #vsp-main{background:#fff;margin:0;padding:0;width:100%;max-width:none}
+       .embedded-creative #studio{display:flex!important;flex-direction:column;gap:14px;padding:16px;color:#122036;margin:0;box-shadow:none}
+       .embedded-creative #studio h2{display:none}
+       .embedded-creative #studio .split{display:grid;grid-template-columns:1fr;gap:16px}
+       .embedded-creative #vsp-animate-form{order:5}
+       .embedded-creative #studio button{background:#173c91;color:#fff;border-radius:10px;min-height:42px;margin:3px 0}
+       .embedded-creative #studio button:disabled{opacity:.55}
+       .embedded-creative #studio :is(input,textarea,select){max-width:100%;min-width:0;font-size:16px}
+       .embedded-creative #studio :is(form,div,label){min-width:0}
+       .embedded-creative #studio .vsp-field-row{display:flex;flex-wrap:wrap}
+      `;
+      document.head.append(style);
+      const account=cvEl('tenant'),label=document.createElement('label');
+      label.textContent='Cuenta de trabajo';
+      const balance=document.createElement('p');
+      balance.setAttribute('role','status');
+      const updateBalance=()=>{
+        balance.textContent=cvEl('plan').textContent||'Prepara tu idea aquí. Ingresa para seleccionar una marca y generar.';
+        label.hidden=!account.options.length;
+      };
+      new MutationObserver(updateBalance).observe(cvEl('plan'),{subtree:true,childList:true,characterData:true});
+      new MutationObserver(updateBalance).observe(account,{childList:true});
+      byId('creative-login').append(balance);updateBalance();
+      byId('creative-login').append(label);label.append(account);
+      byId('copy').placeholder='Ejemplo: Anuncia un café frío 2×1 este viernes. Usa azul y crema, con una foto del café sobre hielo.';
+      const fields=['copy','cta','color','creative-ratio','creative-tone'];
+      const key='cp16-landing-idea';
+      try{
+       const draft=JSON.parse(sessionStorage.getItem(key)||'{}');
+       for(const field of fields)if(typeof draft[field]==='string')byId(field).value=draft[field];
+       byId('copy-count').textContent=byId('copy').value.length+' / 130';
+       brief.addEventListener('input',()=>{
+        try{sessionStorage.setItem(key,JSON.stringify(Object.fromEntries(fields.map(f=>[f,byId(f).value]))))}catch{}
+       });
+      }catch{}
+      new ResizeObserver(()=>parent.postMessage({kind:'cp16-studio',height:byId('studio').offsetHeight},location.origin)).observe(byId('studio'));
+    }
     let studio=null, pendingFlyer=null, studioBusy=false, studioEpoch=0;
     function syncStudio(){
       const valid=studio&&studio.tenant===cvVal('tenant');
@@ -1824,7 +1867,7 @@
     quotaForm.onsubmit=e=>{
       e.preventDefault();
       const p=cvFields(e.currentTarget);
-      if(!['1','2','3','5','8','unlimited'].includes(p.pagePlan)||!adminTenants.some(t=>String(t.id)===p.tenantId))return;
+      if(!['1','2','3','5','8','10','unlimited'].includes(p.pagePlan)||!adminTenants.some(t=>String(t.id)===p.tenantId))return;
       const maxPages=p.pagePlan==='unlimited'?'unlimited':Number(p.pagePlan);
       runBusy(async()=>{
         await apiReq('super-admin/tenants/'+encodeURIComponent(p.tenantId)+'/page-limit','POST',{maxPages});

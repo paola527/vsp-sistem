@@ -11,7 +11,7 @@ import {sql, type Kysely} from "kysely";
   return raw.transaction().execute(async tx=>{
    const member=await sql`SELECT t.id FROM comunity_tenants t JOIN comunity_tenant_users u ON t.id=u.tenant_id
     JOIN comunity_brands br ON br.tenant_id=t.id AND br.id=${brandId}
-    JOIN comunity_tenant_page_limits l ON l.tenant_id=t.id
+    JOIN comunity_cp16_page_limits l ON l.tenant_id=t.id
     WHERE t.id=${tenantId} AND u.user_id=${userId} AND u.role IN ('owner','admin')
     AND (l.unlimited_pages OR (SELECT count(*) FROM comunity_pages WHERE tenant_id=t.id)
       +(SELECT count(*) FROM comunity_channel_businesses WHERE tenant_id=t.id)<=l.max_pages)

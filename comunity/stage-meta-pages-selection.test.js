@@ -43,6 +43,10 @@ test('ESPN page inventory/selection, page-plan authority, and isolation',async()
   assert.equal((await req('POST','/api/comunity/super-admin/tenants/3/page-limit',{maxPages:-1},'admin_token')).status,400);
   const allowed=await req('POST','/api/comunity/super-admin/tenants/3/page-limit',{maxPages:2},'admin_token');
   assert.equal(allowed.status,200);assert.equal(allowed.data.maxPages,2);
+  const url='/api/comunity/super-admin/tenants/3/page-limit';
+  assert.equal((await req('POST',url,{maxPages:10},'member_token')).status,403);
+  assert.equal((await req('POST',url,{maxPages:10},'admin_token')).data.maxPages,10);
+  assert.equal((await req('POST',url,{maxPages:11},'admin_token')).status,400);
   console.log('ESPN inventory, tenant isolation, plan cap and super-admin permission checks PASS (mock Floot)');
  }finally{
   if(server)await new Promise(r=>server.close(r));

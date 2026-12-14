@@ -84,6 +84,39 @@
   }
   app.get(route+'/plan-request',authenticate,access,planRequest);
   app.post(route+'/plan-request',authenticate,access,planRequest);
+  // A browser may request a plan. Only the authenticated Floot authority can activate it.
+  app.post(route+'/subscription',authenticate,access,async(req,res)=>{
+   res.set('Cache-Control','no-store');
+   if(req.vspSession.source!=='comunity'||!req.is('application/json')||req.get('origin')!==origin)return fail(res,403,'ORIGIN_INVALID');
+   const tenantId=req.vspSession.tenantId;
+   const owner=req.vspSession.tenants.some(t=>String(t.id)===tenantId&&t.role==='owner');
+   if(!owner)return fail(res,403,'OWNER_CONFIRMATION_REQUIRED');
+   const {action,capacity,coupon}=req.body||{};
+   if(![1,3,5,8,10].includes(capacity)||!['status','checkout','redeem','cancel'].includes(action))
+    return fail(res,400,'INVALID_PLAN');
+   if(action==='redeem'&&(typeof coupon!=='string'||coupon.length>64))return fail(res,400,'COUPON_UNAVAILABLE');
+   try{
+    if(action==='checkout'||action==='redeem'){
+     const q=await app.locals.vspQaPool.query('SELECT capacity FROM vsp_cp16_plan_requests WHERE tenant_id=$1',[tenantId]);
+     if(q.rows[0]?.capacity!==capacity)return fail(res,409,'PLAN_CHANGED');
+    }
+    const r=await call('comunity',{operation:'cp16_subscription',session:parse(req).session,tenantId,capacity,action,
+     ...(action==='redeem'?{coupon}:{})});
+    const d=r.data;
+    if(r.status!==200||!d?.ok)return fail(res,[400,401,403,409,429,503].includes(r.status)?r.status:502,
+     ['TEST_NOT_READY','CHECKOUT_CONFLICT','CHECKOUT_ALREADY_RESERVED','COUPON_UNAVAILABLE','PAYMENT_UNCONFIRMED',
+     'CHECKOUT_REVIEW_REQUIRED','OWNER_CONFIRMATION_REQUIRED'].includes(d?.code)?d.code:'SUBSCRIPTION_UNAVAILABLE');
+    if(d.tenantId!==tenantId||d.capacity!==capacity||d.mode!=='test'||d.currency!=='mxn'||
+      !Number.isSafeInteger(d.amount)||d.amount<=0||!['ready','pending','open','active','different'].includes(d.state)||
+      d.active!==(d.state==='active')||(d.active&&!(d.source==='coupon'&&d.total===0||d.source==='stripe'&&d.total===d.amount)))
+     return fail(res,502,'SUBSCRIPTION_UNCONFIRMED');
+    const url=d.checkoutUrl&&require('./stripe-test').safeStripeUrl(d.checkoutUrl);
+    if(d.checkoutUrl&&(!url||action!=='checkout'||d.state!=='open'))return fail(res,502,'INVALID_CHECKOUT');
+    return res.json({ok:true,tenantId,capacity,mode:'test',state:d.state,active:d.active,currency:d.currency,
+     amount:d.amount,checkoutEnabled:d.checkoutEnabled===true,boundCapacity:d.boundCapacity,renewal:d.renewal===true,
+     ...(url?{checkoutUrl:url}:{}),...(d.active?{source:d.source,total:d.total,expires:d.expires}:{})});
+   }catch{return fail(res,503,'SUBSCRIPTION_UNAVAILABLE')}
+  });
   app.get(route+'/context',authenticate,access,load,(req,res)=>res.set('Cache-Control','no-store').json(req.cp16.context));
   app.post(route+'/select',authenticate,access,load,async(req,res)=>{
    const {context,tenant,tenantId}=req.cp16;

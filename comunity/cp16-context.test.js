@@ -10,7 +10,7 @@
   ]},instagram:[{ig_user_id:'2',fb_page_id:'1'}]};
  }
  test('UI12/19 CP16 uses Floot plan, verified choices and unified Meta parent; never a client quota',()=>{
-  for(const n of [1,2,3,5,8,null]){
+  for(const n of [1,2,3,5,8,10,null]){
    const f=fixture(n),c=businessContext(f);
    assert.equal(c.networks.length,5);assert.equal(c.options.length,4);assert.equal(c.options[0].accounts.length,2);
    assert.equal(c.limit,n||'unlimited');

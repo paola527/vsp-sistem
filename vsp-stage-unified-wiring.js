@@ -444,7 +444,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   });
   app.post('/api/comunity/super-admin/tenants/:tenantId/page-limit',authenticate,strictAdmin,(req,res)=>{
     if(!/^[1-9]\d{0,18}$/.test(req.params.tenantId)||
-      ![1,2,3,5,8,'unlimited'].includes(req.body?.maxPages))
+      ![1,2,3,5,8,10,'unlimited'].includes(req.body?.maxPages))
       return stageFail(res,400,'page_plan','INVALID_LIMIT');
     return forward(req,res,'meta_page_limit_set',{tenantId:req.params.tenantId,maxPages:req.body.maxPages});
   });

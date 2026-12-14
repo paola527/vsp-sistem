@@ -1,6 +1,6 @@
 import {isPagePlan,pageCapacity} from "./comunityPageCapacity";
 describe("Capacidad de páginas por negocio",()=>{
-  for(const n of [1,2,3,5,8])it("autoriza hasta "+n+" y descuenta reservas",()=>{
+  for(const n of [1,2,3,5,8,10])it("autoriza hasta "+n+" y descuenta reservas",()=>{
     expect(isPagePlan(n)).toBe(true);
     expect(pageCapacity(n,false,n-1,0,1)).toBeNull();
     expect(pageCapacity(n,false,n-1,1,1)).toBe("PLAN_PAGE_LIMIT");

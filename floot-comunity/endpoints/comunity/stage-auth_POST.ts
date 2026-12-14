@@ -182,6 +182,17 @@ return reply({ok:true,session:cookie,hasBusiness:false});
 }
   if(typeof body.session!=="string"||!/^floot_built_app_session=[A-Za-z0-9_.-]+$/.test(body.session))return reply({ok:false},401);
   const req=new Request(request.url,{headers:{cookie:body.session}});
+  if(body.operation==="cp16_subscription"){
+   const {user}=await getServerUserSession(req);
+   const {subscribe}=await import("../../helpers/comunitySubscription");
+   const {stripe}=await import("./stripe-test_POST");
+   const key=process.env.STRIPE_SECRET_KEY?.trim()||"";
+   try{
+    const result=await subscribe(db.withoutPlugins(),String(user.id),body,
+     /^sk_test_[A-Za-z0-9]+$/.test(key)?(path,fields,token)=>stripe(key,path,fields,token):null);
+    return reply(result,result.status);
+   }catch{return reply({ok:false,code:"SUBSCRIPTION_UNAVAILABLE"},503);}
+  }
   if(["cp16_agent","cp16_gallery","cp16_source","cp16_save"].includes(body.operation)){
    const {user}=await getServerUserSession(req);
    const result=await cp16(db.withoutPlugins(),String(user.id),body);
@@ -504,7 +515,7 @@ return reply({ok:true,session:cookie,hasBusiness:false});
        WHERE tenant_id=${tenantId} ORDER BY page_name`.execute(db.withoutPlugins()),
       sql<{fb_page_id:string;folder_name:string}>`
        SELECT fb_page_id,folder_name FROM comunity_page_folders WHERE tenant_id=${tenantId}`.execute(db.withoutPlugins()),
-      sql<{max_pages:number|null;unlimited_pages:boolean}>`SELECT max_pages,unlimited_pages FROM comunity_tenant_page_limits WHERE tenant_id=${tenantId}`.execute(db.withoutPlugins()),
+      sql<{max_pages:number|null;unlimited_pages:boolean}>`SELECT max_pages,unlimited_pages FROM comunity_cp16_page_limits WHERE tenant_id=${tenantId}`.execute(db.withoutPlugins()),
       sql<{meta_user_name:string;verified_at:Date}>`SELECT meta_user_name,verified_at FROM comunity_meta_owner_profiles WHERE tenant_id=${tenantId} ORDER BY verified_at DESC LIMIT 1`.execute(db.withoutPlugins())
     ]);
     const chosen=new Set(managed.rows.map(x=>x.fb_page_id));

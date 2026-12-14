@@ -1,4 +1,8 @@
 const messages={
+  COUPON_UNAVAILABLE:'El cupón no es válido o ya fue utilizado.',
+  PAYMENT_UNCONFIRMED:'Pago pendiente de confirmación. Vuelve a verificarlo.',
+  PLAN_CHANGED:'El plan cambió. Revisa tu selección.',
+  SUBSCRIPTION_UNAVAILABLE:'No se pudo confirmar la suscripción. Vuelve a intentarlo.',
   INSUFFICIENT_CREDITS:'Tu cuenta no tiene créditos suficientes.',
   EMAIL_ALREADY_REGISTERED:'Ese correo ya está registrado. Ingresa o recupera tu contraseña.',
   CODE_INVALID_OR_EXPIRED:'El código es incorrecto o ya venció.',

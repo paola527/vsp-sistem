@@ -19,8 +19,8 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  <div class="grid3"><button class="primary">${s.register?'Crear cuenta y continuar':'Ingresar'}</button>${btn('reset','¿Olvidaste tu contraseña?')}</div>`}
  </form></div>`;
  }
- export function planView(s){
- return `<section class="stack"><h2>Elegir plan</h2><p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${[1,3,5,8,10].map(n=>`<label class="choose"><span>COMUNITY V${n}<small>${n} ${n===1?'negocio':'negocios'}</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Solicitar plan</button></form><p class="muted">${s.requestedCapacity?'Solicitud registrada: COMUNITY V'+s.requestedCapacity+'. Pendiente de confirmación.':'La selección no genera cobros ni activa cupos automáticamente.'}</p>${btn('net','Volver a Redes')}</section>`;
+ export function planView(s,tiers){
+ return `<section class="stack"><h2>Elegir plan</h2><p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${tiers.map(({capacity:n,mxn})=>`<label class="choose"><span>COMUNITY V${n} · $${mxn.toLocaleString("es-MX")} MXN/mes<small>${n} ${n===1?'negocio':'negocios'}</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Continuar con la suscripción</button></form><p class="muted">${s.requestedCapacity?'Plan guardado · COMUNITY V'+s.requestedCapacity+'. Continúa para aplicar tu cupón o renovar.':'Puedes aplicar tu cupón antes de pagar.'}</p>${btn('net','Volver a Redes')}</section>`;
  }
  export function enabled(s,tab){
  if(tab==='net')return true;

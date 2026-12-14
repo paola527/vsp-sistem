@@ -41,7 +41,10 @@ async function isolate(t){
     CREATE TABLE comunity_tenants(id bigint primary key);
     CREATE TABLE comunity_tenant_users(tenant_id bigint,user_id bigint,role text);
     CREATE TABLE comunity_brands(tenant_id bigint,id bigint primary key,unique(id,tenant_id));
-    CREATE TABLE comunity_tenant_page_limits(tenant_id bigint,max_pages integer,unlimited_pages boolean);
+    CREATE TABLE comunity_tenant_page_limits(tenant_id bigint primary key,max_pages integer,unlimited_pages boolean,updated_at timestamptz DEFAULT now());
+    CREATE TABLE comunity_stripe_test_checkout_bindings(checkout_id text primary key,tenant_id bigint references comunity_tenants,
+      plan_id text not null check(plan_id in ('vsp-199','vsp-399')),request_id uuid not null,customer_id text,
+      subscription_id text unique,created_at timestamptz not null default now(),unique(tenant_id,request_id));
     CREATE TABLE comunity_meta_owner_profiles(tenant_id bigint,brand_id bigint,meta_user_id text);
     CREATE TABLE comunity_pages(tenant_id bigint,brand_id bigint,fb_page_id text,page_name text,unique(tenant_id,fb_page_id));
     CREATE TABLE comunity_page_folders(LIKE comunity_pages INCLUDING ALL);
@@ -56,7 +59,14 @@ async function isolate(t){
   `);
   await pool.query(file('page-reservations.sql'));await pool.query(file('page-reservations.sql'));
   await pool.query(file('cp16-businesses.sql'));await pool.query(file('cp16-businesses.sql'));
-  return {pool,managePages};
+  await pool.query(file('cp16-subscriptions.sql'));await pool.query(file('cp16-subscriptions.sql'));
+  const catalog=file('helpers/comunityCp16Prices.tsx').replace('export const plans','const plans');
+  const billing=stripTypeScriptTypes(file('helpers/comunitySubscription.tsx'))
+    .replace(/^import .*;$/gm,'').replaceAll('export function ','function ')
+    .replace('export async function subscribe','exports.subscribe=async function subscribe');
+  fs.writeFileSync(path.join(tmp,'billing.cjs'),"const {sql}=require("+JSON.stringify(require.resolve('kysely'))+");const {createHash,randomUUID}=require('node:crypto');"+catalog+billing);
+  const {subscribe}=require(path.join(tmp,'billing.cjs'));
+  return {pool,managePages,db,subscribe};
 }
 
 test('Floot PostgreSQL: all plans, capacity races, cross-business conflicts, holds, stale owners and rollback',async t=>{
@@ -300,4 +310,79 @@ test('HTTP + PostgreSQL: creator consent, OAuth, cipher, grants, idempotence, pr
   assert.equal((await cp('readiness')).code,'GRANT_INVALID');
   assert.equal((await pool.query('SELECT * FROM vsp_stage_meta_presence_grants')).rowCount,0);
   assert.ok(ops.includes('meta_reserve')&&ops.includes('meta_release')&&ops.includes('meta_import'));
+});
+
+test('CP16 one redemption under concurrency, isolation, replay, expiry and original quota preservation',async t=>{
+ const {pool,db,subscribe,managePages}=await isolate(t);
+ const code=randomUUID(),hash=require('node:crypto').createHash('sha256').update(code.toUpperCase()).digest('hex');
+ await pool.query("INSERT INTO comunity_cp16_coupons(code_hash) VALUES($1)",[hash]);
+ await pool.query("INSERT INTO comunity_tenants VALUES(3); INSERT INTO comunity_tenant_users VALUES(3,44,'owner')");
+ const redeem=(userId,tenantId,coupon=code,capacity=10)=>subscribe(db,userId,{tenantId,action:'redeem',coupon,capacity},null);
+ assert.equal((await redeem('33','1')).status,403);
+ assert.equal((await redeem('11','3')).status,403);
+ assert.equal((await redeem('11','1',code,2)).status,400);
+ assert.equal((await redeem('11','1','NO-SUCH-CODE')).code,'COUPON_UNAVAILABLE');
+ const results=await Promise.all(Array.from({length:12},(_,i)=>i%2?redeem('11','1'):redeem('44','3')));
+ const winners=results.filter(x=>x.active);
+ assert.equal(new Set(winners.map(x=>x.tenantId)).size,1);assert.equal(winners.length,6);
+ assert.ok(winners.every(x=>x.total===0&&x.source==='coupon'&&new Date(x.expires)>new Date()&&x.capacity===10));
+ const id=winners[0].tenantId,user=id==='1'?'11':'44';
+ assert.equal((await pool.query("SELECT c.days=15 AND l.cp16_until=c.redeemed_at+interval '360 hours' AS exact FROM comunity_cp16_coupons c JOIN comunity_tenant_page_limits l USING(tenant_id)")).rows[0].exact,true);
+ assert.equal((await redeem(user,id,code,3)).state,'different');
+ assert.equal((await pool.query('SELECT max_pages FROM comunity_cp16_page_limits WHERE tenant_id=$1',[id])).rows[0].max_pages,10);
+ assert.equal((await pool.query('SELECT * FROM comunity_stripe_test_checkout_bindings')).rowCount,0);
+ assert.equal((await pool.query('SELECT * FROM comunity_cp16_coupons WHERE redeemed_at IS NOT NULL')).rowCount,1);
+ await pool.query("UPDATE comunity_tenant_page_limits SET cp16_until=now()-interval '1 second' WHERE tenant_id=$1",[id]);
+ assert.equal((await pool.query('SELECT max_pages FROM comunity_cp16_page_limits WHERE tenant_id=$1',[id])).rows[0].max_pages,id==='1'?1:null);
+ const renew=await subscribe(db,user,{tenantId:id,capacity:10,action:'status'},null);
+ assert.equal(renew.renewal,true);assert.equal(renew.previousCapacity,10);assert.equal(renew.active,false);
+ assert.equal((await redeem(user,id,code)).code,'COUPON_UNAVAILABLE');
+ await pool.query("UPDATE comunity_tenant_page_limits SET max_pages=10 WHERE tenant_id=1; INSERT INTO comunity_discovered_pages SELECT 1,9,i::text,'Test',NULL,NULL FROM generate_series(1,11)i");
+ const select=ids=>managePages({tenantId:'1',userId:'11',mode:'meta_select',ids});
+ assert.equal((await select(Array.from({length:10},(_,i)=>String(i+1)))).added,10);
+ assert.equal((await select(['11'])).error,'PLAN_PAGE_LIMIT');
+});
+
+test('CP16 Stripe TEST prices, order replay, server-only payment, cancellation and rejection of altered amounts',async t=>{
+ const {db,pool,subscribe}=await isolate(t);
+ for(const [n,mxn] of [[1,300],[3,499],[5,699],[8,899],[10,1100]]){
+  const tenantId=String(100+n),userId=String(200+n);
+  await pool.query('INSERT INTO comunity_tenants VALUES($1)',[tenantId]);
+  await pool.query("INSERT INTO comunity_tenant_users VALUES($1,$2,'owner')",[tenantId,userId]);
+  const meta={vsp_tenant_id:tenantId,vsp_plan_id:'cp16-v'+n};
+  const s={id:'cs_test_'+n,livemode:false,mode:'subscription',currency:'mxn',status:'open',url:'https://checkout.stripe.com/c/pay/cs_test_'+n,
+   client_reference_id:tenantId,metadata:meta,amount_total:mxn*100,payment_status:'unpaid'};
+  const keys=new Set();
+  const stripe=async(path,fields,key)=>{
+   if(path==='checkout/sessions'){
+    assert.equal(fields.get('line_items[0][price_data][unit_amount]'),String(mxn*100));
+    assert.equal(fields.get('line_items[0][price_data][recurring][interval]'),'month');
+    assert.equal(fields.get('metadata[vsp_tenant_id]'),tenantId);
+    assert.match(fields.get('success_url'),/\/landing\?cuenta=/);
+    keys.add(key);
+   }
+   if(path.endsWith('/expire'))return {...s,status:'expired'};
+   return structuredClone(s);
+  };
+  const run=(action,provider=stripe)=>subscribe(db,userId,{tenantId,action,capacity:n,amount:1,confirmed:true},provider);
+  assert.equal((await run('status')).active,false);
+  assert.equal((await run('checkout',null)).status,503);
+  const starts=await Promise.all([run('checkout'),run('checkout')]);
+  assert.ok(starts.every(x=>x.state==='open'&&!x.active));assert.equal(keys.size,1);
+  assert.equal((await run('cancel')).state,'ready');assert.equal((await run('checkout')).state,'open');
+  s.status='complete';s.customer='cus_x';
+  s.subscription={id:'sub_'+n,metadata:meta,status:'active',customer:s.customer,livemode:false,
+   items:{data:[{current_period_end:Math.floor(Date.now()/1000)+900,quantity:1,price:{unit_amount:mxn*100,livemode:false,
+    currency:'mxn',recurring:{interval:'month',interval_count:1}}}],has_more:false},
+   latest_invoice:{status:'paid',livemode:false,amount_paid:mxn*100,currency:'mxn',customer:s.customer,subscription:'sub_'+n}};
+  assert.equal((await run('status')).code,'PAYMENT_UNCONFIRMED');
+  s.payment_status='paid';
+  for(const override of [{livemode:true},{amount_total:5},{client_reference_id:'1'},{metadata:{}},{currency:'usd'},{subscription:null}]){
+   assert.equal((await run('status',async()=>({...s,...override}))).ok,false);
+  }
+  assert.equal((await pool.query('SELECT 1 FROM comunity_cp16_page_limits WHERE tenant_id=$1',[tenantId])).rowCount,0);
+  const result=await run('status');assert.equal(result.active,true);assert.equal(result.total,mxn*100);
+  assert.equal((await run('status',null)).source,'stripe');
+  assert.equal((await pool.query('SELECT max_pages FROM comunity_cp16_page_limits WHERE tenant_id=$1',[tenantId])).rows[0].max_pages,n);
+ }
 });

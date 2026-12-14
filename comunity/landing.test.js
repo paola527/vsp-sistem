@@ -10,5 +10,26 @@ test('independent landing: exact five capacities, existing access and fail-close
  assert.match(js,/cp16\/plan-request/);
  assert.match(js,/request\('register','POST'/);
  assert.match(css,/@media\(max-width:480px\)/);
- assert.match(js,/\/cp-ui-16\/globe.mjs/);
+ assert.ok(js.includes("visual.mjs")&&read("visual.mjs").includes("/cp-ui-16/globe.mjs"));
+});
+
+test('both public landing addresses serve one white subscription flow, with a separate login',async t=>{
+ const server=require('../vsp-stage-entrypoint').createStageApp().listen(0,'127.0.0.1');
+ await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
+ const url='http://127.0.0.1:'+server.address().port;
+ const html=await (await fetch(url+'/landing')).text();
+ assert.equal((html.match(/<details>/g)||[]).length,10);
+ assert.equal((html.match(/class="benefitrow"/g)||[]).length,6);
+ assert.equal(html,await (await fetch(url+'/landing/visual.html')).text());
+ assert.match(html,/id="coupon"/);
+ assert.ok(html.includes('src="/?landing=1#studio"'));
+ const studio=await (await fetch(url+'/?landing=1')).text();
+ for(const id of ['copy','creative-generate','creative-regenerate','approve','export','vsp-save-gallery','vsp-animate-form'])
+  assert.ok(studio.includes('id="'+id+'"'),id);
+ assert.doesNotMatch(html,/Maqueta visual|pendientes de definición|Sin conexiones ni cobros/);
+ for(const p of ['plan-request','subscription']){
+  const r=await fetch(url+'/api/comunity/tenants/3/cp16/'+p,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  assert.equal(r.status,401);
+ }
+ assert.equal((await fetch(url+'/cp-ui-16/comunitySubscriptions.tsx')).status,404);
 });

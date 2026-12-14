@@ -136,7 +136,7 @@ test('Creator • image limits, local grant removal and exact page-plan controls
     return ready;
   });
   const plan=$('cv-page-limit-admin').elements;
-  assert.deepEqual(Array.from(plan.pagePlan.options,o=>o.value),['','1','2','3','5','8','unlimited']);
+  assert.deepEqual(Array.from(plan.pagePlan.options,o=>o.value),['','1','2','3','5','8','10','unlimited']);
   assert.equal(plan.pagePlan.value,'');assert.equal(plan.maxPages,undefined);
   const upload=file=>{
     Object.defineProperty($('cp-logo-file'),'files',{value:[file],configurable:true});
