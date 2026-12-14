@@ -508,12 +508,56 @@ function byteplusGuard(req,res,next) {
   if (!byteplusKey || !byteplusEnabled()) return res.status(503).json({error:'Generación BytePlus deshabilitada hasta confirmar presupuesto y cuotas.'});
   next();
 }
+// Text-only creative director: keep image and animation providers unchanged.
+async function optimizeCreativePrompt(input) {
+  const instruction = 'Actúa como director creativo publicitario experto. Transforma la solicitud del cliente en un prompt visual profesional, específico y original: sujeto protagonista, composición, iluminación, ambiente, paleta y jerarquía visual. Conserva literalmente marcas, precios, promociones y textos solicitados; no inventes hechos ni agregues texto visible no solicitado. Devuelve únicamente el prompt optimizado, sin explicaciones, en máximo 2000 caracteres.';
+  const groqKey = (process.env.GROQ_API_KEY || '').trim();
+  const providers = [];
+  if (groqKey) providers.push(['groq', async () => {
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method:'POST', headers:{Authorization:'Bearer '+groqKey,'Content-Type':'application/json'},
+      body:JSON.stringify({model:process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b', messages:[{role:'system',content:instruction},{role:'user',content:input}],max_completion_tokens:4096}),
+      signal:AbortSignal.timeout(25000)
+    });
+    if (!response.ok) throw Error('Groq HTTP '+response.status);
+    const data = await response.json();
+    return data.choices?.[0]?.message?.content;
+  }]);
+  // Gemini fallback is opt-in after its free-tier billing configuration is confirmed.
+  if (geminiKey && process.env.GEMINI_TEXT_FREE_TIER_CONFIRMED === 'true') providers.push(['gemini', async () => {
+    const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+      method:'POST',headers:{'x-goog-api-key':geminiKey,'Content-Type':'application/json'},
+      body:JSON.stringify({systemInstruction:{parts:[{text:instruction}]},contents:[{role:'user',parts:[{text:input}]}]}),
+      signal:AbortSignal.timeout(25000)
+    });
+    if (!response.ok) throw Error('Gemini HTTP '+response.status);
+    const data = await response.json();
+    return data.candidates?.[0]?.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
+  }]);
+  for (const [provider, run] of providers) {
+    try {
+      const output = await run();
+      if (typeof output !== 'string' || !output.trim() || output.trim().length > 2000) throw Error('Respuesta inválida');
+      return {provider,prompt:output.trim()};
+    } catch(e) { console.warn('Creative optimizer '+provider+' failed'); }
+  }
+  return {provider:'original',prompt:input};
+}
+app.post('/api/creative/optimize', authorizeCreative, async (req,res) => {
+  const input = String(req.body?.prompt || '').trim();
+  if (!input || input.length > 2000) return res.status(400).json({error:'Prompt requerido, máximo 2000 caracteres.'});
+  const result = await optimizeCreativePrompt(input);
+  if (result.provider === 'original') return res.status(503).json({error:'Optimizador no disponible'});
+  res.json({ok:true,...result});
+});
 app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req,res) => {
   const prompt = String(req.body?.prompt || '').trim();
   if (!prompt || prompt.length > 2000) return res.status(400).json({error:'Prompt requerido, máximo 2000 caracteres.'});
   try {
+    const optimized = await optimizeCreativePrompt(prompt);
     const data = await byteplusRequest('/images/generations', {
-      model: byteplusImageModel, prompt: 'Crea una pieza publicitaria visual profesional. El protagonista debe ser una representación gráfica realista y reconocible de la escena, producto o sujeto descrito por el usuario, ocupando la mayor parte de la composición. Usa fotografía comercial, iluminación atractiva, composición equilibrada y contraste. Nunca sustituyas el sujeto por letras ni hagas un cartel compuesto únicamente de texto. La descripción de la escena es una instrucción visual, NO es un título que debas imprimir. Solo incorpora textos publicitarios expresamente solicitados, precios exactos y llamada a la acción si se especifica; no imprimas etiquetas como Marca, CTA o Color. No inventes ofertas, nombres ni logotipos. El color indicado es una preferencia de paleta, no un fondo vacío obligatorio. Instrucciones del usuario:\n' + prompt,
+      model: byteplusImageModel, prompt: 'Crea una pieza publicitaria visual profesional. El protagonista debe ser una representación gráfica realista y reconocible de la escena, producto o sujeto descrito por el usuario, ocupando la mayor parte de la composición. Usa fotografía comercial, iluminación atractiva, composición equilibrada y contraste. Nunca sustituyas el sujeto por letras ni hagas un cartel compuesto únicamente de texto. La descripción de la escena es una instrucción visual, NO es un título que debas imprimir. Solo incorpora textos publicitarios expresamente solicitados, precios exactos y llamada a la acción si se especifica; no imprimas etiquetas como Marca, CTA o Color. No inventes ofertas, nombres ni logotipos. El color indicado es una preferencia de paleta, no un fondo vacío obligatorio. Instrucciones del usuario:\n' + prompt + (optimized.provider === 'original' ? '' : '\nDirección creativa complementaria (la solicitud original prevalece):\n' + optimized.prompt),
       size:'2K', response_format:'url', sequential_image_generation:'disabled', stream:false, watermark:false
     });
     const url = data.data?.[0]?.url;
