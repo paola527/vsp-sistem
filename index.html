@@ -379,7 +379,7 @@
         <video id="vsp-animate-preview" controls playsinline hidden></video>
         <a id="vsp-animate-download" hidden download="vsp-animacion-5s.mp4">Descargar MP4</a>
       </form>
-      <p id="creative-access" role="status">Gemini · Cada generación exitosa consume un crédito. Aprobar y guardar no consumen créditos.</p>
+      <p id="creative-access" role="status">COMUNITY VSP · Un flyer gratis por negocio cada día. Se renueva a medianoche de Mérida y no se acumula. Después, cada generación o regeneración exitosa cuesta un crédito. Aprobar y guardar es gratis.</p>
       <div class="split">
         <form id="brief">
           <label>Prompt del anuncio<textarea id="copy" rows="4" maxlength="130" required></textarea><small id="copy-count">0 / 130</small></label>
@@ -390,6 +390,14 @@
             <label>Tono<select id="creative-tone"><option>Profesional</option><option>Cercano</option><option>Promocional</option></select></label>
           </div>
           <label>Marca del negocio<select id="creative-brand" required></select></label><button id="creative-generate" type="submit">Generar</button><button id="creative-regenerate" type="button" class="secondary" disabled>Regenerar</button>
+          <details id="flow-panel" style="margin-top:1rem">
+            <summary style="cursor:pointer;font-weight:600">Crear con mi cuenta de Google Flow</summary>
+            <p>Copia la idea, abre Flow y pégala allí. Para animar un flyer, descarga la imagen aprobada y súbela en Flow. Google aplica los límites de tu cuenta. Los saldos se mantienen separados.</p>
+            <button id="flow-copy" type="button">Copiar idea</button>
+            <a href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Abrir Google Flow ↗</a>
+            <p role="status" id="flow-note"></p>
+            <textarea aria-label="Idea para copiar manualmente" id="flow-text" readonly hidden></textarea>
+          </details>
         </form>
         <div>
           <h3>Resultado</h3>
@@ -696,20 +704,52 @@
       for(const el of brief.querySelectorAll('input,textarea,select'))el.disabled=studioBusy;
     }
     function resetStudio(){
+      byId('flow-note').textContent='';byId('flow-text').hidden=true;byId('flow-text').value='';
       studioEpoch++;studio=null;pendingFlyer=null;studioBusy=false;art.removeAttribute('src');art.hidden=true;
       byId('export').removeAttribute('href');byId('hint').textContent='Describe la imagen que quieres crear.';syncStudio();
     }
-    function updateCreativeCredits(tenant,credits){
-      if(!Number.isInteger(credits))return;
-      const t=tenants.find(x=>String(x.id)===tenant);if(t)t.credits=credits;
-      if(cvVal('tenant')===tenant&&t)cvEl('plan').textContent=[t.name,'Créditos: '+credits].join(' · ');
+    function planText(t){
+      if(!t)return '';
+      const balance=Number.isInteger(t.dailyFlyerCredits)&&Number.isInteger(t.paidCredits)
+        ? 'Flyer gratis hoy · '+t.dailyFlyerCredits+' de 1 · Créditos de pago · '+t.paidCredits
+        : t.credits==null?'':'Créditos: '+t.credits;
+      return [t.name,t.max_brands==null?'':'Marcas: '+t.max_brands,balance].filter(Boolean).join(' · ');
     }
+    let balanceRequest=0;
+    async function updateCreativeCredits(tenant,credits){
+      const t=tenants.find(x=>String(x.id)===tenant);
+      if(!t||cvVal('tenant')!==tenant)return;
+      const seq=++balanceRequest;
+      if(Number.isInteger(t.dailyFlyerCredits)){
+        cvEl('plan').textContent=t.name+' · Actualizando saldo…';
+        try{
+          const fresh=(await apiReq('tenants')).tenants.find(x=>String(x.id)===tenant);
+          if(!fresh)throw Error();
+          if(seq!==balanceRequest||!tenants.includes(t)||cvVal('tenant')!==tenant)return;
+          Object.assign(t,{credits:fresh.credits,dailyFlyerCredits:fresh.dailyFlyerCredits,paidCredits:fresh.paidCredits});
+        }catch{
+          if(seq===balanceRequest&&tenants.includes(t)&&cvVal('tenant')===tenant)cvEl('plan').textContent=t.name+' · Saldo pendiente de actualizar';
+          return;
+        }
+      }else if(Number.isInteger(credits))t.credits=credits;
+      cvEl('plan').textContent=planText(t);
+    }
+    function flyerIdea(){
+      return [byId('copy').value.trim(),'CTA: '+byId('cta').value,'Color: '+byId('color').value,'Tono: '+byId('creative-tone').value].join('\n');
+    }
+    byId('flow-copy').onclick=async()=>{
+      if(!byId('copy').value.trim()){byId('copy').focus();byId('flow-note').textContent='Escribe primero la idea del anuncio.';return;}
+      const epoch=studioEpoch,box=byId('flow-text'),note=byId('flow-note');
+      const prompt='Crea un flyer en formato '+byId('creative-ratio').value+' con estas indicaciones.\n'+flyerIdea();
+      try{await navigator.clipboard.writeText(prompt);if(epoch===studioEpoch)note.textContent='Idea copiada. Pégala en Google Flow.';}
+      catch{if(epoch!==studioEpoch)return;box.value=prompt;box.hidden=false;box.focus();box.select();note.textContent='Copia el texto seleccionado y pégalo en Flow.';}
+    };
     brief.addEventListener('input',()=>{byId('copy-count').textContent=byId('copy').value.length+' / 130';resetStudio();});
     async function generateStudio(regenerate=false){
       if(studioBusy||!brief.reportValidity())return;
       const tenant=cvVal('tenant'),brandId=byId('creative-brand').value;
       if(!tenant||!brandId)return;
-      const idea=[byId('copy').value.trim(),'CTA: '+byId('cta').value,'Color: '+byId('color').value,'Tono: '+byId('creative-tone').value].join('\n');
+      const idea=flyerIdea();
       const aspectRatio=byId('creative-ratio').value;
       if(regenerate||!pendingFlyer)pendingFlyer={tenant,brandId,idea,aspectRatio,requestId:crypto.randomUUID()};
       const request=pendingFlyer,epoch=studioEpoch;
@@ -722,7 +762,13 @@
         pendingFlyer=null;art.src=data.imageUrl;art.hidden=false;
         byId('export').href=data.imageUrl;byId('export').download='flyer-vsp.'+(data.imageUrl.startsWith('data:image/jpeg')?'jpg':data.imageUrl.startsWith('data:image/webp')?'webp':'png');
         updateCreativeCredits(tenant,data.credits);byId('hint').textContent='Imagen generada. Aprueba el resultado para guardarlo.';
-      }catch(e){if(epoch===studioEpoch)byId('hint').textContent=e.message+' · Generar reintenta la misma solicitud.';}
+      }catch(e){if(epoch===studioEpoch){
+        if(e.message.includes('INSUFFICIENT_CREDITS')){
+          byId('hint').textContent='No hay saldo disponible en COMUNITY VSP. El flyer gratis se renueva a medianoche de Mérida. También puedes usar tu cuenta de Google Flow.';
+          byId('flow-panel').open=true;void updateCreativeCredits(tenant);
+        }else if(e.message.includes('GENERATION_IN_PROGRESS'))byId('hint').textContent='Hay una generación en curso. Espera a que termine antes de reintentar.';
+        else byId('hint').textContent=e.message+' · Generar reintenta la misma solicitud.';
+      }}
       finally{if(epoch===studioEpoch){studioBusy=false;syncStudio();}}
     }
     brief.onsubmit=e=>{e.preventDefault();void generateStudio();};
@@ -1536,7 +1582,7 @@
       gallery=[];cvEl('creations').replaceChildren();selectedCreation=null;
       resetVideo();byId('vsp-animate-status').textContent='';
       cvEl('qa-note').hidden = cvVal('tenant') !== 'qa-ommi-001';
-      cvEl('plan').textContent = t ? [t.name, t.max_brands == null ? '' : 'Marcas: ' + t.max_brands, t.credits == null ? '' : 'Créditos: ' + t.credits].filter(Boolean).join(' · ') : '';
+      cvEl('plan').textContent = planText(t);
       cvEl('tenant-content').hidden = !t;
       if (!t) return;
       cvEl('publication').hidden = true;
