@@ -695,21 +695,21 @@
       }catch{}
       new ResizeObserver(()=>parent.postMessage({kind:'cp16-studio',height:byId('studio').offsetHeight},location.origin)).observe(byId('studio'));
     }
-    let studio=null, pendingFlyer=null, studioBusy=false, studioEpoch=0;
+    let studio=null, pendingFlyer=null, studioBusy=false, studioEpoch=0, editing=false, revisions=0;
     function syncStudio(){
       const valid=studio&&studio.tenant===cvVal('tenant');
       byId('approve').disabled=studioBusy||!valid||studio.approved;
-      byId('creative-edit').disabled=studioBusy||!valid;
+      byId('creative-edit').disabled=studioBusy||!valid||(!studio.saved&&revisions>=5);
       byId('creative-animate').disabled=studioBusy||videoBusy||!cvVal('tenant');
       byId('vsp-save-gallery').disabled=studioBusy||!valid||!studio.approved||studio.saved;
       byId('export').hidden=!valid||!studio.approved;
       byId('creative-generate').disabled=studioBusy||!cvVal('tenant')||!byId('creative-brand').value;
-      byId('creative-regenerate').disabled=studioBusy||!valid;
+      byId('creative-regenerate').disabled=studioBusy||!valid||(!studio.saved&&revisions>=5);
       for(const el of brief.querySelectorAll('input,textarea,select'))el.disabled=studioBusy;
     }
     function resetStudio(){
       byId('flow-note').textContent='';byId('flow-text').hidden=true;byId('flow-text').value='';
-      studioEpoch++;studio=null;pendingFlyer=null;studioBusy=false;art.removeAttribute('src');art.hidden=true;
+      studioEpoch++;studio=null;pendingFlyer=null;studioBusy=false;editing=false;revisions=0;art.removeAttribute('src');art.hidden=true;
       byId('export').removeAttribute('href');byId('hint').textContent='Describe la imagen que quieres crear.';syncStudio();
     }
     function planText(t){
@@ -748,28 +748,32 @@
       try{await navigator.clipboard.writeText(prompt);if(epoch===studioEpoch)note.textContent='Idea copiada. Pégala en Google Flow.';}
       catch{if(epoch!==studioEpoch)return;box.value=prompt;box.hidden=false;box.focus();box.select();note.textContent='Copia el texto seleccionado y pégalo en Flow.';}
     };
-    brief.addEventListener('input',()=>{byId('copy-count').textContent=byId('copy').value.length+' / 130';resetStudio();});
+    brief.addEventListener('input',()=>{byId('copy-count').textContent=byId('copy').value.length+' / 130';if(!studio)pendingFlyer=null;});
     async function generateStudio(regenerate=false){
       if(studioBusy||!brief.reportValidity())return;
       const tenant=cvVal('tenant'),brandId=byId('creative-brand').value;
       if(!tenant||!brandId)return;
+      const revising=!!studio&&!studio.saved;
+      if(revising&&revisions>=5){byId('hint').textContent='Límite de cinco revisiones alcanzado. Guarda el diseño actual.';return;}
+      if(revising&&!editing&&!confirm('Si continúas, perderás el diseño actual que no hayas guardado. ¿Deseas continuar?'))return;
       const idea=flyerIdea();
       const aspectRatio=byId('creative-ratio').value;
-      if(regenerate||!pendingFlyer)pendingFlyer={tenant,brandId,idea,aspectRatio,requestId:crypto.randomUUID()};
+      if(regenerate||editing||!pendingFlyer)pendingFlyer={tenant,brandId,idea,aspectRatio,requestId:crypto.randomUUID()};
       const request=pendingFlyer,epoch=studioEpoch;
       studioBusy=true;syncStudio();byId('hint').textContent='Generando imagen con Gemini…';
       try{
         const data=await apiReq('tenants/'+encodeURIComponent(tenant)+'/creative/flyer','POST',request,100000);
         if(epoch!==studioEpoch||tenant!==cvVal('tenant'))return;
         if(!data.id||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data.imageUrl||''))throw Error('Imagen no válida');
+        revisions=revising?revisions+1:0;editing=false;
         studio={tenant,id:String(data.id),approved:data.approved===true,saved:data.saved===true};
         pendingFlyer=null;art.src=data.imageUrl;art.hidden=false;
         byId('export').href=data.imageUrl;byId('export').download='flyer-vsp.'+(data.imageUrl.startsWith('data:image/jpeg')?'jpg':data.imageUrl.startsWith('data:image/webp')?'webp':'png');
         updateCreativeCredits(tenant,data.credits);byId('hint').textContent='Imagen generada. Aprueba el resultado para guardarlo.';
       }catch(e){if(epoch===studioEpoch){
         if(e.message.includes('INSUFFICIENT_CREDITS')){
-          byId('hint').textContent='No hay saldo disponible en COMUNITY VSP. El flyer gratis se renueva a medianoche de Mérida. También puedes usar tu cuenta de Google Flow.';
-          byId('flow-panel').open=true;void updateCreativeCredits(tenant);
+          byId('hint').textContent='No hay saldo disponible en COMUNITY VSP. El flyer gratis se renueva a medianoche de Mérida.';
+          void updateCreativeCredits(tenant);
         }else if(e.message.includes('GENERATION_IN_PROGRESS'))byId('hint').textContent='Hay una generación en curso. Espera a que termine antes de reintentar.';
         else byId('hint').textContent=e.message+' · Generar reintenta la misma solicitud.';
       }}
@@ -791,7 +795,7 @@
       finally{if(epoch===studioEpoch){studioBusy=false;syncStudio();}}
     }
     byId('approve').onclick=()=>void studioAction('approve');
-    byId('creative-edit').onclick=()=>{byId('copy').focus();};
+    byId('creative-edit').onclick=()=>{if(!studio)return;if(!studio.saved&&!confirm('Si continúas, perderás el diseño actual que no hayas guardado. ¿Deseas continuar?'))return;editing=true;byId('copy').focus();};
     byId('creative-animate').onclick=async()=>{
       const item=studio,epoch=studioEpoch;
       if(studioBusy||videoBusy||!cvVal('tenant'))return;
