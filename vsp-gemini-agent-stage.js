@@ -64,10 +64,30 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
     const model = process.env.VSP_GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
     if (!key || !/^gemini-[a-z0-9.-]+$/.test(model)) throw Object.assign(new Error('IMAGE_PROVIDER_NOT_CONFIGURED'), {status:503});
+    // The active STAGE flyer route is shared by the landing and Community VSP.
+    // Only text refinement is delegated; existing image provider and settlement are unchanged.
+    let direction = '';
+    const groqKey = (process.env.GROQ_API_KEY || '').trim();
+    if (groqKey) {
+      try {
+        const refined = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
+          headers: {'Content-Type':'application/json', Authorization:'Bearer '+groqKey},
+          body: JSON.stringify({model:'openai/gpt-oss-120b',max_completion_tokens:2048,
+            messages:[{role:'system',content:'Eres director creativo publicitario. Desarrolla una dirección visual profesional y original en español: concepto, composición, fotografía, iluminación, paleta, tipografía y jerarquía. Conserva los datos, precios, marcas, promociones y textos exactos del cliente. No inventes hechos, condiciones, logotipos ni ofertas. No imprimas instrucciones de diseño. Devuelve solo el prompt visual, máximo 1500 caracteres.'},
+              {role:'user',content:JSON.stringify({idea:idea.trim(),aspectRatio})}]})
+        });
+        if (refined.ok) {
+          const result = await refined.json();
+          const output = result.choices?.[0]?.message?.content;
+          if (result.choices?.[0]?.finish_reason === 'stop' && typeof output === 'string' && output.trim() && output.trim().length <= 1500) direction = output.trim();
+        }
+      } catch { /* Preserve the existing image generation if text refinement is unavailable. */ }
+    }
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({contents:[{parts:[{text:'Genera una imagen de flyer publicitario. Proporción '+aspectRatio+'. '+idea.trim()}]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio}}})
+      body:JSON.stringify({contents:[{parts:[{text:'Genera una imagen de flyer publicitario. Proporción '+aspectRatio+'. '+idea.trim()+(direction?'\nDirección creativa complementaria; prevalece la solicitud original:\n'+direction:'')}]}],generationConfig:{responseModalities:['IMAGE'],imageConfig:{aspectRatio}}})
     });
     if(!response.ok) throw Object.assign(new Error('IMAGE_PROVIDER_HTTP_'+response.status),{status:502});
     const data=await response.json();
