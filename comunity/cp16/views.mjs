@@ -19,6 +19,9 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  <div class="grid3"><button class="primary">${s.register?'Crear cuenta y continuar':'Ingresar'}</button>${btn('reset','¿Olvidaste tu contraseña?')}</div>`}
  </form></div>`;
  }
+ export function planView(s){
+ return `<section class="stack"><h2>Elegir plan</h2><p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${[1,3,5,8,10].map(n=>`<label class="choose"><span>COMUNITY V${n}<small>${n} ${n===1?'negocio':'negocios'}</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Solicitar plan</button></form><p class="muted">${s.requestedCapacity?'Solicitud registrada: COMUNITY V'+s.requestedCapacity+'. Pendiente de confirmación.':'La selección no genera cobros ni activa cupos automáticamente.'}</p>${btn('net','Volver a Redes')}</section>`;
+ }
  export function enabled(s,tab){
  if(tab==='net')return true;
  if(!s.accounts.length)return false;
@@ -60,6 +63,7 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  return `<form class="stack" id="${change?'active':'choose'}">
  <p>${change||!many?'Seleccione el negocio con el que va a trabajar.':'Seleccione los negocios con los que va a trabajar.'}</p>
  <p class="muted">${esc(s.plan)} · ${s.limit===Infinity?'Sin límite de negocios':s.limit?`${s.limit} negocio${many?'s':''}`:'Cupo por confirmar'}</p>
+ ${!s.limit?btn('choose-plan','Elegir plan','CreditCard'):''}
  ${s.canManage?'':'<p class="notice">Se requieren permisos de administración para confirmar negocios.</p>'}
  ${options.map((v,i)=>`<label class="choose">${logo(v.platform)}<span>${esc(v.name)}<small>${labels[v.platform]}</small></span>
  <input type="${change||!many?'radio':'checkbox'}" name="choice" value="${i}" ${change?s.active?.key===v.key?'checked':'':s.choices.some(b=>b.key===v.key)?'checked':''}></label>`).join('')}
@@ -80,7 +84,7 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  <form id="simulator" class="box stack"><h3>Simulador</h3><label>Mensaje de prueba<textarea name="message" required maxlength="2000"></textarea></label><button>Simular respuesta</button><output>${esc(s.response)}</output></form></section>`;
  }
  export function menu(s){
- const list=s.signed?[['profile','Mi cuenta','UserRound'],['settings','Configuración','Settings'],['password','Seguridad y contraseña','LockKeyhole'],['plans','Planes de crédito','CreditCard']]:[];
+ const list=s.signed?[['profile','Mi cuenta','UserRound'],['settings','Configuración','Settings'],['password','Seguridad y contraseña','LockKeyhole'],['choose-plan','Elegir plan','CreditCard'],['plans','Planes de crédito','CreditCard']]:[];
  return `<div class="stack"><div class="row between"><h2>Menú</h2><button type="button" id="close" aria-label="Cerrar">${icon('X')}</button></div>
  <nav class="stack">${list.map(a=>btn(...a)).join('')}
  <a href="/privacy.html" target="_blank" rel="noopener">${icon('ShieldCheck')}Aviso de privacidad</a>
