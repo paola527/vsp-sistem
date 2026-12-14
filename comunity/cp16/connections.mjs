@@ -12,6 +12,7 @@ import {request} from './session.mjs';
   const active=data.canManage&&data.occupied<=limit&&choices.find(v=>v.key===s.active?.key&&v.brandId===s.active?.brandId);
   Object.assign(s,{registry:data.networks,options,choices,limit,plan:data.plan,canManage:data.canManage,occupied:data.occupied});
   if(!active||JSON.stringify(active.accounts)!==JSON.stringify(s.accounts))switchBusiness(s,active||null);
+  if(s.screen==='choose-plan')return;
   if(!options.length||!data.canManage)s.screen='net';
   else if(!s.active&&s.screen!=='net')s.screen='business';
  }
@@ -24,7 +25,7 @@ import {request} from './session.mjs';
    const data=await request(scope(s)+'cp16/context');
    if(s.sequence!==seq)return;
    reconcile(s,data);
-   if((auto||!was)&&s.options.length)s.screen='business';
+   if(s.screen!=='choose-plan'&&(auto||!was)&&s.options.length)s.screen='business';
   }catch(e){
    if(s.sequence!==seq)return;
    Object.assign(s,{registry:null,options:[],choices:[],screen:'net'});switchBusiness(s,null);throw e;
