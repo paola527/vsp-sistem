@@ -1,0 +1,12 @@
+.entry{position:fixed;z-index:10;inset:0;display:flex;flex-direction:column;background:#122036;color:white;overflow:auto;font-family:Montserrat,system-ui,sans-serif}
+.top{display:flex;align-items:center;justify-content:space-between;width:min(100%,830px);margin:0 auto;padding:24px 5% 0;box-sizing:border-box}
+.top strong{font-weight:900;font-size:clamp(19px,6vw,30px);letter-spacing:-.055em;line-height:1.15}
+.top small{display:block;font-size:clamp(9px,2.65vw,13px);margin-top:4px}
+.top b{color:#68D6D7}.top sup{font-size:.46em;vertical-align:top}
+.entry button{padding:5px;border:0;background:transparent;color:inherit;cursor:pointer}
+.body{flex:1;display:flex;flex-direction:column;gap:clamp(14px,3svh,24px);align-items:center;justify-content:center;padding:0 12px max(28px,env(safe-area-inset-bottom))}
+.body canvas{width:min(100%,59svh,580px);aspect-ratio:1;flex:none}
+.cta{width:min(94%,380px);min-height:59px;padding:12px;box-sizing:border-box;background:#68D6D7;color:#122036;display:flex;align-items:center;justify-content:center;gap:14px;font-size:clamp(17px,4.8vw,21px);font-weight:800;border-radius:38px;text-decoration:none}
+.social{display:flex;gap:14px}.social svg{background:white;padding:8px;box-sizing:border-box;border-radius:50%}
+.entry dialog{padding:22px;background:white;color:#122036;width:min(92vw,400px);border:0;border-radius:16px;margin:auto}
+.entry dialog[open]{display:grid;gap:12px}.entry dialog button{justify-self:end}.entry dialog a,.entry summary{font-weight:650;color:#122036;cursor:pointer}.entry dialog::backdrop{background:#122036aa}
