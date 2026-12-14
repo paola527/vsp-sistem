@@ -1,11 +1,11 @@
 'use strict';
  const allowed=['facebook','instagram','tiktok','youtube','telegram'];
- const plans={1:'Básico',2:'Standard',3:'Community',5:'Community P5',8:'Community P8',unlimited:'Community VSP'};
+ const plans={1:'COMUNITY V1',2:'Standard',3:'COMUNITY V3',5:'COMUNITY V5',8:'COMUNITY V8',10:'COMUNITY V10',unlimited:'Community VSP'};
  const keyOf=a=>a.platform+':'+a.accountId;
  function businessContext({registry,inventory,instagram,tenant,disabled=[]}){
   if(String(tenant.id)!==registry.tenantId)throw Error('TENANT_MISMATCH');
   const limit=inventory.unlimitedPages===true&&inventory.planPageLimit===null?'unlimited':
-   [1,2,3,5,8].includes(inventory.planPageLimit)?inventory.planPageLimit:null;
+   [1,2,3,5,8,10].includes(inventory.planPageLimit)?inventory.planPageLimit:null;
   const networks=registry.networks.filter(n=>allowed.includes(n.platform)).map(n=>({...n,accounts:n.accounts.map(a=>{
    const key=keyOf({...a,platform:n.platform});
    return {...a,...(disabled.includes(key)?{validity:'disconnected'}:{})};
@@ -63,6 +63,27 @@
     next();
    }catch{return fail(res,503,'CONTEXT_UNAVAILABLE')}
   }
+  // A plan request is an expression of intent, never a grant of paid capacity.
+  async function planRequest(req,res){
+   if(req.vspSession.source!=='comunity')return fail(res,403,'COMUNITY_REQUIRED');
+   const tenantId=req.vspSession.tenantId;
+   const tenant=req.vspSession.tenants.find(t=>String(t.id)===tenantId);
+   if(!tenant||tenant.role!=='owner')return fail(res,403,'OWNER_CONFIRMATION_REQUIRED');
+   if(req.method==='POST'&&(!req.is('application/json')||req.get('origin')!==origin))return fail(res,403,'ORIGIN_INVALID');
+   const capacity=req.body?.capacity;
+   if(req.method==='POST'&&![1,3,5,8,10].includes(capacity))return fail(res,400,'INVALID_PLAN');
+   try{
+    const pool=app.locals.vspQaPool;
+    await pool.query(`CREATE TABLE IF NOT EXISTS vsp_cp16_plan_requests (
+     tenant_id text PRIMARY KEY, capacity integer NOT NULL CHECK(capacity IN (1,3,5,8,10)),
+     requested_at timestamptz NOT NULL DEFAULT now())`);
+    if(req.method==='POST')await pool.query('INSERT INTO vsp_cp16_plan_requests(tenant_id,capacity) VALUES($1,$2) ON CONFLICT(tenant_id) DO UPDATE SET capacity=EXCLUDED.capacity,requested_at=now()',[tenantId,capacity]);
+    const result=await pool.query('SELECT capacity FROM vsp_cp16_plan_requests WHERE tenant_id=$1',[tenantId]);
+    return res.set('Cache-Control','no-store').json({ok:true,requestedCapacity:result.rows[0]?.capacity??null,grantsCapacity:false,charges:false});
+   }catch{return fail(res,503,'PLAN_REQUEST_UNAVAILABLE')}
+  }
+  app.get(route+'/plan-request',authenticate,access,planRequest);
+  app.post(route+'/plan-request',authenticate,access,planRequest);
   app.get(route+'/context',authenticate,access,load,(req,res)=>res.set('Cache-Control','no-store').json(req.cp16.context));
   app.post(route+'/select',authenticate,access,load,async(req,res)=>{
    const {context,tenant,tenantId}=req.cp16;
