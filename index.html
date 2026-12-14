@@ -374,7 +374,7 @@
         <label>Flyer aprobado<select id="vsp-video-source" required></select></label>
         <label>Texto para el video<textarea name="prompt" minlength="1" maxlength="300" required></textarea></label>
         <label>Proporción<select name="aspectRatio"><option>9:16</option><option>16:9</option></select></label>
-        <button id="vsp-video-start" type="submit" disabled>Animar imagen</button><button id="vsp-video-regenerate" type="button" disabled>Regenerar video</button><button id="vsp-video-approve" type="button" disabled>Aprobar video</button><button id="vsp-video-save" type="button" disabled>Guardar video en galería</button>
+        <button id="vsp-video-start" type="submit" disabled>Animar</button><button id="vsp-video-regenerate" type="button" disabled>Regenerar video</button><button id="vsp-video-approve" type="button" disabled>Aprobar video</button><button id="vsp-video-save" type="button" disabled>Guardar video en galería</button>
         <p id="vsp-animate-status" role="status"></p>
         <video id="vsp-animate-preview" controls playsinline hidden></video>
         <a id="vsp-animate-download" hidden download="vsp-animacion-5s.mp4">Descargar MP4</a>
@@ -403,7 +403,9 @@
           <h3>Resultado</h3>
           <p id="hint" role="status">Describe la imagen que quieres crear.</p>
           <img id="art" alt="Imagen generada por Gemini" style="max-width:100%;height:auto" hidden>
+          <button id="creative-edit" type="button" disabled>Editar</button>
           <button id="approve" type="button" disabled>Aprobar</button>
+          <button id="creative-animate" type="button" disabled>Animar</button>
           <div class="vsp-field-row">
             <a id="export" hidden>Descargar aprobado</a>
             <button id="vsp-save-gallery" type="button" class="secondary" disabled>Guardar en galería</button>
@@ -697,6 +699,8 @@
     function syncStudio(){
       const valid=studio&&studio.tenant===cvVal('tenant');
       byId('approve').disabled=studioBusy||!valid||studio.approved;
+      byId('creative-edit').disabled=studioBusy||!valid;
+      byId('creative-animate').disabled=studioBusy||!valid||!videoEnabled||videoBusy;
       byId('vsp-save-gallery').disabled=studioBusy||!valid||!studio.approved||studio.saved;
       byId('export').hidden=!valid||!studio.approved;
       byId('creative-generate').disabled=studioBusy||!cvVal('tenant')||!byId('creative-brand').value;
@@ -787,6 +791,19 @@
       finally{if(epoch===studioEpoch){studioBusy=false;syncStudio();}}
     }
     byId('approve').onclick=()=>void studioAction('approve');
+    byId('creative-edit').onclick=()=>{byId('copy').focus();};
+    byId('creative-animate').onclick=async()=>{
+      const item=studio,epoch=studioEpoch;
+      if(!item||studioBusy||videoBusy||!videoEnabled||item.tenant!==cvVal('tenant'))return;
+      if(!item.approved)await studioAction('approve');
+      if(epoch!==studioEpoch||studio!==item||!item.approved||item.tenant!==cvVal('tenant'))return;
+      refreshVideoSources();
+      const source=byId('vsp-video-source');
+      source.value=item.id;
+      if(source.value!==item.id)return;
+      if(videoJob&&videoJob.creationId!==item.id){videoJob=null;byId('vsp-animate-preview').hidden=true;byId('vsp-animate-preview').removeAttribute('src');byId('vsp-animate-download').hidden=true;byId('vsp-animate-download').removeAttribute('href');videoStatus.textContent='';}
+      syncVideo();videoForm.scrollIntoView({block:'start'});videoForm.elements.prompt.focus();
+    };
 
     /* Comunity VSP + conexión Meta autenticada + STAGE */
     // Migrate prior localStorage Bearer once, only after verifying it with Floot.
@@ -929,6 +946,7 @@
       byId('vsp-video-approve').disabled=videoBusy||videoJob?.state!=='ready'||videoJob.approved;
       byId('vsp-video-save').disabled=videoBusy||!videoJob?.approved||videoJob.saved;
       for(const el of videoForm.querySelectorAll('select,textarea'))el.disabled=videoBusy;
+      syncStudio();
     }
     function resetVideo(){
       videoEpoch++;videoJob=null;videoBusy=false;videoEnabled=false;
