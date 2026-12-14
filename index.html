@@ -397,7 +397,7 @@
             <label>Proporción<select id="creative-ratio"><option>1:1</option><option>4:5</option><option>9:16</option><option>16:9</option></select></label>
             <label>Tono<select id="creative-tone"><option>Profesional</option><option>Cercano</option><option>Promocional</option></select></label>
           </div>
-          <label>Marca del negocio<select id="creative-brand" required></select></label><button id="creative-generate" type="submit">Generar</button><button id="creative-regenerate" type="button" class="secondary" disabled>Regenerar</button>
+          <label>Marca del negocio<select id="creative-brand" required></select></label><button id="creative-generate" type="submit" disabled>Generar</button><button id="creative-regenerate" type="button" class="secondary" disabled>Regenerar</button>
           <details id="flow-panel" style="margin-top:1rem">
             <summary style="cursor:pointer;font-weight:600">Crear con mi cuenta de Google Flow</summary>
             <p>Copia la idea, abre Flow y pégala allí. Para animar un flyer, descarga la imagen aprobada y súbela en Flow. Google aplica los límites de tu cuenta. Los saldos se mantienen separados.</p>
@@ -765,7 +765,7 @@
         byId('creative-ratio').value=item.aspectRatio;
       }
       hint(recover?'Borrador recuperado sin consumir saldo.':'Imagen generada. Puedes editarla, animarla o guardarla.');
-      if(!recover)art.scrollIntoView?.({block:'nearest',behavior:'smooth'});
+      if(!recover)requestAnimationFrame(()=>{if(studio===item)art.scrollIntoView?.({block:'nearest',behavior:'smooth'})});
     }
     async function readDrafts(epoch,restore=false){
       const data=await client.list();
@@ -781,14 +781,15 @@
     async function connectStudio(){
       resetStudio();
       const epoch=studioEpoch,tenant=cvVal('tenant'),brand=brandSelect.value;
-      if(!tenant||!brand||tenant==='qa-ommi-001')return;
+      if(!tenant||!brand||tenant==='qa-ommi-001'){if(tenant&&!brand)hint('Registra una marca en tu negocio para generar.');return;}
       studioBusy=true;syncStudio();hint('Buscando borradores…');
       try{
         const mod=await import('/cp-ui-16/flyer.mjs');
         if(epoch!==studioEpoch)return;
         engine=mod;client=mod.studioClient(tenant,brand,businessSelect.value);
         await readDrafts(epoch,true);
-        if(epoch===studioEpoch&&!studio)hint('Describe la imagen que quieres crear.');
+        if(epoch===studioEpoch&&!studio)hint(!quota?.plan?'Puedes abrir borradores. Para generar y guardar se requiere una suscripción activa.':
+          !quota.remaining?'Ya guardaste todos los flyers de tu plan. Puedes consultar tus borradores.':'Describe la imagen que quieres crear.');
       }catch(e){if(epoch===studioEpoch)hint(e.message)}
       finally{if(epoch===studioEpoch){studioBusy=false;syncStudio()}}
     }

@@ -21,6 +21,10 @@ test('STAGE DOM: all static controls wired; navigation, account, calendar, busy 
  try{
   for(const script of d.querySelectorAll('script:not([src])'))w.eval(script.textContent);
   await new Promise(r=>setTimeout(r,10));w.eval(adapter);
+  // Signed-out visitors can prepare a prompt. Generation requires a verified account and quota.
+  assert.equal($('copy').disabled,false);
+  for(const id of ['creative-generate','creative-regenerate','creative-edit','creative-animate','vsp-save-gallery'])
+   assert.equal($(id).disabled,true,id);
   for(const form of d.querySelectorAll('form'))assert.equal(typeof form.onsubmit,'function',form.id);
   const tracked=['vsp-show-all','cv-header-meta-connect','cv-header-account','cv-header-logout','vsp-store-load'];
   for(const b of d.querySelectorAll('button[id]')){
