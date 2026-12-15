@@ -304,7 +304,7 @@ return reply({ok:true,session:cookie,hasBusiness:false});
    const rows=await sql`SELECT c.id::text,c.brand_id::text,c.idea,c.fb_caption,c.fb_status,c.fb_page_id,c.image_url,c.video_url,r.motion,c.cloned_from::text,(r.approved_at IS NOT NULL) AS approved FROM comunity_creations c LEFT JOIN comunity_flyer_receipts r ON r.tenant_id=c.tenant_id::text AND r.creation_id=c.id::text WHERE c.tenant_id=${tenantId}::bigint AND c.cp16_business IS NULL AND (r.creation_id IS NULL OR r.saved_at IS NOT NULL) ORDER BY c.created_at DESC LIMIT 100`.execute(db.withoutPlugins());
    return reply({ok:true,creations:rows.rows});
   }
-  if(["flyer_drafts","flyer_recover","flyer_lookup","flyer_release","flyer_commit","flyer_approve","flyer_save"].includes(body.operation)){
+  if(["flyer_drafts","flyer_recover","flyer_lookup","flyer_release","flyer_commit","flyer_approve","flyer_save","flyer_guest_claim"].includes(body.operation)){
    const {user}=await getServerUserSession(req);
    const result=await flyers(db.withoutPlugins(),String(user.id),body);
    return reply(result,result.status);

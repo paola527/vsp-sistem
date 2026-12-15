@@ -7,8 +7,17 @@
 <section class="hero"><div class="planet"><canvas width="500" height="500" role="img" aria-label="Planeta digital giratorio con conexiones de redes sociales"></canvas><div id="orbit" class="orbit" aria-label="Redes contempladas en la interfaz"></div></div><div class="intro"><p class="eyebrow">Tu negocio conectado</p><h1>Todas tus redes sociales de tu negocio, creadas o por crear, <em>en una sola plataforma.</em></h1><p class="lead">COMUNITY VSP® te da todas las herramientas de los expertos para promover tu negocio sin complicarte.</p><a class="primary" href="#crear">Prueba el creador con IA</a><a class="account" href="#planes">Suscríbete</a></div></section>
 <section id="crear">
 <h2>¿Qué quieres anunciar?</h2>
-<p class="sectionlead">Escribe tu idea y crea una imagen. Puedes hacer hasta cinco cambios antes de guardar.</p>
-<iframe allow="microphone; web-share" loading="lazy" id="creative-frame" title="Estudio creativo de COMUNITY VSP" src="/?landing=1#studio"></iframe>
+<p class="sectionlead">Escribe o dicta tu idea. Prueba tres generaciones de imagen gratis, sin registro.</p>
+<div id="guest-studio" class="checkout">
+<p id="guest-balance" role="status">Consultando generaciones gratuitas…</p>
+<div id="guest-preview" hidden><img id="guest-art" alt="Vista previa del flyer"><div id="guest-motion"></div><div class="guest-actions"><button type="button" id="guest-edit">Editar</button><button type="button" id="guest-regenerate">Regenerar</button><button type="button" id="guest-animate">Animar</button><button type="button" class="primary" id="guest-save">Guardar</button><button type="button" id="guest-new">Nueva imagen</button></div><label>Mis diseños<select id="guest-pieces"></select></label></div>
+<form id="guest-brief"><label>Tu idea<textarea id="guest-idea" maxlength="1800" rows="4" required placeholder="Ej. Dos cafés por el precio de uno este viernes"></textarea></label><div id="guest-tools"></div><details><summary>Opciones del diseño</summary><label>Formato<select id="guest-ratio"><option value="">Automático</option><option>1:1</option><option>4:5</option><option>9:16</option><option>16:9</option></select></label></details><button class="primary" id="guest-generate" disabled>Generar flyer</button></form>
+<p id="guest-status" role="status" aria-live="polite"></p>
+<div id="guest-account" hidden><h3>Guarda tus diseños en tu galería</h3><form id="guest-register"><label>Nombre del negocio<input name="name" required minlength="2" maxlength="140" autocomplete="organization"></label><label>Correo<input name="email" type="email" required autocomplete="email"></label><label>Contraseña (mínimo 12 caracteres)<input name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password"></label><button class="primary">Crear cuenta y guardar</button></form><button type="button" id="guest-login-toggle">Ya tengo cuenta</button><form id="guest-login" hidden><label>Correo<input name="email" type="email" required autocomplete="email"></label><label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label><button class="primary">Ingresar y guardar</button></form><label id="guest-destination-label" hidden>Galería de destino<select id="guest-destination"></select></label><button id="guest-claim" type="button" hidden>Confirmar y guardar diseños</button></div>
+<a id="guest-gallery" href="/#cv-gallery" hidden>Abrir mi galería</a>
+</div>
+<iframe allow="microphone; web-share" loading="lazy" id="creative-frame" title="Estudio creativo de COMUNITY VSP" src="/?landing=1#studio" hidden></iframe>
+<script type="module" src="/landing/guest.mjs"></script>
 
 </section>
 <section id="beneficios"><p class="eyebrow">Herramientas de los expertos</p><h2>Todo lo que necesitas para promover tu negocio.</h2><p class="sectionlead">Conoce las funciones de COMUNITY VSP® y las herramientas en desarrollo.</p><div class="cards">

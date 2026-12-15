@@ -43,6 +43,24 @@ export async function flyers(db:Kysely<any>,userId:string,b:Record<string,any>){
     if(!(await bound.execute(tx)).rows.length)return fail(403,"BUSINESS_REQUIRED");
    }
   }
+  // Public landing: only the authenticated server bridge may import an already generated visitor piece.
+  // The existing receipt and gallery remain authoritative; no plan or paid credit is assigned.
+  if(op==="flyer_guest_claim"){
+   const url=b.imageUrl,motion=b.motion==="reveal"?"reveal":null;
+   if(!brandId||business!==null||!uuid.test(requestId)||typeof idea!=="string"||!idea.trim()||idea.length>2000||
+     !["1:1","4:5","9:16","16:9"].includes(aspectRatio)||typeof url!=="string"||url.length>12000100||!image.test(url))
+    return fail(400,"INVALID_GUEST_FLYER");
+   const payload=digest(["landing",brandId,idea,aspectRatio,url,motion]);
+   const prior=(await sql<{creation_id:string;payload_hash:string}>`SELECT creation_id,payload_hash FROM comunity_flyer_receipts
+    WHERE tenant_id=${tenantId} AND request_id=${requestId}`.execute(tx)).rows[0];
+   if(prior)return prior.payload_hash===payload?pass({id:prior.creation_id,saved:true,replayed:true}):fail(409,"REQUEST_CONFLICT");
+   const draft=(await sql<{id:string}>`INSERT INTO comunity_creations
+    (tenant_id,brand_id,idea,fb_caption,fb_status,ai_generated,aspect_ratio,image_url,cp16_business,fb_page_id)
+    VALUES(${tenantId},${brandId},${idea},${idea},'draft',true,${aspectRatio},${url},NULL,NULL) RETURNING id::text`.execute(tx)).rows[0];
+   await sql`INSERT INTO comunity_flyer_receipts(tenant_id,request_id,payload_hash,creation_id,approved_at,saved_at,motion)
+    VALUES(${tenantId},${requestId},${payload},${draft.id},now(),now(),${motion})`.execute(tx);
+   return pass({id:draft.id,saved:true,replayed:false});
+  }
   const readStyle=async()=>(await sql<{logo:string;color:string;style:string}>`SELECT logo,color,style
    FROM comunity_flyer_styles WHERE tenant_id=${tenantId} AND brand_id=${brandId} AND business_key=${business??""}`.execute(tx)).rows[0];
   if(op==="flyer_drafts"&&b.saveIdentity===true){

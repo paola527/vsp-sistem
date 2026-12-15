@@ -33,3 +33,13 @@ test('both public landing addresses serve one white subscription flow, with a se
  }
  assert.equal((await fetch(url+'/cp-ui-16/comunitySubscriptions.tsx')).status,404);
 });
+
+test('anonymous creative landing controls and origin restriction',async t=>{
+ const server=require('../vsp-stage-entrypoint').createStageApp().listen(0,'127.0.0.1');
+ await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
+ const url='http://127.0.0.1:'+server.address().port;
+ const html=await (await fetch(url+'/landing')).text();
+ for(const id of ['guest-idea','guest-generate','guest-edit','guest-regenerate','guest-animate','guest-save','guest-register','guest-gallery'])assert.ok(html.includes('id="'+id+'"'),id);
+ assert.equal((await fetch(url+'/landing/guest.mjs')).status,200);
+ assert.equal((await fetch(url+'/api/comunity/landing-creative/generate',{method:'POST',headers:{'Content-Type':'application/json','Origin':'https://foreign.example'},body:'{}'})).status,403);
+});

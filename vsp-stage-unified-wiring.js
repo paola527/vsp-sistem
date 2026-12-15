@@ -601,6 +601,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   };
   const cp16=require('./comunity/cp16-context').mount({app,base,authenticate,access,parse,call,registry:loadRegistry,stageFail,origin:metaOrigin});
   require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter});
+  require('./comunity/stage-guest-flyers').mountGuestFlyers({app,pool:app.locals.vspQaPool,geminiRouter,authenticate,parse,call});
   const creator=require('./comunity/stage-page-creator');
   const checks=require('./comunity/stage-meta-checks');
   const creatorConfig=()=>({appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version:metaVersion()});

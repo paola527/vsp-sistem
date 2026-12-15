@@ -43,3 +43,13 @@ footer{gap:12px}
 }
 #creative-frame{display:block;width:100%;max-width:700px;height:440px;background:#fff;border:0;border-radius:14px;margin:8px auto 0}
 
+
+#guest-studio{max-width:700px}
+#guest-studio textarea{font:inherit;width:100%;box-sizing:border-box;padding:12px;border:1px solid #526f9b;border-radius:10px;resize:vertical}
+#guest-art,#guest-motion canvas,#guest-motion video{display:block;width:100%;height:auto;border-radius:10px}
+.guest-actions,#guest-tools .idea-tools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.guest-actions button,#guest-tools button,#guest-new,#guest-login-toggle,#guest-claim{font:inherit;color:#173c91;background:#fff;border:1px solid #526f9b;border-radius:10px;padding:10px}
+.guest-actions .primary{background:#173c91;color:white}
+#guest-tools img{max-width:48px;max-height:48px}
+#guest-studio button:disabled{opacity:.5;cursor:not-allowed}
+#guest-account{border-top:1px solid #526f9b;margin-top:16px;padding-top:16px}
