@@ -25,7 +25,7 @@ function svg(path){
 }
 export const toolsRow=`<div class="idea-tools">
  <input type="file" accept="image/*" hidden data-photo>
- <button type="button" data-pick>${svg('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M4 17l4-4 3 3 5-6 5 6"/>')}Foto</button>
+ <button type="button" data-pick aria-label="Adjuntar foto o imagen de referencia">${svg('<path d="M21.44 11.05l-9.19 9.19a5.5 5.5 0 0 1-7.78-7.78l10.6-10.6a3.5 3.5 0 0 1 4.95 4.95L9.4 17.42a1.5 1.5 0 0 1-2.12-2.12l9.19-9.19"/>')}Adjuntar</button>
  <button type="button" data-voice>${svg('<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M9 22h6"/>')}Dictar</button>
  <button type="button" hidden data-remove-photo aria-label="Quitar foto"><img alt="Foto adjunta"> ×</button>
  </div>`;
