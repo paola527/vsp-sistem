@@ -1,6 +1,6 @@
 import {singleBrand} from './design.mjs';
 import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
- export const tabs=[['home','Inicio','Store'],['net','Redes','Share2'],['business','Mis negocios','Store'],['active','Negocio activo','Building2'],['ads','Crear','Sparkles'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']];
+ export const tabs=[['home','Inicio','Store'],['net','Redes','Share2'],['business','Mis negocios','Store'],['active','Negocio activo','Building2'],['ads','Publicidad','Megaphone'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']];
  export function welcome(){
  return `<canvas width="500" height="500" role="img" aria-label="Planeta digital en movimiento"></canvas>
  <a class="cta" href="/cp-ui-16#acceso" target="_top"><span class="wave">${icon('Hand',29)}</span>Regístrate o ingresa</a>
@@ -37,14 +37,11 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  return !!s.active && s.choices.some(b=>b.key===s.active.key);
  }
  export function panel(s){
-  const brand=s.tenant?.brands?.length&&['owner','admin'].includes(s.tenant.role);
-  const links=[['home','Inicio','Store'],['ads','Crear','Sparkles'],['gallery','Galería','Images'],
-   ['calendar','Calendario','CalendarDays'],['my-business','Mi negocio','Building2']];
-  return '<nav id="panel" aria-label="Panel principal">'+links.map(([key,label,glyph])=>{
-   const selected=key===s.screen||key==='my-business'&&['active','net','business'].includes(s.screen);
-   const blocked=['ads','gallery'].includes(key)?!enabled(s,key)&&!brand:key==='calendar'&&!s.tenant;
-   return btn(key,label,glyph,selected,blocked);
-  }).join('')+'</nav>';
+  const tile=([key,label,glyph])=>btn(key,label,glyph,key===s.screen,!enabled(s,key));
+  const active=s.active?tile(['active',s.active.name,'Building2']):'<button type="button" data-action="active" disabled aria-label="Sin negocio activo"></button>';
+  return '<nav id="panel" aria-label="Panel principal"><div class="grid3">'+
+   [['net','Redes','Share2'],['business','Mis negocios','Store']].map(tile).join('')+active+
+   '</div><div class="grid4">'+[['ads','Publicidad','Megaphone'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']].map(tile).join('')+'</div></nav>';
  }
  export function homeView(s){
   return `<section class="box stack"><h2>${esc(s.active?.name||s.tenant?.name||'Mi negocio')}</h2>
