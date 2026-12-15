@@ -20,13 +20,15 @@ async function validateMp4(data){
   return Math.abs(Number(d.format?.duration)-5)<=0.15&&String(d.format?.format_name).split(',').includes('mp4')&&d.streams?.some(s=>s.codec_type==='video'&&s.width>0&&s.height>0);
  }catch{return false;}finally{await fs.rm(dir,{recursive:true,force:true});}
 }
-function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,provider=omniVideo,verify=validateMp4,readConfig=config}){
+function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,provider=omniVideo,verify=validateMp4,readConfig=config,cp16}){
  const send=(res,d)=>res.set('Cache-Control','no-store').json({ok:true,...d});
  function reject(res,r){return stageFail(res,[400,401,403,404,409,429].includes(r.status)?r.status:502,'video_authority',r.data?.code||'UPSTREAM_'+r.status);}
- const ctx=(req)=>({tenantId:req.params.tenantId,session:parse(req).session});
+ const ctx=(req)=>({tenantId:req.params.tenantId,session:parse(req).session,...(req.cp16?{brandId:String(req.cp16.business.brandId),businessKey:req.cp16.business.key}:{})});
+ const scoped=(req,r)=>!req.cp16||r.data?.scopeVerified===true;
  const allowed=(req,res)=>req.vspSession.source==='comunity'||(stageFail(res,403,'video','LIVE_SOURCE_REQUIRED'),false);
- app.get(base+'/creative/video/config',authenticate,access,(req,res)=>{if(!allowed(req,res))return;const c=readConfig();return send(res,{enabled:c.enabled,cost:c.enabled?c.cost:null});});
- app.post(base+'/creative/video',authenticate,access,async(req,res)=>{
+ for(const [prefix,guard] of [[base,[authenticate,access]],...(cp16?[[cp16.route,cp16.guard]]:[])]){
+ app.get(prefix+'/creative/video/config',...guard,(req,res)=>{if(!allowed(req,res))return;const c=readConfig();return send(res,{enabled:c.enabled,cost:c.enabled?c.cost:null});});
+ app.post(prefix+'/creative/video',...guard,async(req,res)=>{
   if(!allowed(req,res))return;
   const c=readConfig();if(!c.enabled)return stageFail(res,503,'video','VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
   const {requestId,creationId,prompt,aspectRatio}=req.body||{};
@@ -34,6 +36,7 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
   const input={...ctx(req),requestId};
   const r=await call('comunity',{operation:'video_prepare',...input,creationId,prompt,aspectRatio,cost:c.cost});
   if(r.status!==200||!r.data?.ok)return reject(res,r);
+  if(!scoped(req,r))return stageFail(res,503,'video','VIDEO_SCOPE_UNVERIFIED');
   if(!r.data.start)return send(res,{requestId,state:r.data.state});
   const m=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(r.data.imageUrl||'');
   if(!m){await call('comunity',{operation:'video_bind',...input,state:'failed'});return stageFail(res,400,'video','INVALID_SOURCE_IMAGE');}
@@ -41,14 +44,16 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
   const state=result.id&&[200,202].includes(result.status)?'processing':'uncertain';
   const bound=await call('comunity',{operation:'video_bind',...input,state,providerId:result.id});
   if(bound.status!==200||!bound.data?.ok)return reject(res,bound);
+  if(!scoped(req,bound))return stageFail(res,503,'video','VIDEO_SCOPE_UNVERIFIED');
   return send(res,{requestId,state});
  });
- app.get(base+'/creative/video/:requestId',authenticate,access,async(req,res)=>{
+ app.get(prefix+'/creative/video/:requestId',...guard,async(req,res)=>{
   if(!allowed(req,res))return;
   const requestId=req.params.requestId;if(!uuid.test(requestId))return stageFail(res,400,'video','INVALID_VIDEO_JOB');
   const input={...ctx(req),requestId};
   const r=await call('comunity',{operation:'video_state',...input});
   if(r.status!==200||!r.data?.ok)return reject(res,r);
+  if(!scoped(req,r))return stageFail(res,503,'video','VIDEO_SCOPE_UNVERIFIED');
   const j=r.data;
   if(j.state!=='processing')return send(res,{requestId,state:j.state,id:j.id,videoUrl:j.videoUrl,credits:j.credits});
   const c=readConfig();if(!c.enabled)return stageFail(res,503,'video','VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
@@ -61,7 +66,9 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
   if(!await verify(v.video?.data))return stageFail(res,502,'video','MP4_DURATION_OR_INTEGRITY_UNVERIFIED');
   const done=await call('comunity',{operation:'video_settle',...input,providerId:j.providerId,videoUrl:'data:video/mp4;base64,'+v.video.data});
   if(done.status!==200||!done.data?.ok)return reject(res,done);
+  if(!scoped(req,done))return stageFail(res,503,'video','VIDEO_SCOPE_UNVERIFIED');
   return send(res,{requestId,state:done.data.state,id:done.data.id,videoUrl:done.data.videoUrl,credits:done.data.credits});
  });
+ }
 }
 module.exports={config,validateMp4,attachVideoRoutes};
