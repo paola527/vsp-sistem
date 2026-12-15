@@ -67,6 +67,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   }
   if(tabs.some(t=>t[0]===key)){dialog.close();go(key);if(key==='net')run(()=>refresh(s,render));return}
   if(!s.signed)return;
+  if(key==='agent-retry'&&s.screen==='agent'){s.agentError='';s.agentLoaded=false;s.agentLoading=false;render();return}
   if(key==='choose-plan'){dialog.close();return run(async()=>{if(!s.tenant)throw Error('Primero registra tu negocio.');const data=await request(scope(s)+'cp16/plan-request');s.requestedCapacity=data.requestedCapacity;go('choose-plan')});}
   if(key==='profile')return info('Mi cuenta',profile(s));
   if(key==='settings')return info('Configuración',settingsView(s));
