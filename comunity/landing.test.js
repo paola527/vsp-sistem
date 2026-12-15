@@ -88,8 +88,8 @@ test('LP2B: visitor can save after spending all three generations; member quota 
  const studio={channels:[],targets:[],prompt:'Demo',quota:{remaining:0,limit:3},preview:{id:'third',url:'data:image/png;base64,AAAA',type:'image',idea:'Demo',revisions:0}};
  const button=(html,id)=>html.match(new RegExp('<button[^>]*data-studio="'+id+'"[^>]*>'))?.[0];
  const guest=estudio({screen:'ads',guest:true,accounts:[],studio:{...studio}});
- assert.ok(button(guest,'save'));assert.doesNotMatch(button(guest,'save'),/\\bdisabled\\b/);
- for(const id of ['edit','regenerate'])assert.match(button(guest,id),/\\bdisabled\\b/);
+ assert.ok(button(guest,'save'));assert.doesNotMatch(button(guest,'save'),/\bdisabled\b/);
+ for(const id of ['edit','regenerate'])assert.match(button(guest,id),/\bdisabled\b/);
  const member=estudio({screen:'ads',accounts:[],studio:{...studio}});
- assert.match(button(member,'save'),/\\bdisabled\\b/);
+ assert.match(button(member,'save'),/\bdisabled\b/);
 });
