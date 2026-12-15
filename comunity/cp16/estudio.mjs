@@ -61,7 +61,7 @@ function creator(s) {
       <textarea data-field="prompt" maxlength="1800" rows="4" aria-label="${editing?'Describe el cambio':'Describe tu flyer'}"
        placeholder="${editing?'Cambia el fondo a azul y destaca el precio':'Ej. Dos cafés por el precio de uno este viernes de 4 a 6'}" ${busy?'disabled':''}>${esc(d.prompt)}</textarea>
       ${toolsRow}
-      <label>Estilo del flyer<select data-field="visualStyle" ${busy?'disabled':''}>${visualStyles.map(v=>`<option value="${esc(v)}" ${v===(d.visualStyle||'')?'selected':''}>${v||'Automático · fotorrealista'}</option>`).join('')}</select></label>
+      <label class="est-style-picker" for="est-visual-style">🎨 Estilo visual · Elige tu estilo<select id="est-visual-style" aria-label="Seleccionar estilo visual del flyer" data-field="visualStyle" ${busy?'disabled':''}>${visualStyles.map(v=>`<option value="${esc(v)}" ${v===(d.visualStyle||'')?'selected':''}>${v||'Automático · según tu idea'}</option>`).join('')}</select></label>
       ${action('generate',editing?'Aplicar cambio':'Crear imagen','Sparkles',{primary:true,disabled:busy||!canRevise})}
       ${editing?action('cancel-edit','Cancelar','X',{disabled:busy}):''}
     </div>`:''}
