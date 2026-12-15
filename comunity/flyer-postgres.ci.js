@@ -164,12 +164,14 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  const app=express();app.use(express.json({limit:'15mb'}));
  const base='/api/comunity/landing-creative',origin=process.env.RENDER_EXTERNAL_URL||'https://vsp-sistem-bridge-stage.onrender.com';
  let generations=0,failNext=false,failClaimOnce=true,seenSource=false,seenIdentity;
+ const sharp=require('sharp');
+ const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
  require('./stage-guest-flyers').mountGuestFlyers({
   app,pool,geminiRouter:{generateFlyerImage:async ({sourceImage,identity})=>{
    seenIdentity=identity;
    generations++;if(sourceImage)seenSource=sourceImage===imageUrl;
    if(failNext){failNext=false;throw Error('provider failure')}
-   return {mimeType:'image/png',base64:imageUrl.split(',')[1]};
+   return {mimeType:'image/png',base64:identity?.logo?canvas.toString('base64'):imageUrl.split(',')[1]};
   }},
   authenticate:(req,res,next)=>{
    if(req.get('x-test-auth')!=='owner')return res.sendStatus(401);
@@ -203,7 +205,16 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  assert.equal((await req(other,'/generate',make(a.requestId))).status,404);
  const b=make(a.requestId);assert.equal((await req(cookie,'/generate',b)).body.remaining,1);
  assert.equal(seenSource,true);
- const c=make();assert.equal((await req(cookie,'/generate',c)).body.remaining,0);
+ const logo='data:image/png;base64,'+(await sharp({create:{width:120,height:60,channels:4,background:'#e91b23'}}).png().toBuffer()).toString('base64');
+ assert.equal((await req(cookie,'/style',{logo:'https://invalid.example/logo',color:'#123456',style:'Editorial'})).status,400);
+ const identity=await req(cookie,'/style',{logo,color:'#123456',style:'Editorial'});
+ assert.equal(identity.status,200);assert.match(identity.body.kit.logo,/^data:image\/webp;base64,/);
+ assert.deepEqual((await req(cookie)).body.kit,identity.body.kit);
+ assert.deepEqual((await req(other)).body.kit,{});
+ const c=make();const generated=await req(cookie,'/generate',c);assert.equal(generated.body.remaining,0);
+ assert.deepEqual(seenIdentity,{color:'#123456',style:'Editorial',logo:true});
+ const output=generated.body.pieces.find(p=>p.id===c.requestId).imageUrl;
+ assert.deepEqual([...await sharp(Buffer.from(output.split(',')[1],'base64')).extract({left:517,top:542,width:1,height:1}).removeAlpha().raw().toBuffer()],[233,27,35]);
  assert.equal((await req(cookie,'/generate',make())).status,429);
  assert.equal((await req(other)).body.remaining,3);
  assert.equal((await req(other,'/motion',{id:c.requestId})).status,404);
