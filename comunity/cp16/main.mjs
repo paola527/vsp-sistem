@@ -115,10 +115,18 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   if(location.hash==='#acceso'&&tiers.some(p=>p.capacity===requested)&&data.tenants.length){
    location.replace('/landing?capacity='+requested+'#registro');return;
   }
-  const target=location.hash==='#redes'?sessionStorage.getItem('cp16-return'):null;
+  const params=new URLSearchParams(location.search);
+  const conflict=location.hash==='#redes'&&params.get('meta')==='conflict';
+  const existing=conflict&&data.tenants.find(t=>String(t.id)===params.get('negocio')&&['owner','admin'].includes(t.role)&&t.brands?.some(b=>String(b.id)===params.get('marca')));
+  const target=location.hash==='#redes'?(existing?String(existing.id):sessionStorage.getItem('cp16-return')):null;
   sessionStorage.removeItem('cp16-return');
   s={...initial(),signed:true,tenants:data.tenants,viewer:data.viewer};
   await selectTenant(target);
+  if(conflict){
+   if(existing&&String(s.tenant?.id)===String(existing.id)){s.brand=params.get('marca');if(s.screen==='net')render();}
+   notice(existing?'Estas páginas ya pertenecen a un negocio autorizado de tu cuenta. Se abrió ese negocio; verifica su conexión existente.':'Una página ya está vinculada en otro negocio o marca. No se modificó su propietario. Selecciona el negocio autorizado en Redes.');
+   history.replaceState(null,'','/cp-ui-16#redes');
+  }
  }
  function agentTarget(state){
   const a=state.active?.accounts?.[state.page||0];
