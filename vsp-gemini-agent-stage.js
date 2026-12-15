@@ -74,8 +74,8 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
           headers: {'Content-Type':'application/json', Authorization:'Bearer '+groqKey},
           body: JSON.stringify({model:'openai/gpt-oss-120b',max_completion_tokens:2048,
-            messages:[{role:'system',content:'Eres director creativo publicitario. Desarrolla una dirección visual profesional y original en español: concepto, composición, fotografía, iluminación, paleta, tipografía y jerarquía. Conserva los datos, precios, marcas, promociones y textos exactos del cliente. No inventes hechos, condiciones, logotipos ni ofertas. No imprimas instrucciones de diseño. Devuelve solo el prompt visual, máximo 1500 caracteres.'},
-              {role:'user',content:JSON.stringify({idea:idea.trim(),aspectRatio,identity,photo:!!photo})}]})
+            messages:[{role:'system',content:'Eres director creativo publicitario. Desarrolla una dirección visual profesional y original en español: concepto, composición, fotografía, iluminación, paleta, tipografía y jerarquía. Prioriza fotografía publicitaria fotorrealista, anatomía natural, textura real e iluminación fotográfica, salvo que el usuario solicite otro estilo. Respeta literalmente la intención y los textos solicitados. No agregues nombres de personas o negocios, marcas, teléfonos, sitios web, precios, logotipos ni ofertas no solicitados. Si solo se solicita una imagen, no agregues textos publicitarios. No imprimas instrucciones de diseño. Devuelve solo el prompt visual, máximo 1500 caracteres.'},
+              {role:'user',content:JSON.stringify({idea:idea.trim(),aspectRatio,photo:!!photo})}]})
         });
         if (refined.ok) {
           const result = await refined.json();
@@ -90,9 +90,9 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
       if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
-    parts.push({text:(sourceImage?'Revisa la imagen adjunta según las indicaciones del usuario. Conserva los elementos que no pida cambiar. ':'Genera una imagen de flyer publicitario. ')+
+    parts.push({text:(sourceImage?'Revisa la imagen adjunta según las indicaciones del usuario. Conserva los elementos que no pida cambiar. ':'Genera la imagen solicitada. Por defecto utiliza fotografía publicitaria fotorrealista, no caricatura ni ilustración, salvo que el usuario solicite otro estilo. No agregues textos, nombres, marcas, teléfonos, sitios web ni precios no solicitados. Si solicita solo una escena, entrega solo esa escena. ')+
       (photo?'La última foto es del cliente. Utiliza el sujeto real como protagonista y conserva su apariencia. ':'')+
-      (identity.name||identity.color||identity.style?'Datos de marca para el diseño: '+JSON.stringify({nombre:identity.name,paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
+      (identity.color||identity.style?'Datos de marca para el diseño: '+JSON.stringify({paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
       (identity.logo?'Reserva la esquina inferior derecha sin texto ni logotipos, el logo se coloca después. ':'')+
       'Proporción '+aspectRatio+'. '+idea.trim()+(direction?'\nDirección creativa complementaria; prevalece la solicitud original:\n'+direction:'')});
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
