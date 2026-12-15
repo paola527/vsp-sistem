@@ -8,7 +8,7 @@ export function singleBrand(s){
  return tenant.brands[0];
 }
 // Keep the existing persisted idea envelope backward compatible; the UI only shows the idea.
-export const visualStyles=Object.freeze(['','Fotografía hiperrealista','Elegante y minimalista','Publicitario moderno','Ilustración artística','Caricatura']);
+export const visualStyles=Object.freeze(['','Fotografía hiperrealista','Elegante y minimalista','Publicitario moderno','Ilustración artística','Caricatura','Lifestyle cinematográfico','Lifestyle natural HD','Publicidad Vintage Retro','Publicidad minimalista premium']);
 const styleMarker='\nEstilo visual solicitado: ';
 export function splitStyledIdea(value){
  let idea=String(value??''),visualStyle='',found=false;
