@@ -601,6 +601,26 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   };
   const cp16=require('./comunity/cp16-context').mount({app,base,authenticate,access,parse,call,registry:loadRegistry,stageFail,origin:metaOrigin});
   require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter});
+  // CP16 agents reuse Floot's existing page/business authority and the same Gemini simulator.
+  // This read/simulation route cannot change activation or send a provider message.
+  async function cp16Agent(req,res,simulate=false){
+    const {business,tenantId}=req.cp16;
+    const {platform,accountId}=req.params;
+    if(!business.accounts.some(a=>a.platform===platform&&a.accountId===accountId&&a.validity==='identity_verified'))
+      return stageFail(res,403,'cp16_agent','CHANNEL_REQUIRED');
+    if(simulate&&(typeof req.body?.message!=='string'||!req.body.message.trim()||req.body.message.length>2000))
+      return stageFail(res,400,'cp16_agent','INVALID_MESSAGE');
+    const r=await call('comunity',{operation:'cp16_agent',session:parse(req).session,tenantId,
+      brandId:business.brandId,businessKey:business.key,platform,accountId,action:'read'});
+    if(r.status!==200||r.data?.ok!==true)
+      return stageFail(res,[400,401,403,404,409,503].includes(r.status)?r.status:502,'cp16_agent','AGENT_CONFIG_UNAVAILABLE');
+    if(!simulate)return res.set('Cache-Control','no-store').json({ok:true,agent:r.data.agent||null});
+    if(!r.data.agent)return stageFail(res,409,'cp16_agent','SAVE_AGENT_FIRST');
+    return geminiSimulation(req,res,r.data.agent);
+  }
+  app.get(cp16.route+'/agents/:platform/:accountId',...cp16.guard,(req,res)=>cp16Agent(req,res));
+  app.post(cp16.route+'/agents/:platform/:accountId/simulate',...cp16.guard,(req,res)=>cp16Agent(req,res,true));
+
   require('./comunity/stage-guest-flyers').mountGuestFlyers({app,pool:app.locals.vspQaPool,geminiRouter,authenticate,parse,call});
   const creator=require('./comunity/stage-page-creator');
   const checks=require('./comunity/stage-meta-checks');
