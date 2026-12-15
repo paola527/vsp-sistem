@@ -1,4 +1,5 @@
 import {esc,icon,btn,networks,labels} from './ui.mjs';
+import {studioClient} from './flyer.mjs';
 
 const views = [
   ['post','Publicación','FileText'], ['story','Historia','CircleDashed'], ['reel','Reel','Clapperboard'],
@@ -58,10 +59,23 @@ function grid(list,current,kind,disabled=false) {
   return `<div class="grid3 pa-tiles">${list.map(([key,title,glyph])=>
     btn('pa-'+kind+'-'+key,title,glyph,key===current,disabled)).join('')}</div>`;
 }
+export async function refreshPautaMedia(s,p,api,alive){
+  const result=await api.gallery();
+  if(!alive())return false;
+  if(!Array.isArray(result.items))throw Error('La galería no devolvió una lista válida.');
+  const known=new Map((s.items||[]).map(item=>[String(item.id),item]));
+  s.items=result.items.map(item=>({...item,...(known.get(String(item.id))?.url?{url:known.get(String(item.id)).url}:{})}));
+  if(!media(s,p))p.mediaId='';
+  return true;
+}
 function content(s,p) {
   const item=media(s,p);
   const preview=item && /^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(item.url);
-  return `<div class="pa-piece">${preview ? (item.type==='video'
+  return `<div class="pa-piece">${p.galleryState==='loading'?'<p role="status">Recuperando galería…</p>':''}
+    ${p.galleryState==='error'?'<p role="status">No se pudo recuperar la galería. Vuelve a intentar.</p>':''}
+    ${btn('pa-reload','Actualizar contenido','RefreshCw',false,p.galleryState==='loading')}
+    ${p.sourceError?'<small>No se pudo recuperar la vista previa.</small>':''}
+    ${preview ? (item.type==='video'
     ? `<video preload="metadata" playsinline controls src="${esc(item.url)}"></video>`
     : `<img src="${esc(item.url)}" alt="">`) : ''}
     ${choice('mediaId','Contenido de Galería',option('',s.items?.length?'Selecciona una pieza':'Sin piezas guardadas',p.mediaId)+
@@ -191,6 +205,25 @@ export function bindPautar(root,s,ctx) {
   const el = root.querySelector('.pa');
   if (!el) return;
   const p = s.pauta;
+  const business=s.active, tenant=s.tenant;
+  if(business?.brandId&&tenant?.id){
+    const api=studioClient(String(tenant.id),String(business.brandId),business.key);
+    const alive=()=>ctx.sameSession()&&s.pauta===p&&s.active?.key===business.key&&String(s.active?.brandId)===String(business.brandId);
+    const redraw=()=>{if(alive()&&ctx.live())ctx.render()};
+    if(!p.galleryState){
+      p.galleryState='loading';
+      void refreshPautaMedia(s,p,api,alive).then(ok=>{if(ok)p.galleryState='ready';}).catch(()=>{if(alive())p.galleryState='error';}).finally(redraw);
+    }
+    const selected=media(s,p);
+    if(selected&&!selected.url&&p.sourceId!==String(selected.id)){
+      const id=String(selected.id);p.sourceId=id;p.sourceError=false;
+      void api.source(id).then(result=>{
+        if(!alive()||p.mediaId!==id)return;
+        if(String(result.item?.id)!==id||typeof result.item?.url!=='string')throw Error('Vista previa no disponible.');
+        s.items=s.items.map(item=>String(item.id)===id?{...item,url:result.item.url}:item);
+      }).catch(()=>{if(alive()&&p.mediaId===id)p.sourceError=true;}).finally(redraw);
+    }
+  }
   for (const input of el.querySelectorAll('[data-pfield]')) {
     const key=input.dataset.pfield;
     input.oninput=()=>{
@@ -200,6 +233,7 @@ export function bindPautar(root,s,ctx) {
     input.onchange=()=>{
       if (key==='date' && !/^\d{4}-\d{2}-\d{2}$/.test(input.value)) { input.value=p.date; return; }
       p[key]=input.value;
+      if(key==='mediaId'){p.sourceId=null;p.sourceError=false;}
       if (['date','zone','mediaId','type','audience'].includes(key)) ctx.render();
     };
   }
@@ -213,7 +247,8 @@ export function bindPautar(root,s,ctx) {
     if (action.startsWith('pa-view-')) {
       p.view=action.slice(8);
       if (views.slice(0,4).some(([name])=>name===p.view)) p.type=p.view;
-    } else if (action.startsWith('pa-step-')) p.section=action.slice(8);
+    } else if(action==='pa-reload'){p.galleryState=null;p.sourceId=null;p.sourceError=false;}
+    else if (action.startsWith('pa-step-')) p.section=action.slice(8);
     else if (pmonth) {
       const [year,month]=p.date.split('-').map(Number);
       p.date=new Date(Date.UTC(year,month-1+Number(pmonth),1)).toISOString().slice(0,10);
