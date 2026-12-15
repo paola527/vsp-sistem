@@ -3,12 +3,12 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {createStageApp}=require('../vsp-stage-entrypoint');
 const imageUrl='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota, refusal and retry without automatic fallback',async t=>{
+test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous image, quota, refusal and retry without automatic fallback',async t=>{
  const original=global.fetch;
  const keys=['GROQ_API_KEY','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
  const old=keys.map(k=>process.env[k]);
  keys.forEach(k=>process.env[k]='test-fixture-not-a-key-0123456789abcdef');
- const steps=[];let mode='',body,input,groqBody;
+ const steps=[];let mode='',body,input;
  const sharp=require('sharp');
  const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
  const red=await sharp({create:{width:120,height:60,channels:4,background:'#e91b23'}}).png().toBuffer();
@@ -19,7 +19,7 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  const quota={plan:'V1',remaining:2,limit:2};
  global.fetch=async(url,init)=>{
   if(url.startsWith('https://api.groq.com/')){
-   steps.push('groq');groqBody=JSON.parse(init.body);
+   steps.push('groq');
    return Response.json({choices:[{finish_reason:'stop',message:{content:'Usa luz de tarde'}}]});
   }
   if(url.startsWith('https://generativelanguage.googleapis.com/')){
@@ -52,7 +52,7 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  assert.equal(input.operation,'flyer_drafts');
  steps.length=0;
  const result=await (await request(post)).json();
- assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
  assert.equal(input.businessKey,undefined);assert.equal(input.quota,undefined);assert.equal(input.parentId,'7');
  assert.equal(result.imageUrl,imageUrl);assert.equal(result.optimizer,'original');assert.equal(result.revisions,1);assert.equal(result.quota.remaining,2);
  assert.doesNotMatch(body.contents[0].parts[1].text,/Usa luz de tarde/);
@@ -69,7 +69,7 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  assert.equal((await request({...style,brandId:'99'},'1','/style')).status,403);
  steps.length=0;mode='brand';
  const created=await (await request({...post,parentId:undefined,photo:logo})).json();
- assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
  assert.equal(input.photo,undefined);assert.match(input.photoHash,/^[a-f0-9]{64}$/);
  assert.equal(body.contents[0].parts[0].inlineData.mimeType,'image/jpeg');
  assert.match(body.contents[0].parts.at(-1).text,/#176563.*Cálido/);
@@ -121,7 +121,7 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
   if(category==='platillo')assert.match(prompt,/ingredientes, queso y masa/);
  }
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
- assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_release']);
+ assert.deepEqual(steps,['flyer_lookup','gemini','flyer_release']);
  mode='replay';steps.length=0;assert.equal((await (await request(post)).json()).replayed,true);
  assert.deepEqual(steps,['flyer_lookup']);
  mode='blocked';steps.length=0;assert.equal((await request(post)).status,409);
