@@ -202,12 +202,27 @@ function campaign(s,p) {
     ${grid(steps,p.section,'step',!ready)}
     ${ready && p.section ? `<div class="box stack">${campaignSection(s,p)}</div>` : ''}`;
 }
+// Local status is not evidence of delivery at a provider.
+export function recordedPieces(items,status){
+  return (Array.isArray(items)?items:[]).filter(item=>item?.status===status);
+}
+function records(s,p){
+  const draft=p.view==='drafts';
+  const list=recordedPieces(s.items,draft?'draft':'published');
+  return `<section class="box stack"><h3>${draft?'Borradores guardados':'Registros de publicación'}</h3>
+    ${btn('pa-reload','Actualizar contenido','RefreshCw',false,p.galleryState==='loading')}
+    ${p.galleryState==='loading'?'<p role="status">Recuperando registros…</p>':
+      p.galleryState==='error'?'<p role="status">No fue posible consultar los registros. Vuelve a intentar.</p>':
+      p.galleryState==='ready'?(list.length?`<ul>${list.map(item=>`<li>${esc(item.name)} · ${item.type==='video'?'Video':'Imagen'}</li>`).join('')}</ul>`:'<p>No hay registros de este tipo en la galería del negocio.</p>'):'<p role="status">Consulta pendiente.</p>'}
+    <small>${draft?'Solo piezas guardadas con estado de borrador.':'Estado registrado localmente. La entrega al proveedor no está verificada en esta vista.'}</small></section>`;
+}
 export function pautar(s) {
   const p = initialize(s);
   let body='';
   if (views.slice(0,5).some(([name])=>name===p.view)) body = composer(s,p);
   else if (p.view==='campaign') body = campaign(s,p);
-  else if (p.view) body = '<p class="muted">Consulta pendiente de validación para el negocio activo.</p>';
+  else if (['drafts','published'].includes(p.view)) body=records(s,p);
+  else if (p.view==='stats') body='<p class="muted">No hay métricas del proveedor verificadas para este negocio. No se estiman ni sustituyen con registros locales.</p>';
   return `<section class="pa stack" aria-label="Pautar">${grid(views,p.view,'view')}${body}</section>`;
 }
 export function bindPautar(root,s,ctx) {
