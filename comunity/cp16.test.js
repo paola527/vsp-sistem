@@ -14,15 +14,18 @@
   assert.equal((await get('/cp-ui-16/package.json')).status,404);
   assert.doesNotMatch(await (await get('/')).text(),/cp-ui-16\/main/);
  });
- test('CP16 panel, five destinations, disabled operations and verified marks',async()=>{
+ test('CP16 panel, seven frozen destinations in two rows, disabled operations and verified marks',async()=>{
   const {panel,settingsView,networkView,enabled,businessView,agentView,access}=await import('./cp16/views.mjs');
   const {networks}=await import('./cp16/ui.mjs');
   assert.deepEqual(networks,['facebook','instagram','tiktok','youtube','telegram']);
   const s={screen:'net',tenants:[],accounts:[],choices:[],options:[],registry:[{platform:'facebook',accounts:[{validity:'not_checked'}]}]};
-  assert.equal(panel(s).match(/<button/g).length,5);
-  assert.equal(panel(s).match(/disabled/g).length,3);
-  assert.match(panel(s),/Inicio.*Crear.*Galería.*Calendario.*Mi negocio/);
-  assert.doesNotMatch(panel(s),/Redes|Pautar|Agente IA/);
+  const nav=panel(s);
+  assert.equal(nav.match(/<button/g).length,7);
+  assert.equal(nav.match(/disabled/g).length,6);
+  assert.deepEqual([...nav.matchAll(/data-action="([^"]+)"/g)].map(m=>m[1]),['net','business','active','ads','gallery','pautar','agent']);
+  assert.match(nav,/class="grid3"[\s\S]*data-action="net"[\s\S]*data-action="business"[\s\S]*data-action="active"[\s\S]*class="grid4"[\s\S]*data-action="ads"[\s\S]*data-action="gallery"[\s\S]*data-action="pautar"[\s\S]*data-action="agent"/);
+  assert.match(nav,/aria-label="Sin negocio activo"/);
+  assert.doesNotMatch(nav,/data-action="(?:home|calendar|my-business)"/);
   assert.match(settingsView(s),/Redes.*Mis negocios.*Negocio activo.*Pautar.*Agente IA/);
   assert.doesNotMatch(networkView(s),/Conexión verificada/);
   assert.match(access({screen:'confirm'}),/pattern="\[0-9\]\{8\}"/);
@@ -32,6 +35,7 @@
   assert.match(businessView(s),/Seleccione el negocio/);assert.doesNotMatch(businessView(s),/checked/);
   assert.equal(enabled(s,'business'),true);assert.equal(enabled(s,'ads'),false);
   s.choices=[b];s.active=b;assert.equal(enabled(s,'ads'),true);
+  assert.equal(panel(s).match(/disabled/g),null);
   assert.doesNotMatch(panel(s)+agentView(s),/<script>/);
   s.accounts=[];assert.equal(enabled(s,'ads'),false);
  });
