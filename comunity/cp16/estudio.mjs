@@ -234,7 +234,7 @@ export function bindEstudio(root,s,ctx) {
     if(!item||item.type!=='image')return;
     const creationId=String(item.creationId||item.id);
     if(!item.creationId&&!item.saved)return ctx.notice('Guarda primero un flyer generado y aprobado.');
-    if(!/^[1-9]\\d{0,18}$/.test(creationId)||!api.videoConfig)return ctx.notice('Este origen no admite video IA.');
+    if(!/^[1-9]\d{0,18}$/.test(creationId)||!api.videoConfig)return ctx.notice('Este origen no admite video IA.');
     const storageKey='cp16-video:'+s.tenant.id+':'+(s.active?.key||brand?.id)+':'+creationId;
     let previous=d.videoJob;
     if(!previous||previous.creationId!==creationId){try{previous=JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{}}
