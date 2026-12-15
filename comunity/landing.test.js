@@ -21,7 +21,9 @@ test('both public landing addresses serve one white subscription flow, with a se
  const faq=html.split('<section id="faq">')[1];
  assert.ok(faq);
  assert.equal((faq.match(/<details>/g)||[]).length,10);
- assert.equal((html.match(/<details>/g)||[]).length,11);
+ assert.equal((html.match(/<details(?:\s[^>]*)?>/g)||[]).length,11);
+ assert.match(html,/<details id="guest-options">/);
+ assert.ok(html.indexOf('id="guest-options"')>html.indexOf('</form>',html.indexOf('id="guest-brief"')));
  assert.equal((html.match(/class="benefitrow"/g)||[]).length,6);
  assert.equal(html,await (await fetch(url+'/landing/visual.html')).text());
  assert.match(html,/id="coupon"/);
