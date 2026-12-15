@@ -1,5 +1,6 @@
 import {esc,icon,btn,networks,labels} from './ui.mjs';
 import {studioClient} from './flyer.mjs';
+import {request} from './session.mjs';
 
 const views = [
   ['post','Publicación','FileText'], ['story','Historia','CircleDashed'], ['reel','Reel','Clapperboard'],
@@ -95,6 +96,10 @@ function caption(p) {
 
 // Preserve the Monday-first grid and per-day counts of the existing STAGE calendar.
 // Use the selected IANA zone for event labels, UTC only for date arithmetic.
+export function calendarRowsForBrand(rows,brandId){
+  if(!Array.isArray(rows)||!brandId)throw Error('Calendario no disponible.');
+  return rows.filter(row=>String(row.brandId)===String(brandId));
+}
 function calendar(p) {
   const [year,month] = p.date.split('-').map(Number);
   const first = new Date(Date.UTC(year,month-1,1)), offset = (first.getUTCDay()+6)%7;
@@ -120,7 +125,11 @@ function calendar(p) {
     <div class="pa-month">${['L','M','M','J','V','S','D'].map(d=>'<span>'+d+'</span>').join('')}
       ${'<span></span>'.repeat(offset)}${cells.join('')}</div>
     <strong>${stamp(new Date(p.date+'T00:00:00Z'),{weekday:'long',day:'numeric',month:'long'})}</strong>
+    ${p.calendarState==='loading'?'<p role="status">Recuperando registros…</p>':''}
+    ${p.calendarState==='error'?'<p role="status">No se pudieron recuperar los registros.</p>':''}
+    ${btn('pa-calendar-reload','Actualizar calendario','RefreshCw',false,p.calendarState==='loading')}
     ${records.length?`<ul>${records.join('')}</ul>`:''}
+    <small>Registros existentes de la marca. No confirman publicaciones en redes.</small>
     </div>`;
 }
 function timing(p) {
@@ -214,6 +223,13 @@ export function bindPautar(root,s,ctx) {
       p.galleryState='loading';
       void refreshPautaMedia(s,p,api,alive).then(ok=>{if(ok)p.galleryState='ready';}).catch(()=>{if(alive())p.galleryState='error';}).finally(redraw);
     }
+    if(p.view==='schedule'&&!p.calendarState){
+      p.calendarState='loading';
+      void request('tenants/'+encodeURIComponent(tenant.id)+'/calendar').then(result=>{
+        if(!alive())return;
+        p.rows=calendarRowsForBrand(result.rows,business.brandId);p.calendarState='ready';
+      }).catch(()=>{if(alive()){p.rows=[];p.calendarState='error'}}).finally(redraw);
+    }
     const selected=media(s,p);
     if(selected&&!selected.url&&p.sourceId!==String(selected.id)){
       const id=String(selected.id);p.sourceId=id;p.sourceError=false;
@@ -248,6 +264,7 @@ export function bindPautar(root,s,ctx) {
       p.view=action.slice(8);
       if (views.slice(0,4).some(([name])=>name===p.view)) p.type=p.view;
     } else if(action==='pa-reload'){p.galleryState=null;p.sourceId=null;p.sourceError=false;}
+    else if(action==='pa-calendar-reload'){p.calendarState=null;p.rows=[];}
     else if (action.startsWith('pa-step-')) p.section=action.slice(8);
     else if (pmonth) {
       const [year,month]=p.date.split('-').map(Number);
