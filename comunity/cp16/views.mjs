@@ -73,7 +73,8 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  ${s.manage===platform?`<div class="stack">${accounts.map((a,i)=>`<div class="row between"><span>${esc(a.name)} <small>${a.validity==='identity_verified'?'Verificada':'Sin verificar'}</small></span>
  ${btn('unlink-'+i,a.validity==='disconnected'?'Volver a enlazar':'Desenlazar','Unlink',false,t?.role!=='owner')}</div>`).join('')}
  ${btn('authorize-'+platform,'Enlazar','Link2',false,entry?.linkAvailable===false)}</div>`:''}</div>`;
- }).join('')}</div>
+ }).join('')}
+ <div class="netrow stack"><div class="row between"><div class="row">${icon('Video',28)}<strong>Google Flow</strong></div>${t?'<a href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Enlazar</a>':''}</div><small>Abre Google Flow con tu propia cuenta de Google. La conexión automática con Community VSP aún no está disponible.</small></div></div>
  ${s.loading?'<p role="status">Verificando conexiones…</p>':s.accounts.length?'':`<p class="muted">Enlaza una red para elegir tus negocios.</p>`}
  ${t?btn('verify','Verificar conexiones','RefreshCw',false,s.loading):''}
  </section>`;
