@@ -619,6 +619,27 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     return geminiSimulation(req,res,r.data.agent);
   }
   app.get(cp16.route+'/agents/:platform/:accountId',...cp16.guard,(req,res)=>cp16Agent(req,res));
+  // Save training without altering an existing activation; activation has a separate explicit policy.
+  app.put(cp16.route+'/agents/:platform/:accountId',...cp16.guard,async(req,res)=>{
+    const {business,tenantId}=req.cp16,{platform,accountId}=req.params;
+    if(!business.accounts.some(a=>a.platform===platform&&a.accountId===accountId&&a.validity==='identity_verified'))
+      return stageFail(res,403,'cp16_agent','CHANNEL_REQUIRED');
+    const b=req.body||{},limits={business_profile:8000,catalog_and_prices:8000,faq_and_rules:8000,whatsapp_handoff:250,tone:120};
+    if(Object.keys(b).some(k=>!Object.hasOwn(limits,k)&&k!=='daily_reply_limit')||
+      Object.entries(limits).some(([k,n])=>typeof b[k]!=='string'||b[k].length>n)||
+      !b.tone.trim()||!Number.isInteger(b.daily_reply_limit)||b.daily_reply_limit<1||b.daily_reply_limit>1000)
+      return stageFail(res,400,'cp16_agent','INVALID_CONFIG');
+    const target={operation:'cp16_agent',session:parse(req).session,tenantId,brandId:business.brandId,businessKey:business.key,platform,accountId};
+    const prior=await call('comunity',{...target,action:'read'});
+    if(prior.status!==200||prior.data?.ok!==true)return stageFail(res,502,'cp16_agent','AGENT_CONFIG_UNAVAILABLE');
+    // Do not rewrite an already active agent through a training-only form.
+    if(prior.data.agent?.enabled===true)return stageFail(res,409,'cp16_agent','ACTIVE_AGENT_CHANGE_REQUIRES_CONFIRMATION');
+    const config={...Object.fromEntries(Object.keys(limits).map(k=>[k,b[k]])),daily_reply_limit:b.daily_reply_limit,enabled:false};
+    const r=await call('comunity',{...target,action:'save',config});
+    if(r.status!==200||r.data?.ok!==true||!r.data.agent)return stageFail(res,[400,401,403,409,503].includes(r.status)?r.status:502,'cp16_agent','AGENT_SAVE_FAILED');
+    return res.set('Cache-Control','no-store').json({ok:true,agent:r.data.agent});
+  });
+
   app.post(cp16.route+'/agents/:platform/:accountId/simulate',...cp16.guard,(req,res)=>cp16Agent(req,res,true));
 
   require('./comunity/stage-guest-flyers').mountGuestFlyers({app,pool:app.locals.vspQaPool,geminiRouter,authenticate,parse,call});
