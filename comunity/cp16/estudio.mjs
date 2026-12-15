@@ -1,6 +1,6 @@
 import {singleBrand} from './design.mjs';
 import {request} from './session.mjs';
-import {studioClient,balance,confirmRevision,animate,pollVideo,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
+import {studioClient,balance,confirmRevision,pollVideo,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
 import { esc, icon, networks, logo, labels } from './ui.mjs';
 
 const formats = 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime';
@@ -129,10 +129,10 @@ function gallery(s) {
     ${item.type==='image'?action('share','Compartir por WhatsApp','MessageCircle',{disabled:!!d.busy}):''}
     ${action('version',item.creationId?'Nueva pieza a partir del título':'Editar','Pencil',{disabled:!!d.busy})}
     ${singleBrand(s)?`<div class="stack">
-      ${item.type==='image'?action('animate',item.motion==='reveal'?'Reproducir animación':'Animar','WandSparkles',{disabled:!!d.busy}):''}
+      ${item.type==='image'?action('animate','Animar','WandSparkles',{disabled:!!d.busy}):''}
       <details><summary>Más opciones</summary><a href="/?negocio=${encodeURIComponent(s.tenant.id)}#cv-gallery">Clonar o programar desde la galería del negocio</a></details>
     </div>`:`<div class="est-actions est-tools">
-      ${action('animate',item.motion==='reveal'?'Reproducir animación':'Animar','WandSparkles',{disabled:item.type!=='image'||!!d.busy,selected:d.animate})}
+      ${action('animate','Animar','WandSparkles',{disabled:item.type!=='image'||!!d.busy,selected:d.animate})}
       ${action('schedule','Programar','CalendarClock',{disabled:!!d.busy})}
       ${action('campaign','Pautar','Megaphone',{disabled:!!d.busy})}
       ${action('publish','Publicar','Send',{disabled:!!d.busy})}
@@ -365,16 +365,9 @@ export function bindEstudio(root,s,ctx) {
           }
           return ctx.notice('La pieza importada se conserva. Adjunta una nueva versión desde Crear.');
         case 'animate': case 'animate-preview': {
-          const item=id==='animate'?s.item:d.preview,host=root.querySelector('.flyer-motion');
-          if(!s.guest)return runVideo(item);
-          button.disabled=true;
-          animate(item.url,host).then(async()=>{
-            if(current()&&host.isConnected){
-              if(s.guest&&!item.saved)await api.saveMotion(item);
-              item.motion='reveal';ctx.notice('Animación local lista.');
-            }
-          }).catch(()=>{if(current())ctx.notice('No se pudo reproducir la animación.')}).finally(()=>button.disabled=false);
-          return;
+          const item=id==='animate'?s.item:d.preview;
+          if(s.guest)return ctx.notice('La animación IA aún no está disponible en la prueba gratuita. Tu flyer se conserva sin consumir otra generación.');
+          return runVideo(item);
         }
         case 'video-resume': case 'video-regenerate':
           return runVideo(s.screen==='gallery'?s.item:d.preview,true,id==='video-regenerate');
