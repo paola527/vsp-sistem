@@ -82,9 +82,8 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     };
     const visualDirection=selection.visualStyle?instructions[selection.visualStyle]:'Automático: interpreta la idea y su estilo explícito; si no pide otro, utiliza fotografía fotorrealista natural sin estética publicitaria impuesta.';
     const styleRule='Dirección visual obligatoria para la selección actual: '+visualDirection+' La idea original gobierna sujetos, cantidades, escenario, textos, colores e iluminación explícitos. El estilo solo modifica el tratamiento visual, no el contenido; no imprimas estas instrucciones. La selección explícita prevalece sobre estilos habituales, referencias y sugerencias creativas contradictorias.';
-    // Single authority: the literal user idea. Groq can classify, never supply visual prose.
+    // Single authority: the literal user idea. Classification stays local; Gemini receives the original idea directly.
     const normalized=originalIdea.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-    const categories=['objeto','producto','platillo','escena','persona','indeterminado'];
     // Explicit negative requests are not evidence of a requested scene.
     const positive=normalized.replace(/\b(?:sin|no incluyas?|no agregues?|no pongas?)\s+[^,.;\n]+/g,'');
     const food=/\b(pizzas?|hamburguesas?|tacos?|platillos?|comida|alimentos?|ceviches?|camarones|pescado|pasteles?|ensaladas?|sandwich(?:es)?|cafes?|cafe|sopas?|fajitas?|filetes?|postres?|helados?|pan|pollo|pasta|sushi|steaks?|burger|food|dish|cake)\b/;
@@ -92,26 +91,8 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     const person=/\b(retrato|persona|mujer|hombre|nina|nino|modelo humano|portrait|woman|man|child)\b/;
     const product=/\b(producto|envase|botella|frasco|perfume|zapatos?|bolso|reloj|telefono|celular|laptop|product|bottle|shoes|watch)\b/;
     const object=/\b(objeto|silla|mesa|lampara|taza|vaso|libro|florero|escultura|chair|lamp|cup|book|object)\b/;
-    let category=scene.test(positive)?'escena':person.test(positive)?'persona':food.test(normalized)?'platillo':product.test(normalized)?'producto':object.test(normalized)?'objeto':'indeterminado';
-    let classifier='original';
-    const groqKey=(process.env.GROQ_API_KEY||'').trim();
-    if(category==='indeterminado'&&groqKey){
-      try{
-        const refined=await fetch('https://api.groq.com/openai/v1/chat/completions',{
-          method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
-          headers:{'Content-Type':'application/json',Authorization:'Bearer '+groqKey},
-          body:JSON.stringify({model:'openai/gpt-oss-120b',max_completion_tokens:1024,
-            messages:[{role:'system',content:'Clasifica el sujeto principal explícitamente solicitado. Devuelve exclusivamente una de estas palabras: objeto, producto, platillo, escena, persona, indeterminado. Si es ambiguo, elige indeterminado. No redactes ni sugieras imágenes, estilos, objetos o escenas. El estilo visual elegido es una referencia estética, no evidencia de sujetos ni escenarios solicitados.'},
-              {role:'user',content:JSON.stringify({idea:originalIdea,visualStyle:selection.visualStyle||'Automático'})}]})
-        });
-        if(refined.ok){
-          const result=await refined.json(),output=result.choices?.[0]?.message?.content;
-          if(result.choices?.[0]?.finish_reason==='stop'&&typeof output==='string'&&categories.includes(output.trim().toLowerCase())){
-            category=output.trim().toLowerCase();classifier='groq';
-          }
-        }
-      }catch{/* A failed classifier must never modify the original idea. */}
-    }
+    const category=scene.test(positive)?'escena':person.test(positive)?'persona':food.test(normalized)?'platillo':product.test(normalized)?'producto':object.test(normalized)?'objeto':'indeterminado';
+    const classifier='original';
     const isolated=['objeto','producto','platillo'].includes(category);
     const fidelity='CONTRATO DE FIDELIDAD (obligatorio para todas las imágenes): la idea literal del usuario es la única autoridad sobre sujetos, cantidades, elementos, entorno, iluminación y textos. La clasificación es orientativa y nunca anula lo explícito, incluidas negaciones. No conviertas un objeto o platillo en una escena publicitaria, editorial o emocional. No inventes contenido. Si solo se pide un sujeto, muestra únicamente ese sujeto; encuadre cercano, fondo neutro o mínimo, sin personas, manos, bebidas, latas, restaurante, comedor, mesa social, utilería, iluminación cinematográfica ni lifestyle, excepto elementos expresamente solicitados. Si se pide fotografía o hiperrealismo, usa colores reales, balance neutro, luz natural y microtexturas físicas por defecto; evita acabado plástico, filtros cálidos y brillo artificial, salvo tratamiento cromático explícitamente elegido y compatible con la idea. El estilo cinematográfico o vintage explícitamente elegido autoriza su tratamiento visual, no sujetos ni escenarios adicionales. Si se solicita un estilo no fotográfico, respétalo. Si se solicita explícitamente una escena, persona, accesorios, fondo o luz distinta, consérvalos. No conviertas restricciones en contenido visible.';
     const foodRule=' Para fotografía de alimentos, conserva colores naturales y texturas orgánicas de ingredientes, queso y masa cuando correspondan; nada de plástico ni saturación falsa. Luz neutra por defecto; respeta la iluminación explícita compatible con la idea. No añadas ingredientes ni acompañamientos no solicitados.';
