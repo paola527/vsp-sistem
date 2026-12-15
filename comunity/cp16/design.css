@@ -1,9 +1,4 @@
 /* The studio has one primary action at a time. */
-#panel[aria-label="Panel principal"]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;background:white;border:1px solid #dde3ee;border-radius:18px}
-#panel[aria-label] button{min-width:0;background:transparent;border:0;min-height:63px;line-height:1.15;font-size:clamp(10px,2.7vw,13px);font-weight:620;padding:8px 1px;color:#4d5c75}
-#panel[aria-label] button.selected{background:#122036;color:white}
-#panel[aria-label] button svg{width:20px}
-#panel[aria-label] button span{overflow-wrap:normal}
 #work:has(.quick-studio){margin:clamp(22px,6vh,64px) auto}
 #studio{max-width:740px;margin:0 auto;background:transparent;border:none}
 .quick-studio{color:#122036;display:grid;gap:16px;max-width:650px;width:100%;margin:0 auto;grid-template-columns:minmax(0,1fr)}
@@ -45,7 +40,7 @@
 .quick-studio[aria-busy=true] :is(.est-wait,#hint:not(:empty))::before{content:'';width:17px;height:17px;border:2px solid #a0bcce;border-top-color:#006769;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:8px;animation:idea-spin .85s linear infinite}
 @keyframes idea-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.quick-studio *::before{animation:none!important}}
-@media(max-width:480px){#studio:not(.embedded-creative *){padding:2px}.idea-actions svg{display:none}.quick-studio .idea-actions{gap:5px}#panel[aria-label] button{letter-spacing:-.04em}.quick-studio .idea-box textarea,#studio .idea-box textarea{font-size:16px}}
+@media(max-width:480px){#studio:not(.embedded-creative *){padding:2px}.idea-actions svg{display:none}.quick-studio .idea-actions{gap:5px}.quick-studio .idea-box textarea,#studio .idea-box textarea{font-size:16px}}
 #vsp-main nav.vsp-carousel{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;max-width:940px;margin:0 auto 18px}
 #vsp-main nav.vsp-carousel>a{display:grid;place-items:center;white-space:normal;text-align:center;line-height:1.18;min-height:46px;padding:6px 2px;border-radius:11px;font-size:clamp(10px,2.8vw,14px)}
 #vsp-main nav.vsp-carousel>details{grid-column:1/-1;text-align:right}
