@@ -59,3 +59,6 @@ footer{gap:12px}
 #guest-kit .auto-color input{width:auto}
 #guest-kit input[type=color],#guest-color{height:44px;padding:4px;width:100%}
 #guest-kit button,#guest-refresh,#guest-cancel{font:inherit;background:white;color:#173c91;border:1px solid #526f9b;border-radius:10px;padding:9px;margin:6px 0}
+
+#guest-options[hidden]{display:none!important}
+#guest-studio #guest-generate{margin-top:12px}

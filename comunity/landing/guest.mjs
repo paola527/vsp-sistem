@@ -2,7 +2,7 @@ import {bindDesign,toolsRow,kitFields,formatFor,stopVoice,animate} from '/cp-ui-
 import {request} from '/cp-ui-16/session.mjs';
 const $=id=>document.getElementById(id),root=$('guest-studio'),idea=$('guest-idea'),status=$('guest-status'),form=$('guest-brief'),state={};
 let items=[],current=null,remaining=0,busy=false,editing=false,claimed=false,attempt=null,colorChanged=false;
-const messages={GUEST_QUOTA_EXHAUSTED:'Ya utilizaste tus tres generaciones. Guarda tus diseños.',GUEST_DAILY_LIMIT:'Se alcanzó el límite de prueba de hoy. Tus diseños se conservan.',IMAGE_GENERATION_FAILED:'El motor no entregó una imagen. No se descontó una generación.',GENERATION_IN_PROGRESS:'Hay una generación en curso. Actualiza la página para recuperar el resultado.',GUEST_CLAIM_RETRY:'Tus diseños siguen guardados temporalmente. Intenta confirmar de nuevo.',RETRY_NEW_REQUEST:'La generación anterior falló. Intenta de nuevo.'};
+const messages={INVALID_BRAND_STYLE:'Revisa el logo, el color y el estilo.',INVALID_PHOTO:'No se pudo usar la foto. Elige un JPG o PNG compatible.',GUEST_QUOTA_EXHAUSTED:'Ya utilizaste tus tres generaciones. Guarda tus diseños.',GUEST_DAILY_LIMIT:'Se alcanzó el límite de prueba de hoy. Tus diseños se conservan.',IMAGE_GENERATION_FAILED:'El motor no entregó una imagen. No se descontó una generación.',GENERATION_IN_PROGRESS:'Hay una generación en curso. Actualiza la página para recuperar el resultado.',GUEST_CLAIM_RETRY:'Tus diseños siguen guardados temporalmente. Intenta confirmar de nuevo.',RETRY_NEW_REQUEST:'La generación anterior falló. Intenta de nuevo.'};
 async function api(path='',body){
  const r=await fetch('/api/comunity/landing-creative'+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(125000)});
  const d=await r.json().catch(()=>null);
@@ -21,11 +21,14 @@ function sync(){
  $('guest-cancel').hidden=!editing;
  $('guest-refresh').disabled=busy||claimed;
  form.inert=busy;
+ $('guest-options').inert=busy||!!state.working;
+ $('guest-options').hidden=claimed;
+ $('guest-pieces').disabled=busy||claimed||!!state.working;
  $('guest-gallery').hidden=!claimed;
 }
 function select(item){current=item;editing=false;$('guest-motion').replaceChildren();if(item){$('guest-art').src=item.imageUrl;$('guest-pieces').value=item.id;idea.value=item.idea.split('\nCTA: ')[0].split('\nColor: ')[0].split('\nTono: ')[0];$('guest-ratio').value=item.aspectRatio;$('guest-cta').value='';$('guest-tone').value='';colorChanged=false}sync()}
 function apply(d,selected){items=d.pieces;remaining=d.remaining;claimed=d.claimed;$('guest-pieces').replaceChildren(...items.map((x,i)=>new Option('Diseño '+(i+1),x.id)));select(items.find(x=>x.id===selected)||items.at(-1)||null);if(claimed)$('guest-account').hidden=true}
-async function run(fn){if(busy)return;busy=true;sync();try{await fn()}catch(e){status.textContent=e.message}finally{busy=false;sync()}}
+async function run(fn){if(busy||state.working)return;busy=true;sync();try{await fn()}catch(e){status.textContent=e.message}finally{busy=false;sync()}}
 $('guest-tools').innerHTML=toolsRow;
 $('guest-kit').innerHTML=kitFields;
 const designApi={saveStyle:kit=>api('/style',kit)};

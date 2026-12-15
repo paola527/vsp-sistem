@@ -92,7 +92,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     }
     parts.push({text:(sourceImage?'Revisa la imagen adjunta según las indicaciones del usuario. Conserva los elementos que no pida cambiar. ':'Genera una imagen de flyer publicitario. ')+
       (photo?'La última foto es del cliente. Utiliza el sujeto real como protagonista y conserva su apariencia. ':'')+
-      (identity.name?'Datos de marca para el diseño: '+JSON.stringify({nombre:identity.name,paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
+      (identity.name||identity.color||identity.style?'Datos de marca para el diseño: '+JSON.stringify({nombre:identity.name,paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
       (identity.logo?'Reserva la esquina inferior derecha sin texto ni logotipos, el logo se coloca después. ':'')+
       'Proporción '+aspectRatio+'. '+idea.trim()+(direction?'\nDirección creativa complementaria; prevalece la solicitud original:\n'+direction:'')});
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
