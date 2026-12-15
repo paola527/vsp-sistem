@@ -453,7 +453,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     return forward(req,res,'action',{payload:{action:'create_brand',tenantId:req.params.tenantId,name:String(req.body?.name||'').trim()}});
   });
   // The image provider is internal; all successful images settle through Floot.
-  require('./comunity/stage-video').attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail});
+  
   app.post(base+'/creations',authenticate,access,(req,res)=>{
     if(forbidQa(req,res))return;
     const b=req.body||{};
@@ -600,6 +600,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     return pool;
   };
   const cp16=require('./comunity/cp16-context').mount({app,base,authenticate,access,parse,call,registry:loadRegistry,stageFail,origin:metaOrigin});
+   require('./comunity/stage-video').attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,cp16});
   require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter});
   // CP16 agents reuse Floot's existing page/business authority and the same Gemini simulator.
   // This read/simulation route cannot change activation or send a provider message.
