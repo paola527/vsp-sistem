@@ -30,8 +30,11 @@ export async function flyers(db:Kysely<any>,userId:string,b:Record<string,any>){
     JOIN comunity_tenant_users u ON u.tenant_id=t.id WHERE t.id=${tenantId} AND u.user_id=${userId}
     AND u.role IN ('owner','admin') FOR UPDATE OF t FOR SHARE OF u`.execute(tx)).rows[0];
   if(!member)return fail(403,"TENANT_FORBIDDEN");
+  let brandName="";
   if(brandId){
-   if(!(await sql`SELECT id FROM comunity_brands WHERE tenant_id=${tenantId} AND id=${brandId} FOR SHARE`.execute(tx)).rows.length)
+   const brand=(await sql<{name:string}>`SELECT name FROM comunity_brands WHERE tenant_id=${tenantId} AND id=${brandId} FOR SHARE`.execute(tx)).rows[0];
+   if(brand)brandName=brand.name;
+   if(!brand)
     return fail(403,"BRAND_FORBIDDEN");
    if(business){
     const bound=business.startsWith("facebook:")
@@ -39,6 +42,18 @@ export async function flyers(db:Kysely<any>,userId:string,b:Record<string,any>){
      :sql`SELECT 1 FROM comunity_channel_businesses WHERE tenant_id=${tenantId} AND brand_id=${brandId} AND platform||':'||account_id=${business} FOR SHARE`;
     if(!(await bound.execute(tx)).rows.length)return fail(403,"BUSINESS_REQUIRED");
    }
+  }
+  const readStyle=async()=>(await sql<{logo:string;color:string;style:string}>`SELECT logo,color,style
+   FROM comunity_flyer_styles WHERE tenant_id=${tenantId} AND brand_id=${brandId} AND business_key=${business??""}`.execute(tx)).rows[0];
+  if(op==="flyer_drafts"&&b.saveIdentity===true){
+   const {logo,color,style}=b;
+   if(!brandId||typeof logo!=="string"||logo.length>700000||(logo&&!image.test(logo))||
+      typeof color!=="string"||(color&&!/^#[0-9a-f]{6}$/i.test(color))||typeof style!=="string"||style.length>160)
+    return fail(400,"INVALID_BRAND_STYLE");
+   await sql`INSERT INTO comunity_flyer_styles(tenant_id,brand_id,business_key,logo,color,style)
+    VALUES(${tenantId},${brandId},${business??""},${logo},${color},${style.trim()})
+    ON CONFLICT(tenant_id,brand_id,business_key) DO UPDATE SET logo=excluded.logo,color=excluded.color,style=excluded.style`.execute(tx);
+   return pass({kit:await readStyle()});
   }
   const plan=(await sql<{cp16_capacity:number}>`SELECT cp16_capacity FROM comunity_tenant_page_limits
     WHERE tenant_id=${tenantId} AND cp16_until>clock_timestamp() FOR SHARE`.execute(tx)).rows[0];
@@ -61,7 +76,7 @@ export async function flyers(db:Kysely<any>,userId:string,b:Record<string,any>){
    const list=await sql`SELECT c.id::text,left(c.idea,90) AS name,r.revision_no AS revisions ${scope}
     AND r.saved_at IS NULL AND r.replaced_by IS NULL AND c.video_url IS NULL AND c.image_url IS NOT NULL
     ORDER BY c.created_at DESC,c.id DESC`.execute(tx);
-   return pass({drafts:list.rows,quota});
+   return pass({drafts:list.rows,quota,kit:await readStyle()});
   }
   if(["flyer_recover","flyer_approve","flyer_save"].includes(op)){
    if(!id.test(creationId))return fail(400,"INVALID_CREATION");
@@ -91,7 +106,8 @@ export async function flyers(db:Kysely<any>,userId:string,b:Record<string,any>){
   if(!["flyer_lookup","flyer_commit","flyer_release"].includes(op)||!brandId||!uuid.test(requestId)||
     typeof idea!=="string"||!idea.trim()||idea.length>2000||!["1:1","4:5","9:16","16:9"].includes(aspectRatio)||
     (parent!==null&&!id.test(parent)))return fail(400,"INVALID_FLYER");
-  const hash=digest([brandId,business,idea,aspectRatio,parent]);
+  if(b.photoHash!==undefined&&(typeof b.photoHash!=="string"||!/^[a-f0-9]{64}$/.test(b.photoHash)))return fail(400,"INVALID_PHOTO");
+  const hash=digest([brandId,business,idea,aspectRatio,parent,...(b.photoHash?[b.photoHash]:[])]);
   const job=sql`tenant_id=${tenantId} AND request_id=${requestId} AND input_hash=${hash}`;
   if(op==="flyer_release"){
    await sql`DELETE FROM comunity_flyer_jobs WHERE ${job}`.execute(tx);
@@ -115,7 +131,7 @@ export async function flyers(db:Kysely<any>,userId:string,b:Record<string,any>){
     VALUES(${tenantId},${requestId},${hash},${parent},clock_timestamp()+interval '150 seconds')
     ON CONFLICT DO NOTHING RETURNING request_id`.execute(tx);
    if(!lease.rows.length)return fail(409,"GENERATION_IN_PROGRESS");
-   return pass({found:false,quota,sourceImage:source?.image_url});
+   return pass({found:false,quota,sourceImage:source?.image_url,brandName,kit:await readStyle()});
   }
   const url=b.imageUrl;
   if(typeof url!=="string"||url.length>12000100||!image.test(url))return fail(400,"INVALID_FLYER");

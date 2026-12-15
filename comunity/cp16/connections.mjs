@@ -1,10 +1,22 @@
-import {request} from './session.mjs';
+import {stopVoice} from './design.mjs';
+ import {request} from './session.mjs';
  import {labels,esc} from './ui.mjs';
  export function scope(s){
   return 'tenants/'+encodeURIComponent(s.tenant.id)+'/';
  }
  export function switchBusiness(s,active){
+  stopVoice(s.studio);
   Object.assign(s,{active,accounts:active?active.accounts:s.options.flatMap(x=>x.accounts),studio:null,items:[],item:null,intent:null,pauta:null,page:0,agent:null,response:'',epoch:(s.epoch||0)+1});
+ }
+ export function resumeBusiness(s){
+  if(!s.canManage||!s.limit||s.occupied>s.limit)return false;
+  const choices=s.options.filter(v=>v.managed&&v.brandId);
+  let last;
+  try{last=sessionStorage.getItem('cp16-active:'+s.tenant.id)}catch{}
+  const choice=choices.length===1?choices[0]:choices.find(v=>v.key===last);
+  if(!choice)return false;
+  s.choices=choices;switchBusiness(s,choice);
+  return true;
  }
  export function reconcile(s,data){
   if(String(s.tenant?.id)!==data.tenantId||!Array.isArray(data.options)||!Array.isArray(data.networks))throw Error('No se pudo verificar la cuenta.');
@@ -48,7 +60,9 @@ import {request} from './session.mjs';
   }
   const choice=form.id==='choose'?s.choices[0]:s.choices[indices[0]];
   if(!choice||!s.canManage||!s.limit||s.occupied>s.limit)throw Error('Comprueba los permisos y el cupo contratado.');
-  switchBusiness(s,choice);go('active');
+  switchBusiness(s,choice);
+  try{sessionStorage.setItem('cp16-active:'+s.tenant.id,choice.key)}catch{}
+  go('ads');
  }
  function telegram(){
   const box=document.createElement('dialog');

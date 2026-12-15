@@ -1,0 +1,56 @@
+/* The studio has one primary action at a time. */
+#panel[aria-label="Panel principal"]{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:4px;background:white;border:1px solid #dde3ee;border-radius:18px}
+#panel[aria-label] button{min-width:0;background:transparent;border:0;min-height:63px;line-height:1.15;font-size:clamp(10px,2.7vw,13px);font-weight:620;padding:8px 1px;color:#4d5c75}
+#panel[aria-label] button.selected{background:#122036;color:white}
+#panel[aria-label] button svg{width:20px}
+#panel[aria-label] button span{overflow-wrap:normal}
+#work:has(.quick-studio){margin:clamp(22px,6vh,64px) auto}
+#studio{max-width:740px;margin:0 auto;background:transparent;border:none}
+.quick-studio{color:#122036;display:grid;gap:16px;max-width:650px;width:100%;margin:0 auto;grid-template-columns:minmax(0,1fr)}
+.quick-studio *{min-width:0}
+.quick-studio [hidden]{display:none!important}
+.quick-studio .idea-head{text-align:center;display:grid;gap:7px;overflow-wrap:anywhere}
+.quick-studio .idea-head small{font-size:13px;font-weight:640;color:#34616a}
+.quick-studio .idea-head h2{margin:0;line-height:1.2;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;color:#122036}
+.quick-studio .idea-box{display:grid;gap:12px;background:white;border:1px solid #c4cfdf;border-radius:21px;padding:clamp(12px,3vw,19px);box-shadow:0 9px 32px #172d5410;margin:0}
+.quick-studio .idea-box:focus-within{border-color:#29848a;box-shadow:0 0 0 3px #6ad9d42c}
+.quick-studio .idea-box textarea,#studio .idea-box textarea{border:0;outline:0;width:100%;height:128px;min-height:96px;max-height:50vh;line-height:1.5;resize:vertical;font:500 17px/1.5 inherit;font-size:17px;font-family:inherit;background:transparent;color:#122036;box-shadow:none;padding:5px 4px}
+.quick-studio .idea-box textarea::placeholder{color:#69798d;opacity:1}
+.quick-studio .idea-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.quick-studio .idea-tools button,#studio .quick-studio .idea-tools button,.quick-studio .brand-kit button{display:inline-flex;gap:6px;align-items:center;justify-content:center;min-height:42px;margin:0;padding:6px 12px;border-radius:12px;font-size:13px;line-height:1.25;background:#eef3f8;color:#253858;border:1px solid transparent;font-weight:620}
+.quick-studio .idea-tools button[aria-pressed=true],#studio .quick-studio .idea-tools button[aria-pressed=true]{background:#176963;color:white}
+.quick-studio button img{height:34px;width:42px;object-fit:contain;border-radius:6px}
+.quick-studio button.primary,#studio .quick-studio button.primary{background:#122036;color:#fff;width:100%;font-weight:680;font-size:16px;min-height:51px;margin:0;border:none;border-radius:13px}
+.quick-studio button.primary:not(:disabled):hover,#studio .quick-studio button.primary:not(:disabled):hover{background:#1f3e5c}
+.quick-studio .idea-foot{display:grid;text-align:center;gap:4px}
+.quick-studio .idea-foot small,.quick-studio #hint{color:#52637b;font-size:13px;line-height:1.45;text-align:center;margin:0}
+.quick-studio :is(#hint,small,.flyer-motion):empty{display:none}
+.quick-studio .idea-foot a{color:#115978;font-size:14px;font-weight:620;padding:7px}
+.quick-studio details.idea-more{border-top:1px solid #dae0ea;color:#42536d;min-width:0;padding:0}
+.idea-more>summary{text-align:center;padding:14px 0;cursor:pointer;font-weight:610;font-size:14px}
+.idea-more>.stack{display:grid;gap:14px;padding:10px 4px}
+.quick-studio :is(select,input){max-width:100%;font-size:16px}
+.quick-studio .brand-kit{border:1px solid #c6d1e0;border-radius:14px;padding:14px;display:grid;gap:10px;background:#fff}
+.quick-studio .brand-kit legend{font-size:14px;font-weight:700}
+.brand-kit input[type=color]{height:42px;padding:5px}
+.brand-kit .auto-color{display:flex;flex-direction:row;align-items:center;gap:9px}
+.brand-kit .auto-color input{width:18px;height:18px}
+.quick-studio .idea-result{display:grid;gap:14px}
+.quick-studio .est-media{border:0;background:transparent}
+.quick-studio #art,.quick-studio .est-media img,.quick-studio canvas{display:block;object-fit:contain;margin:auto;width:auto;height:auto;max-height:52svh;max-width:100%;border-radius:16px}
+.embedded-creative #studio .quick-studio :is(canvas,#art){max-height:460px}
+.quick-studio .idea-actions{display:flex;flex-wrap:wrap;gap:8px}
+.quick-studio .idea-actions>:not(.primary),#studio .quick-studio .idea-actions>:not(.primary),.quick-studio [data-studio=new],#studio .quick-studio #creative-new,#studio .quick-studio #creative-cancel{flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:5px;font-size:14px;min-height:44px;padding:9px 6px;margin:0;color:#223657;background:#fff;border:1px solid #c6d1df;border-radius:12px}
+.quick-studio [data-studio=new],#studio .quick-studio #creative-new{background:none;border:none}
+.quick-studio[aria-busy=true] :is(.est-wait,#hint:not(:empty))::before{content:'';width:17px;height:17px;border:2px solid #a0bcce;border-top-color:#006769;border-radius:50%;display:inline-block;vertical-align:middle;margin-right:8px;animation:idea-spin .85s linear infinite}
+@keyframes idea-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.quick-studio *::before{animation:none!important}}
+@media(max-width:480px){#studio:not(.embedded-creative *){padding:2px}.idea-actions svg{display:none}.quick-studio .idea-actions{gap:5px}#panel[aria-label] button{letter-spacing:-.04em}.quick-studio .idea-box textarea,#studio .idea-box textarea{font-size:16px}}
+#vsp-main nav.vsp-carousel{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;max-width:940px;margin:0 auto 18px}
+#vsp-main nav.vsp-carousel>a{display:grid;place-items:center;white-space:normal;text-align:center;line-height:1.18;min-height:46px;padding:6px 2px;border-radius:11px;font-size:clamp(10px,2.8vw,14px)}
+#vsp-main nav.vsp-carousel>details{grid-column:1/-1;text-align:right}
+#vsp-main nav.vsp-carousel summary{font-size:13px;padding:6px;cursor:pointer}
+#vsp-main nav.vsp-carousel details div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px;padding:10px 0}
+#vsp-main:has(#studio.vsp-module-active)>.top{display:none}
+body:has(#studio.vsp-module-active) header>div>:not(#cv-header-account){display:none}
+#creative-login p:empty{display:none}

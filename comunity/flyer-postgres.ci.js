@@ -23,7 +23,7 @@ async function setup(t){
    .replace('"./comunityCp16Prices"',JSON.stringify(data(file('helpers/comunityCp16Prices.tsx'))))));
  await pool.query(`CREATE TABLE comunity_tenants(id bigint primary key,credits int);
  CREATE TABLE comunity_tenant_users(tenant_id bigint,user_id bigint, role text);
- CREATE TABLE comunity_brands(tenant_id bigint,id bigint);
+ CREATE TABLE comunity_brands(tenant_id bigint,id bigint,name text default 'Marca');
  CREATE TABLE comunity_pages(tenant_id bigint,brand_id bigint,fb_page_id text);
  CREATE TABLE comunity_tenant_page_limits(tenant_id bigint primary key,cp16_capacity int,cp16_until timestamptz);
  CREATE TABLE comunity_creations(id bigint GENERATED ALWAYS AS IDENTITY,tenant_id bigint,brand_id bigint,
@@ -33,7 +33,7 @@ async function setup(t){
   approved_at timestamptz,saved_at timestamptz,primary key(tenant_id,request_id));
  INSERT INTO comunity_tenants VALUES(1,0),(2,12);
  INSERT INTO comunity_tenant_users VALUES(1,1,'owner'),(2,2,'owner'),(1,3,'reader');
- INSERT INTO comunity_brands VALUES(1,10),(1,11),(2,20);
+ INSERT INTO comunity_brands(tenant_id,id) VALUES(1,10),(1,11),(2,20);
  INSERT INTO comunity_pages VALUES(1,10,'33'),(1,10,'34');
  INSERT INTO comunity_creations(tenant_id,brand_id,idea,image_url) VALUES(1,10,'legacy','${imageUrl}');
  INSERT INTO comunity_flyer_receipts VALUES('1','legacy','1','old',null,null)`);
@@ -134,4 +134,25 @@ test('CP16 gallery reads an approved saved flyer only from its selected business
  assert.deepEqual((await action(other)).items,[]);
  assert.equal((await action(other,creationId)).status,404);
  assert.equal((await call('drafts',{businessKey:other})).quota.remaining,5);
+});
+
+test('Visual identity stays scoped to tenant, brand and managed business, independent of billing',async t=>{
+ const {call,input,activate}=await setup(t);
+ const key={businessKey:'facebook:33'};
+ const kit={logo:imageUrl,color:'#224466',style:'Editorial'};
+ assert.equal((await call('drafts',{saveIdentity:true,...key,...kit},'2')).status,403);
+ assert.equal((await call('drafts',{saveIdentity:true,...key,...kit},'3')).status,403);
+ assert.equal((await call('drafts',{saveIdentity:true,...key,...kit,brandId:'11'})).status,403);
+ assert.equal((await call('drafts',{saveIdentity:true,...key,...kit,logo:'https://external.invalid'})).status,400);
+ assert.deepEqual((await call('drafts',{saveIdentity:true,...key,...kit})).kit,kit);
+ assert.deepEqual((await call('drafts',key)).kit,kit);
+ for(const scope of [{},{brandId:'11'},{businessKey:'facebook:34'}])assert.equal((await call('drafts',scope)).kit,undefined);
+ assert.equal((await call('lookup',{...key,...input()})).code,'SUBSCRIPTION_UNCONFIRMED');
+ await activate(3);
+ const job={...input(),...key,photoHash:'a'.repeat(64)};
+ const offered=await call('lookup',job);
+ assert.deepEqual(offered.kit,kit);assert.equal(offered.brandName,'Marca');
+ assert.equal((await call('commit',{...job,imageUrl})).quota.remaining,6);
+ assert.equal((await call('lookup',{...job,photoHash:'b'.repeat(64)})).code,'REQUEST_CONFLICT');
+ assert.equal((await call('lookup',job)).replayed,true);
 });

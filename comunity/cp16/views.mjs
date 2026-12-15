@@ -1,5 +1,5 @@
 import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
- export const tabs=[['net','Redes','Share2'],['business','Mis negocios','Store'],['active','Negocio activo','Building2'],['ads','Publicidad','Megaphone'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']];
+ export const tabs=[['home','Inicio','Store'],['net','Redes','Share2'],['business','Mis negocios','Store'],['active','Negocio activo','Building2'],['ads','Crear','Sparkles'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']];
  export function welcome(){
  return `<canvas width="500" height="500" role="img" aria-label="Planeta digital en movimiento"></canvas>
  <a class="cta" href="/cp-ui-16#acceso" target="_top"><span class="wave">${icon('Hand',29)}</span>Regístrate o ingresa</a>
@@ -28,17 +28,30 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  return `<section class="stack"><h2>Elegir plan</h2>${draftLink(s)}<p>Selecciona el número de negocios que necesitas administrar.</p><form id="plan-request" class="stack">${tiers.map(({capacity:n,mxn})=>`<label class="choose"><span>COMUNITY V${n} · $${mxn.toLocaleString("es-MX")} MXN/mes<small>${n} ${n===1?'negocio':'negocios'} · ${n*2} flyers</small></span><input type="radio" required name="capacity" value="${n}" ${s.requestedCapacity===n?'checked':''}></label>`).join('')}<button class="primary">Continuar con la suscripción</button></form><p class="muted">${s.requestedCapacity?'Plan guardado · COMUNITY V'+s.requestedCapacity+'. Continúa para aplicar tu cupón o renovar.':'Puedes aplicar tu cupón antes de pagar.'}</p>${btn('net','Volver a Redes')}</section>`;
  }
  export function enabled(s,tab){
- if(tab==='net')return true;
+ if(tab==='net'||tab==='home')return true;
  if(!s.accounts.length)return false;
  if(tab==='business')return true;
  if(tab==='active')return !!s.choices.length;
  return !!s.active && s.choices.some(b=>b.key===s.active.key);
  }
  export function panel(s){
- const row=items=>items.map(([key,label,glyph])=>key==='active'&&!s.active?
- '<button type="button" data-action="active" aria-label="Negocio activo" '+(enabled(s,key)?'>':'disabled>')+'</button>':
- btn(key,key==='active'?s.active.name:label,glyph,s.screen===key,!enabled(s,key))).join('');
- return `<nav id="panel" class="stack" aria-label="Panel principal"><div class="grid3">${row(tabs.slice(0,3))}</div><div class="grid4">${row(tabs.slice(3))}</div></nav>`;
+  const brand=s.tenant?.brands?.length&&['owner','admin'].includes(s.tenant.role);
+  const links=[['home','Inicio','Store'],['ads','Crear','Sparkles'],['gallery','Galería','Images'],
+   ['calendar','Calendario','CalendarDays'],['my-business','Mi negocio','Building2']];
+  return '<nav id="panel" aria-label="Panel principal">'+links.map(([key,label,glyph])=>{
+   const selected=key===s.screen||key==='my-business'&&['active','net','business'].includes(s.screen);
+   const blocked=['ads','gallery'].includes(key)?!enabled(s,key)&&!brand:key==='calendar'&&!s.tenant;
+   return btn(key,label,glyph,selected,blocked);
+  }).join('')+'</nav>';
+ }
+ export function homeView(s){
+  return `<section class="box stack"><h2>${esc(s.active?.name||s.tenant?.name||'Mi negocio')}</h2>
+  ${btn('ads','Crear una imagen','Sparkles',false,!enabled(s,'ads')&&!s.tenant?.brands?.length)}
+  ${s.active?btn('active','Cambiar de negocio','Building2'):btn('my-business','Mi negocio','Building2')}</section>`;
+ }
+ export function settingsView(s){
+  return tabs.filter(([key])=>['net','business','active','pautar','agent'].includes(key))
+    .map(([key,label,glyph])=>btn(key,label,glyph,false,!enabled(s,key))).join('')+draftLink(s);
  }
  export function networkView(s){
  const t=s.tenant;

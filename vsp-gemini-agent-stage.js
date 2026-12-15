@@ -58,7 +58,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
   });
 
   // Internal provider, not a public route: credit authority must settle each request.
-  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage}) => {
+  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage, photo, identity={}}) => {
     if (typeof idea !== 'string' || !idea.trim() || idea.length > 2000 || !['1:1','4:5','9:16','16:9'].includes(aspectRatio))
       throw Object.assign(new Error('INVALID_FLYER_INPUT'), {status:400});
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -75,7 +75,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
           headers: {'Content-Type':'application/json', Authorization:'Bearer '+groqKey},
           body: JSON.stringify({model:'openai/gpt-oss-120b',max_completion_tokens:2048,
             messages:[{role:'system',content:'Eres director creativo publicitario. Desarrolla una dirección visual profesional y original en español: concepto, composición, fotografía, iluminación, paleta, tipografía y jerarquía. Conserva los datos, precios, marcas, promociones y textos exactos del cliente. No inventes hechos, condiciones, logotipos ni ofertas. No imprimas instrucciones de diseño. Devuelve solo el prompt visual, máximo 1500 caracteres.'},
-              {role:'user',content:JSON.stringify({idea:idea.trim(),aspectRatio})}]})
+              {role:'user',content:JSON.stringify({idea:idea.trim(),aspectRatio,identity,photo:!!photo})}]})
         });
         if (refined.ok) {
           const result = await refined.json();
@@ -85,12 +85,15 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
       } catch { /* Preserve the existing image generation if text refinement is unavailable. */ }
     }
     const parts=[];
-    if(sourceImage){
-      const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(sourceImage);
+    for(const reference of [sourceImage,photo].filter(Boolean)){
+      const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(reference);
       if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
     parts.push({text:(sourceImage?'Revisa la imagen adjunta según las indicaciones del usuario. Conserva los elementos que no pida cambiar. ':'Genera una imagen de flyer publicitario. ')+
+      (photo?'La última foto es del cliente. Utiliza el sujeto real como protagonista y conserva su apariencia. ':'')+
+      (identity.name?'Datos de marca para el diseño: '+JSON.stringify({nombre:identity.name,paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
+      (identity.logo?'Reserva la esquina inferior derecha sin texto ni logotipos, el logo se coloca después. ':'')+
       'Proporción '+aspectRatio+'. '+idea.trim()+(direction?'\nDirección creativa complementaria; prevalece la solicitud original:\n'+direction:'')});
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),

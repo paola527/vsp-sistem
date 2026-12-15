@@ -1,4 +1,7 @@
+export {bindDesign,formatFor,kitFields,toolsRow,shareImage,stopVoice} from './design.mjs';
 const messages={
+  INVALID_BRAND_STYLE:'Revisa el logo, el color y el estilo del negocio.',
+  INVALID_PHOTO:'No se pudo usar la foto. Elige un JPG o PNG más pequeño.',
   SUBSCRIPTION_UNCONFIRMED:'No hay una suscripción activa confirmada. Puedes abrir tus borradores.',
   FLYER_QUOTA_EXHAUSTED:'Ya guardaste todos los flyers del plan. Tu borrador se conserva.',
   REVISION_LIMIT:'Ya usaste las cinco revisiones de este flyer.',
@@ -41,12 +44,13 @@ export function studioClient(tenant,brandId,business){
  return {
   list:()=>send('flyer/drafts'+query),
   recover:id=>piece(send('flyer/'+encodeURIComponent(id)+query)),
-  async generate(idea,aspectRatio,parentId){
-   const signature=JSON.stringify([idea,aspectRatio,parentId]);
+  saveStyle:({logo,color,style})=>send('flyer/style',{logo,color,style}),
+  async generate(idea,aspectRatio,parentId,photo){
+   const signature=JSON.stringify([idea,aspectRatio,parentId,photo]);
    if(attempt?.signature!==signature)attempt={signature,requestId:crypto.randomUUID()};
-   const data=await piece(send('flyer',{idea,aspectRatio,parentId,requestId:attempt.requestId}));
+   const data=await piece(send('flyer',{idea,aspectRatio,parentId,photo,requestId:attempt.requestId}));
    attempt=null;
-   return data;
+   return {idea,aspectRatio,...data};
   },
   approve:item=>send('flyer/'+item.id+'/approve',{}),
   async save(item,name){

@@ -15,3 +15,11 @@ CREATE TABLE IF NOT EXISTS comunity_flyer_jobs (
  parent_creation text, expires_at timestamptz NOT NULL, PRIMARY KEY(tenant_id, request_id)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS comunity_flyer_edit_lease ON comunity_flyer_jobs(tenant_id,parent_creation) WHERE parent_creation IS NOT NULL;
+-- Visual preferences only. Membership and capacity stay with the existing authorities.
+CREATE TABLE IF NOT EXISTS comunity_flyer_styles (
+ tenant_id bigint NOT NULL, brand_id bigint NOT NULL, business_key text NOT NULL DEFAULT '',
+ logo text NOT NULL DEFAULT '' CHECK(length(logo)<=700000),
+ color text NOT NULL DEFAULT '' CHECK(color='' OR color ~ '^#[0-9a-fA-F]{6}$'),
+ style text NOT NULL DEFAULT '' CHECK(length(style)<=160),
+ PRIMARY KEY(tenant_id,brand_id,business_key)
+);

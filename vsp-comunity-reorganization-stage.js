@@ -53,14 +53,21 @@
 
   const mainNav = nav.querySelector('a[href="#comunity"]');
   if (mainNav) mainNav.textContent = 'Inicio';
-  const rename = {'#cv-accounts':'Redes','#studio':'Crear contenido','#calendario':'Calendario y publicaciones','#cv-agent':'Agente inteligente','#tienda':'Planes y créditos'};
+  const rename = {'#cv-accounts':'Redes','#studio':'Crear','#calendario':'Calendario','#cv-agent':'Agente inteligente','#tienda':'Planes y créditos'};
   for (const [hash,label] of Object.entries(rename)) {
     const anchor=nav.querySelector('a[href="'+hash+'"]');
     if(anchor) anchor.textContent=label;
   }
-  const accountNav=make('a','Mi cuenta');
+  const accountNav=make('a','Mi negocio');
   accountNav.href='#cv-my-account';
-  if(mainNav) mainNav.after(accountNav);else nav.prepend(accountNav);
+  nav.append(accountNav);
+  const settings=make('details'),links=make('div');
+  settings.append(make('summary','Configuración'),links);
+  for(const target of ['#cv-accounts','#cv-agent','#publicidad-pausada','#tienda','#cv-admin']){
+    const a=nav.querySelector('a[href="'+target+'"]');
+    if(a)links.append(a);
+  }
+  nav.append(settings);
   const adminNav=nav.querySelector('a[href="#cv-admin"]');
   if(adminNav) adminNav.hidden=true;
 
@@ -179,6 +186,7 @@
   nav.addEventListener('click',event=>{
     const anchor=event.target.closest('a');
     if(!anchor || anchor===accountNav)return;
+    settings.open=false;
     const hash=anchor.getAttribute('href');
     queueMicrotask(()=>{
       if(hash==='#cv-admin'){setPane('admin');return;}

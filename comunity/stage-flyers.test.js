@@ -9,6 +9,10 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  const old=keys.map(k=>process.env[k]);
  keys.forEach(k=>process.env[k]='test-fixture-not-a-key-0123456789abcdef');
  const steps=[];let mode='',body,input;
+ const sharp=require('sharp');
+ const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
+ const red=await sharp({create:{width:120,height:60,channels:4,background:'#e91b23'}}).png().toBuffer();
+ const logo='data:image/png;base64,'+red.toString('base64');
  const server=createStageApp().listen(0,'127.0.0.1');
  t.after(()=>{server.close();global.fetch=original;keys.forEach((k,i)=>old[i]===undefined?delete process.env[k]:process.env[k]=old[i])});
  await new Promise(r=>server.once('listening',r));
@@ -21,13 +25,14 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
   if(url.startsWith('https://generativelanguage.googleapis.com/')){
    steps.push('gemini');body=JSON.parse(init.body);
    if(mode==='failed')return Response.json({},{status:429});
-   return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:imageUrl.split(',')[1]}}]}}]});
+   return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:mode==='brand'?canvas.toString('base64'):imageUrl.split(',')[1]}}]}}]});
   }
   assert.match(url,/\.sandbox\.floot\.app\/_api\/comunity\/stage-auth$/);
   const b=JSON.parse(init.body);
   if(b.operation==='overview')return Response.json({ok:true,tenants:[{id:'1',role:'owner',brands:[{id:'10'}]}]});
   steps.push(b.operation);input=b;
   if(b.operation==='flyer_lookup'){
+   if(mode==='brand')return Response.json({ok:true,found:false,quota,brandName:'Tienda',kit:{style:'Cálido',color:'#176563',logo}});
    if(mode==='blocked')return Response.json({ok:false,code:'SUBSCRIPTION_UNCONFIRMED'},{status:409});
    if(mode==='replay')return Response.json({ok:true,found:true,id:'8',imageUrl,quota,revisions:1});
    return Response.json({ok:true,found:false,sourceImage:imageUrl,quota,credits:0});
@@ -53,6 +58,26 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  assert.match(body.contents[0].parts[1].text,/Usa luz de tarde/);
  assert.equal(body.contents[0].parts[0].inlineData.data,imageUrl.split(',')[1]);
  assert.equal(body.generationConfig.imageConfig.aspectRatio,'4:5');
+ steps.length=0;
+ assert.equal((await request({...post,photo:'https://invalid.example/picture.png'})).status,400);
+ assert.deepEqual(steps,[]);
+ const style={brandId:'10',color:'#123456',style:'Cálido',logo,tenantId:'22',businessKey:'facebook:88'};
+ assert.equal((await request(style,'1','/style')).status,200);
+ assert.equal(input.operation,'flyer_drafts');assert.equal(input.saveIdentity,true);assert.equal(input.tenantId,'1');assert.equal(input.businessKey,undefined);
+ assert.match(input.logo,/^data:image\/webp;base64,/);
+ assert.equal((await request({...style,logo:'data:image/png;base64,AAAA'},'1','/style')).status,400);
+ assert.equal((await request({...style,brandId:'99'},'1','/style')).status,403);
+ steps.length=0;mode='brand';
+ const created=await (await request({...post,parentId:undefined,photo:logo})).json();
+ assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+ assert.equal(input.photo,undefined);assert.match(input.photoHash,/^[a-f0-9]{64}$/);
+ assert.equal(body.contents[0].parts[0].inlineData.mimeType,'image/jpeg');
+ assert.match(body.contents[0].parts.at(-1).text,/Tienda.*#176563.*Cálido/);
+ assert.equal(created.imageUrl,input.imageUrl);
+ const pixels=sharp(Buffer.from(created.imageUrl.split(',')[1],'base64'));
+ const at=async(left,top)=>[...await pixels.clone().extract({left,top,width:1,height:1}).removeAlpha().raw().toBuffer()];
+ assert.deepEqual(await at(517,542),[233,27,35]);
+ assert.deepEqual(await at(40,40),[152,178,221]);
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_release']);
  mode='replay';steps.length=0;assert.equal((await (await request(post)).json()).replayed,true);

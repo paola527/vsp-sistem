@@ -1,4 +1,5 @@
 'use strict';
+const {prepare,stamp}=require('./flyer-media');
 const numeric=/^[1-9]\d{0,18}$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter}){
@@ -19,6 +20,15 @@ function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,has
   req.flyer={session:parse(req).session,tenantId:req.params.tenantId,brandId:brandId?String(brandId):undefined,businessKey:active?.key};
   next();
  };
+ async function setStyle(req,res){
+  const {logo,color,style}=req.body||{};
+  if(!req.flyer.brandId||typeof color!=='string'||(color&&!/^#[0-9a-f]{6}$/i.test(color))||
+    typeof style!=='string'||style.length>160||typeof logo!=='string')return stageFail(res,400,'creative','INVALID_BRAND_STYLE');
+  let clean='';
+  try{if(logo)clean=(await prepare(logo,true)).url}
+  catch{return stageFail(res,400,'creative','INVALID_BRAND_STYLE')}
+  return forward(req,res,'flyer_drafts',{saveIdentity:true,logo:clean,color,style});
+ }
  async function generate(req,res){
   const b=req.body||{},idea=typeof b.idea==='string'?b.idea.trim():'';
   const {requestId,aspectRatio,parentId}=b;
@@ -26,6 +36,10 @@ function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,has
     typeof requestId!=='string'||!uuid.test(requestId)||(parentId!=null&&(typeof parentId!=='string'||!numeric.test(parentId))))
    return stageFail(res,400,'creative','INVALID_FLYER_INPUT');
   const input={...req.flyer,requestId,idea,aspectRatio,parentId};
+  let photo;
+  try{
+   if(b.photo!==undefined){const prepared=await prepare(b.photo);photo=prepared.url;input.photoHash=prepared.hash}
+  }catch{return stageFail(res,400,'creative','INVALID_PHOTO')}
   const lookup=await call('comunity',{operation:'flyer_lookup',...input});
   if(lookup.status!==200||!lookup.data?.ok)return reject(res,lookup);
   if(lookup.data.found)return send(res,{...lookup.data,requestId,replayed:true});
@@ -33,7 +47,10 @@ function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,has
    return stageFail(res,409,'creative','SUBSCRIPTION_UNCONFIRMED');
   let image;
   try{
-   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage:lookup.data.sourceImage});
+   const {sourceImage,kit,brandName}=lookup.data;
+   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage,photo,
+    identity:{name:brandName,color:kit?.color,style:kit?.style,logo:!!kit?.logo}});
+   image=await stamp(image,kit?.logo);
   }catch(e){
    await call('comunity',{operation:'flyer_release',...input});
    return stageFail(res,[400,429,503].includes(e?.status)?e.status:502,'creative_provider','IMAGE_GENERATION_FAILED');
@@ -46,6 +63,7 @@ function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,has
  for(const [prefix,middleware] of [[base,[authenticate,access]],[cp16.route,cp16.guard]]){
   const path=prefix+'/creative/flyer';
   app.post(path,...middleware,guard,generate);
+  app.post(path+'/style',...middleware,guard,setStyle);
   app.get(path+'/drafts',...middleware,guard,(req,res)=>forward(req,res,'flyer_drafts'));
   app.get(path+'/:creationId',...middleware,guard,(req,res)=>forward(req,res,'flyer_recover',{creationId:req.params.creationId}));
   for(const op of ['approve','save']){

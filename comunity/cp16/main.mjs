@@ -1,11 +1,12 @@
+import {stopVoice} from './design.mjs';
 import {plans as tiers} from './prices.mjs';
 import {wordmark,icon,esc,btn} from './ui.mjs';
- import {welcome,access,menu,tabs,enabled,panel,networkView,businessView,agentView,planView} from './views.mjs';
+ import {welcome,access,menu,tabs,enabled,panel,settingsView,homeView,networkView,businessView,agentView,planView} from './views.mjs';
  import {paint} from './globe.mjs';
  import {estudio,bindEstudio} from './estudio.mjs';
  import {pautar,bindPautar} from './pautar.mjs';
  import {request,submitAccess} from './session.mjs';
- import {scope,refresh,choose,networkAction,profile} from './connections.mjs';
+ import {scope,refresh,choose,resumeBusiness,networkAction,profile} from './connections.mjs';
  const app=document.querySelector('#app'),dialog=document.querySelector('#menu'),toast=document.querySelector('#notice');
  const initial=()=>({screen:'welcome',signed:false,tenants:[],accounts:[],choices:[],options:[],items:[],item:null,active:null});
  let s=initial(),timer;
@@ -13,6 +14,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
  function go(screen){
   if(!s.signed&&!['welcome','access','confirm','reset'].includes(screen))return;
   if(tabs.some(([key])=>key===screen)&&!enabled(s,screen))return;
+  if(screen!==s.screen)stopVoice(s.studio);
   s.screen=screen;render();window.scrollTo(0,0);
  }
  function render(){
@@ -30,8 +32,8 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
    return;
   }
   if(screen==='choose-plan'){app.innerHTML=planView(s,tiers);return;}
-  const view={net:networkView,business:businessView,active:businessView,ads:estudio,gallery:estudio,pautar,agent:agentView}[screen];
-  app.innerHTML=panel(s)+`<div id="work" class="stack"><h2>${tabs.find(t=>t[0]===screen)[1]}</h2>${view(s)}</div>`;
+  const view={home:homeView,net:networkView,business:businessView,active:businessView,ads:estudio,gallery:estudio,pautar,agent:agentView}[screen];
+  app.innerHTML=panel(s)+`<div id="work" class="stack">${['home','ads'].includes(screen)?'':'<h2>'+tabs.find(t=>t[0]===screen)[1]+'</h2>'}${view(s)}</div>`;
   const work=app.querySelector('#work');
   const ctx={go,notice,render,live:()=>s===state&&s.screen===screen};
   if(screen==='ads'||screen==='gallery')bindEstudio(work,s,ctx);
@@ -55,11 +57,17 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   if(key==='help')return info('Ayuda y soporte','<p>Ingresa con tu correo. Si es tu primera vez, marca la casilla de registro. En Redes, autoriza una cuenta y confirma tu negocio. Si necesitas ayuda, contacta al administrador de tu cuenta sin compartir contraseñas ni códigos.</p>');
   if(key==='about')return info('COMUNITY VSP®','<p>La herramienta de los Community Managers</p><small>CP-UI-16 · STAGE</small>');
   if(['access','reset'].includes(key)){s.register=false;s.email=app.querySelector('[name=email]')?.value;go(key);return}
-  if(tabs.some(t=>t[0]===key)){go(key);if(key==='net')run(()=>refresh(s,render));return}
+  if(key==='my-business'){go(s.active?'active':s.options.length?'business':'net');return}
+  if(key==='calendar'&&s.tenant){location.assign('/?negocio='+encodeURIComponent(s.tenant.id)+'#calendario');return}
+  if(['ads','gallery'].includes(key)&&!enabled(s,key)&&s.tenant?.brands?.length){
+   if(s.options.filter(v=>v.managed).length>1&&!s.active&&s.limit){go('business');return}
+   location.assign('/?negocio='+encodeURIComponent(s.tenant.id)+(key==='ads'?'#studio':'#cv-gallery'));return
+  }
+  if(tabs.some(t=>t[0]===key)){dialog.close();go(key);if(key==='net')run(()=>refresh(s,render));return}
   if(!s.signed)return;
   if(key==='choose-plan'){dialog.close();return run(async()=>{if(!s.tenant)throw Error('Primero registra tu negocio.');const data=await request(scope(s)+'cp16/plan-request');s.requestedCapacity=data.requestedCapacity;go('choose-plan')});}
   if(key==='profile')return info('Mi cuenta',profile(s));
-  if(key==='settings')return info('Configuración','<p>Cuenta de trabajo y conexiones</p>'+btn('manage','Redes','Share2'));
+  if(key==='settings')return info('Configuración',settingsView(s));
   if(key==='manage'){dialog.close();go('net');run(()=>refresh(s,render));return}
   if(key==='plans')return run(async()=>{
     const {plans}=await request('store/catalog');
@@ -67,7 +75,9 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   });
   if(key==='password'||key==='logout'){
    if(key==='password'&&!confirm('¿Cerrar la sesión y pedir un código para cambiar la contraseña?'))return;
-   dialog.close();return run(async()=>{await request('logout','POST',{});sessionStorage.removeItem('cp16-return');s=initial();go(key==='password'?'reset':'welcome')});
+   dialog.close();return run(async()=>{await request('logout','POST',{});sessionStorage.removeItem('cp16-return');stopVoice(s.studio);
+    for(const t of s.tenants)sessionStorage.removeItem('cp16-active:'+t.id);
+    s=initial();go(key==='password'?'reset':'welcome')});
   }
   if(/^(connect-|authorize-|unlink-|verify$)/.test(key))run(()=>networkAction(s,key,render,notice));
  });
@@ -82,10 +92,15 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   finally{app.inert=false}
  }
  async function selectTenant(id){
+  stopVoice(s.studio);
   const tenant=s.tenants.find(t=>String(t.id)===id)||s.tenants[0];
   s={...initial(),signed:true,tenants:s.tenants,viewer:s.viewer,tenant,brand:tenant?.brands?.[0]?.id};
   go('net');
   await refresh(s,render,true);
+  if(location.hash!=='#redes'&&resumeBusiness(s)){go('ads');return}
+  if(location.hash!=='#redes'&&s.tenant?.brands?.length&&['admin','owner'].includes(s.tenant.role)&&(!s.limit||!s.options.length)){
+   go('home');return
+  }
   if(!s.limit&&s.tenant?.role==='owner'){const data=await request(scope(s)+'cp16/plan-request');s.requestedCapacity=data.requestedCapacity;go('choose-plan');}
  }
  async function open(){
