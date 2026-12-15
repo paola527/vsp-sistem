@@ -72,7 +72,7 @@ export async function pollVideo(api,job,{alive=()=>true,wait=()=>new Promise(r=>
   const result=await api.videoState(job.requestId);
   if(!alive())return null;
   if(result.state==='ready'){
-   if(!/^[1-9]\\d{0,18}$/.test(String(result.id))||!/^data:video\\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(result.videoUrl||''))
+   if(!/^[1-9]\d{0,18}$/.test(String(result.id))||!/^data:video\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(result.videoUrl||''))
     throw Error('No se confirmó un video válido.');
    return {id:String(result.id),url:result.videoUrl,type:'video',name:job.prompt,videoJob:true,credits:result.credits};
   }
