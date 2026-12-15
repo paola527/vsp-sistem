@@ -6,7 +6,7 @@ import {stopVoice,singleBrand} from './design.mjs';
  }
  export function switchBusiness(s,active){
   stopVoice(s.studio);
-  Object.assign(s,{active,accounts:active?active.accounts:s.options.flatMap(x=>x.accounts),studio:null,items:[],item:null,intent:null,pauta:null,page:0,agent:null,response:'',epoch:(s.epoch||0)+1});
+  Object.assign(s,{active,accounts:active?active.accounts:s.options.flatMap(x=>x.accounts),studio:null,items:[],item:null,intent:null,pauta:null,page:0,agent:null,agentLoaded:false,agentLoading:false,agentError:'',response:'',epoch:(s.epoch||0)+1});
  }
  export function resumeBusiness(s){
   if(!s.canManage||!s.limit||s.occupied>s.limit)return false;
