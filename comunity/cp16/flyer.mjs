@@ -57,12 +57,31 @@ export function studioClient(tenant,brandId,business){
    if(!item.approved)await this.approve(item);
    return send('flyer/'+item.id+'/save',{motion:item.motion,name});
   },
+  videoConfig:()=>send('video/config'),
+  videoStart:({requestId,creationId,prompt,aspectRatio})=>send('video',{requestId,creationId,prompt,aspectRatio}),
+  videoState:requestId=>send('video/'+encodeURIComponent(requestId)),
   gallery:()=>send('gallery'),
   source:id=>send('gallery/'+encodeURIComponent(id)),
   upload:(item,name)=>send('gallery',{requestId:item.requestId??=crypto.randomUUID(),url:item.url,name})
  };
 }
 
+// Existing video provider owns settlement. The caller keeps the request ID on retry.
+export async function pollVideo(api,job,{alive=()=>true,wait=()=>new Promise(r=>setTimeout(r,3000)),maxPolls=40}={}){
+ for(let i=0;i<maxPolls&&alive();i++){
+  const result=await api.videoState(job.requestId);
+  if(!alive())return null;
+  if(result.state==='ready'){
+   if(!/^[1-9]\\d{0,18}$/.test(String(result.id))||!/^data:video\\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(result.videoUrl||''))
+    throw Error('No se confirmó un video válido.');
+   return {id:String(result.id),url:result.videoUrl,type:'video',name:job.prompt,videoJob:true,credits:result.credits};
+  }
+  if(result.state==='failed')throw Object.assign(Error('El motor no generó el video. No se guardó ningún resultado.'),{terminal:true});
+  if(!['processing','starting','uncertain'].includes(result.state))throw Error('Estado del video no confirmado.');
+  if(i+1<maxPolls)await wait();
+ }
+ return null;
+}
 // Local five-second reveal. Persist the effect with its source, never a second billable piece.
 export async function animate(url,host){
  const img=new Image();img.src=url;await img.decode();
