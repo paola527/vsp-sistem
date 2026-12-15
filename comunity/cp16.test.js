@@ -135,3 +135,15 @@ test('CP16 Pautar distinguishes stored drafts and local publication records from
  s.pauta.view='stats';assert.match(pautar(s),/No hay métricas del proveedor verificadas/);
  s.pauta.view='drafts';s.pauta.galleryState='error';assert.doesNotMatch(pautar(s),/Borrador A/);
 });
+
+test('CP16 video polls existing job, rejects invalid media and ignores stale business',async()=>{
+ const {pollVideo}=await import('./cp16/flyer.mjs');
+ const job={requestId:'one-job',prompt:'Animar'};
+ let calls=0;
+ const api={videoState:async id=>{assert.equal(id,'one-job');return ++calls===1?{state:'processing'}:{state:'ready',id:'12',videoUrl:'data:video/mp4;base64,AAAA'}}};
+ const result=await pollVideo(api,job,{wait:async()=>{},maxPolls:3});
+ assert.equal(result.id,'12');assert.equal(result.type,'video');assert.equal(calls,2);
+ await assert.rejects(pollVideo({videoState:async()=>({state:'ready',id:'12',videoUrl:'data:image/png;base64,AAAA'})},job),/video válido/);
+ assert.equal(await pollVideo(api,job,{alive:()=>false}),null);
+ await assert.rejects(pollVideo({videoState:async()=>({state:'failed'})},job),/no generó/);
+});
