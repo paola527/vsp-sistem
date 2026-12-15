@@ -1,6 +1,6 @@
 import {singleBrand} from './design.mjs';
 import {request} from './session.mjs';
-import {studioClient,balance,confirmRevision,animate,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
+import {studioClient,balance,confirmRevision,animate,pollVideo,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
 import { esc, icon, networks, logo, labels } from './ui.mjs';
 
 const formats = 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime';
@@ -37,6 +37,15 @@ function progress(label) {
   return `<div role="status" class="est-wait">${icon('Hourglass',34)}${esc(label)}</div>`;
 }
 
+function videoControls(d,item){
+  const job=d.videoJob;
+  if(!job||job.creationId!==String(item.creationId||item.id))return '';
+  const busy=!!d.busy;
+  return `<div class="stack"><small role="status">${esc(job.state==='ready'?'Video IA de cinco segundos listo.':job.state==='failed'?'Generación no completada.':'Solicitud de video registrada; consulta el resultado sin duplicar cargos.')}</small>
+    ${job.result?media(job.result)+action('video-save','Guardar video','Save',{disabled:busy||job.saved})+action('video-regenerate','Regenerar video','RefreshCw',{disabled:busy}):
+      job.state==='failed'?action('video-regenerate','Regenerar video','RefreshCw',{disabled:busy}):action('video-resume','Consultar video','RefreshCw',{disabled:busy})}
+    </div>`;
+}
 function creator(s) {
   const d=s.studio,preview=d.preview,busy=!!d.busy,imported=!!preview?.imported,guest=!!s.guest;
   if(guest&&d.claimed&&!preview)return '<div class="est-create quick-studio"><div class="idea-head"><h2>Guardado en galería</h2></div><small>Tus diseños ya están guardados en tu galería personal.</small></div>';
@@ -57,11 +66,13 @@ function creator(s) {
     </div>`:''}
     ${preview&&!editing?`<div class="idea-actions">
       ${imported||saved?'':action('edit','Editar','Pencil',{disabled:busy||!canRevise})+action('regenerate','Regenerar','RefreshCw',{disabled:busy||!canRevise})}
-      ${preview.type==='image'?action('animate-preview','Animar','WandSparkles',{disabled:busy}):''}
+      ${preview.type==='image'?action('animate-preview','Animar','WandSparkles',{disabled:busy||(!guest&&!saved)}):''}
       ${saved?action('share-saved','Compartir por WhatsApp','MessageCircle',{primary:true,disabled:busy}):
        action('save','Guardar en galería','Save',{primary:true,disabled:busy||!canSave})}
       ${saved?action('download','Descargar imagen','Download',{disabled:busy}):''}
     </div>
+    ${!guest&&preview?videoControls(d,preview):''}
+    ${!guest&&preview?.type==='image'&&!saved?'<small>Guarda el flyer para animarlo con IA.</small>':''}
     ${imported?'<small>Al importar se conserva el original sin usar saldo.</small>':''}
     ${guest&&d.claimed?'':action('new','Nueva imagen','Plus',{disabled:busy})}`:''}
     <div class="idea-foot">
@@ -128,6 +139,7 @@ function gallery(s) {
       ${action('agent','Agente IA','Bot',{disabled:!!d.busy})}
     </div>`}
     <div class="flyer-motion"></div>
+    ${videoControls(d,item)}
   </div>`;
 }
 
@@ -217,6 +229,43 @@ export function bindEstudio(root,s,ctx) {
       d.busy='';
       if(same()&&['ads','gallery'].includes(s.screen))ctx.render();
     }
+  };
+  const runVideo=(item,retry=false,regenerate=false)=>{
+    if(!item||item.type!=='image')return;
+    const creationId=String(item.creationId||item.id);
+    if(!item.creationId&&!item.saved)return ctx.notice('Guarda primero un flyer generado y aprobado.');
+    if(!/^[1-9]\\d{0,18}$/.test(creationId)||!api.videoConfig)return ctx.notice('Este origen no admite video IA.');
+    const storageKey='cp16-video:'+s.tenant.id+':'+(s.active?.key||brand?.id)+':'+creationId;
+    let previous=d.videoJob;
+    if(!previous||previous.creationId!==creationId){try{previous=JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{}}
+    const persist=job=>{if(same()){d.videoJob=job;try{sessionStorage.setItem(storageKey,JSON.stringify({...job,result:undefined}))}catch{}}};
+    if(previous?.creationId!==creationId)previous=null;
+    if(regenerate&&previous&&!['failed','ready'].includes(previous.state))return ctx.notice('Consulta primero la generación pendiente.');
+    return task('Procesando video IA…',async()=>{
+      let job=previous;
+      if(!job||regenerate){
+        const config=await api.videoConfig();
+        if(!same())return;
+        if(config.enabled!==true||!Number.isSafeInteger(config.cost)||config.cost<1)throw Error('El motor de video IA o su tarifa todavía no están habilitados.');
+        if(!confirm('Generar video IA de 5 segundos consume '+config.cost+' créditos si se completa correctamente. ¿Continuar?'))return;
+        const prompt='Movimiento suave del flyer; conservar exactamente la marca, textos y logotipo.';
+        job={requestId:crypto.randomUUID(),creationId,prompt,aspectRatio:item.aspectRatio==='16:9'?'16:9':'9:16',state:'starting'};
+        persist(job);
+        const started=await api.videoStart(job);
+        if(!same())return;
+        job.state=started.state;persist(job);
+      }else if(job.state==='starting'){
+        const started=await api.videoStart(job);
+        if(!same())return;
+        job.state=started.state;persist(job);
+      }
+      try{
+        const result=await pollVideo(api,job,{alive:same});
+        if(!same())return;
+        if(result){job.state='ready';job.result=result;persist(job);ctx.notice('Video IA listo para reproducir y guardar.');}
+        else {persist(job);ctx.notice('Video aún pendiente. Consulta el mismo trabajo sin volver a generar.');}
+      }catch(error){if(error.terminal){job.state='failed';persist(job)}throw error}
+    });
   };
   const display=item=>{
     Object.assign(d,{preview:item,name:(item.revisions&&d.name?d.name:item.idea||d.prompt).slice(0,140),
@@ -317,6 +366,7 @@ export function bindEstudio(root,s,ctx) {
           return ctx.notice('La pieza importada se conserva. Adjunta una nueva versión desde Crear.');
         case 'animate': case 'animate-preview': {
           const item=id==='animate'?s.item:d.preview,host=root.querySelector('.flyer-motion');
+          if(!s.guest)return runVideo(item);
           button.disabled=true;
           animate(item.url,host).then(async()=>{
             if(current()&&host.isConnected){
@@ -326,6 +376,16 @@ export function bindEstudio(root,s,ctx) {
           }).catch(()=>{if(current())ctx.notice('No se pudo reproducir la animación.')}).finally(()=>button.disabled=false);
           return;
         }
+        case 'video-resume': case 'video-regenerate':
+          return runVideo(s.screen==='gallery'?s.item:d.preview,true,id==='video-regenerate');
+        case 'video-save':return task('Guardando video…',async()=>{
+          const job=d.videoJob;
+          if(!job?.result||job.saved)return;
+          const result=await api.save(job.result,job.result.name);
+          if(!same())return;
+          if(!result.saved)throw Error('Guardado del video no confirmado.');
+          job.saved=true;d.galleryLoaded=false;ctx.notice('Video guardado en galería.');
+        });
         case 'schedule': case 'campaign': case 'publish': s.intent=id;return ctx.go('pautar');
         case 'agent': return ctx.go('agent');
         case 'generate': case 'regenerate':{
