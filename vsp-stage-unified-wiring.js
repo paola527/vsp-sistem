@@ -822,9 +822,20 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     // Only data received directly over the validated Meta Graph API can be imported.
     const synced=await call('comunity',{operation:'meta_import',session:context.session,
       tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()],metaOwner,facebookOnly:Boolean(creatorToken)});
-    if(synced.status!==200||synced.data?.ok!==true)
+    if(synced.status!==200||synced.data?.ok!==true){
+      if(context.cp16===true&&synced.status===409&&synced.data?.code==='META_PAGE_LINKED_ELSEWHERE'){
+        // Never move pages or credentials between businesses. Offer only a destination
+        // already owned/administered by this authenticated user, with every page matched.
+        const overview=await call('comunity',{operation:'overview',session:context.session});
+        const tenants=overview.status===200&&overview.data?.ok===true?overview.data.tenants:null;
+        const target=require('./comunity/stage-meta-destination').resolveMetaDestination(tenants,pages);
+        const known=target&&pages.length>0&&pages.every(p=>tenants.some(t=>String(t.id)===target.tenantId&&t.pages?.some(q=>String(q.fbPageId)===String(p.id)&&String(q.brandId)===target.brandId)));
+        const different=known&&(target.tenantId!==context.tenantId||target.brandId!==context.brandId);
+        return res.set('Cache-Control','no-store').redirect(303,'/cp-ui-16?meta=conflict'+(different?'&negocio='+encodeURIComponent(target.tenantId)+'&marca='+encodeURIComponent(target.brandId):'')+'#redes');
+      }
       return stageFail(res,[400,401,403,409].includes(synced.status)?synced.status:502,
         'meta_import',synced.data?.code||'FLOOT_IMPORT_FAILED');
+    }
     try{await savePages(context.tenantId,pageCredentials,Boolean(creatorToken));}
     catch{return stageFail(res,503,'meta_oauth','PAGE_CREDENTIAL_STORAGE_FAILED');}
     // Optional creator authorization must not invalidate a successful Page connection.
