@@ -251,6 +251,17 @@ return reply({ok:true,session:cookie,hasBusiness:false});
     if(!tenant)return {status:404,code:"TENANT_NOT_FOUND"};
     const prior=await sql<{source_creation_id:string;prompt:string;aspect_ratio:string;cost:number;state:string;provider_id:string|null;creation_id:string|null}>`SELECT source_creation_id,prompt,aspect_ratio,cost,state,provider_id,creation_id FROM comunity_video_jobs WHERE tenant_id=${tenantId} AND request_id=${requestId}::uuid FOR UPDATE`.execute(trx);
     const j=prior.rows[0];
+    const brandId=body.brandId==null?null:String(body.brandId),businessKey=body.businessKey??null;
+    if((brandId!==null&&!/^[1-9]\\d{0,18}$/.test(brandId))||
+      (businessKey!==null&&(typeof businessKey!=="string"||!businessKey||businessKey.length>280||!brandId)))
+     return {status:400,code:"INVALID_VIDEO_SCOPE"};
+    const sourceId=body.operation==="video_prepare"?String(body.creationId||""):j?.source_creation_id;
+    if(!sourceId||!(/^[1-9]\\d{0,18}$/.test(sourceId)))return {status:404,code:"VIDEO_JOB_NOT_FOUND"};
+    const scoped=await sql`SELECT c.id FROM comunity_creations c
+      WHERE c.tenant_id=${tenantId}::bigint AND c.id=${sourceId}::bigint
+      AND c.cp16_business IS NOT DISTINCT FROM ${businessKey}::text
+      AND (${brandId}::text IS NULL OR c.brand_id::text=${brandId})`.execute(trx);
+    if(!scoped.rows.length)return {status:403,code:"VIDEO_SCOPE_FORBIDDEN"};
     if(body.operation==="video_prepare"){
      const source=String(body.creationId||""),prompt=body.prompt,ratio=body.aspectRatio,cost=body.cost;
      if(!/^[1-9]\d{0,18}$/.test(source)||typeof prompt!=="string"||!prompt.trim()||prompt.length>300||!["9:16","16:9"].includes(ratio)||!Number.isSafeInteger(cost)||cost<1)return {status:400,code:"INVALID_VIDEO_INPUT"};
@@ -293,7 +304,7 @@ return reply({ok:true,session:cookie,hasBusiness:false});
     await sql`UPDATE comunity_video_jobs SET state='ready',creation_id=${String(item.id)} WHERE tenant_id=${tenantId} AND request_id=${requestId}::uuid`.execute(trx);
     return {status:200,state:"ready",id:String(item.id),videoUrl:video,credits:tenant.credits-j.cost};
    });
-   return reply({ok:result.status===200,...result},result.status);
+   return reply({ok:result.status===200,scopeVerified:result.status===200,...result},result.status);
   }
   if(body.operation==="flyer_gallery"){
    const {user}=await getServerUserSession(req);
