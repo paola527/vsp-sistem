@@ -72,7 +72,10 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
  assert.equal(input.photo,undefined);assert.match(input.photoHash,/^[a-f0-9]{64}$/);
  assert.equal(body.contents[0].parts[0].inlineData.mimeType,'image/jpeg');
- assert.match(body.contents[0].parts.at(-1).text,/Tienda.*#176563.*Cálido/);
+ assert.match(body.contents[0].parts.at(-1).text,/#176563.*Cálido/);
+ assert.doesNotMatch(body.contents[0].parts.at(-1).text,/Tienda/);
+ assert.match(body.contents[0].parts.at(-1).text,/fotorrealista/);
+ assert.match(body.contents[0].parts.at(-1).text,/No agregues textos, nombres, marcas, teléfonos/);
  assert.equal(created.imageUrl,input.imageUrl);
  const pixels=sharp(Buffer.from(created.imageUrl.split(',')[1],'base64'));
  const at=async(left,top)=>[...await pixels.clone().extract({left,top,width:1,height:1}).removeAlpha().raw().toBuffer()];
