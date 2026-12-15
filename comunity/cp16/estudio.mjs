@@ -61,6 +61,7 @@ function creator(s) {
       <textarea data-field="prompt" maxlength="1800" rows="4" aria-label="${editing?'Describe el cambio':'Describe tu flyer'}"
        placeholder="${editing?'Cambia el fondo a azul y destaca el precio':'Ej. Dos cafés por el precio de uno este viernes de 4 a 6'}" ${busy?'disabled':''}>${esc(d.prompt)}</textarea>
       ${toolsRow}
+      <label>Estilo del flyer<select data-field="visualStyle" ${busy?'disabled':''}>${['','Fotografía hiperrealista','Elegante y minimalista','Publicitario moderno','Ilustración artística','Caricatura'].map(v=>`<option value="${esc(v)}" ${v===(d.visualStyle||'')?'selected':''}>${v||'Automático · fotorrealista'}</option>`).join('')}</select></label>
       ${action('generate',editing?'Aplicar cambio':'Crear imagen','Sparkles',{primary:true,disabled:busy||!canRevise})}
       ${editing?action('cancel-edit','Cancelar','X',{disabled:busy}):''}
     </div>`:''}
@@ -389,7 +390,8 @@ export function bindEstudio(root,s,ctx) {
           const ratio=formatFor(d.prompt,channels,d.ratio);
           const text=s.guest&&id==='regenerate'?prior.idea:s.guest?[d.prompt.trim(),d.cta&&'CTA: '+d.cta,d.background&&'Color: '+d.background,d.tone&&'Tono: '+d.tone].filter(Boolean).join('\n'):d.prompt.trim();
           return task('Creando tu imagen…',async()=>{
-            const item=await api.generate(text,ratio,prior?.id,d.photo);
+            const styled=d.visualStyle?text+'\nEstilo visual solicitado: '+d.visualStyle:text;
+             const item=await api.generate(styled,ratio,prior?.id,d.photo);
             if(!same())return;
             d.drafts=s.guest?item.drafts:[{id:item.id,name:text.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
             display(item);
