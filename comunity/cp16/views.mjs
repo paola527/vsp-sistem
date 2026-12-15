@@ -1,3 +1,4 @@
+import {singleBrand} from './design.mjs';
 import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  export const tabs=[['home','Inicio','Store'],['net','Redes','Share2'],['business','Mis negocios','Store'],['active','Negocio activo','Building2'],['ads','Crear','Sparkles'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']];
  export function welcome(){
@@ -29,6 +30,7 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  }
  export function enabled(s,tab){
  if(tab==='net'||tab==='home')return true;
+ if(['ads','gallery'].includes(tab)&&singleBrand(s))return true;
  if(!s.accounts.length)return false;
  if(tab==='business')return true;
  if(tab==='active')return !!s.choices.length;

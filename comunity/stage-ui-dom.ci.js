@@ -23,6 +23,11 @@ test('STAGE DOM: all static controls wired; navigation, account, calendar, busy 
   await new Promise(r=>setTimeout(r,10));w.eval(adapter);
   // Signed-out visitors can prepare a prompt. Generation requires a verified account and quota.
   assert.equal($('copy').disabled,false);
+  assert.equal($('creative-generate').hidden,true);
+  assert.equal($('creative-enter').hidden,false);
+  assert.ok($('creative-enter').href.endsWith('/cp-ui-16?studio=1#acceso'));
+  assert.equal($('approve').hidden,true);
+  assert.equal(d.querySelectorAll('.vsp-carousel>a').length,5);
   for(const id of ['creative-generate','creative-regenerate','creative-edit','creative-animate','vsp-save-gallery'])
    assert.equal($(id).disabled,true,id);
   for(const form of d.querySelectorAll('form'))assert.equal(typeof form.onsubmit,'function',form.id);

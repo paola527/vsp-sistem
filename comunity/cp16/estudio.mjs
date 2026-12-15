@@ -1,3 +1,5 @@
+import {singleBrand} from './design.mjs';
+import {request} from './session.mjs';
 import {studioClient,balance,confirmRevision,animate,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
 import { esc, icon, networks, logo, labels } from './ui.mjs';
 
@@ -37,11 +39,12 @@ function progress(label) {
 
 function creator(s) {
   const d=s.studio,preview=d.preview,busy=!!d.busy,imported=!!preview?.imported;
+  const saved=!!preview?.saved;
   const editing=!!d.editingPrompt,canRevise=!!d.quota?.remaining&&(!preview||preview.revisions<5);
   const canSave=imported||!!d.quota?.remaining;
   return `<div class="est-create quick-studio" aria-busy="${busy}">
-    <div class="idea-head"><small>${esc(s.active?.name||s.tenant?.name)}</small>
-     <h2>${editing?'¿Qué quieres cambiar?':preview?'Tu diseño':'¿Qué quieres anunciar?'}</h2></div>
+    <div class="idea-head"><small>${esc(s.active?.name||singleBrand(s)?.name||s.tenant?.name)}</small>
+     <h2>${editing?'¿Qué quieres cambiar?':saved?'Guardado en galería':preview?'Tu diseño':'¿Qué quieres anunciar?'}</h2></div>
     ${preview?`<div class="est-media">${media(preview)}</div><div class="flyer-motion"></div>`:''}
     ${busy?progress(d.busy):''}
     ${!preview||editing?`<div class="idea-box">
@@ -52,9 +55,11 @@ function creator(s) {
       ${editing?action('cancel-edit','Cancelar','X',{disabled:busy}):''}
     </div>`:''}
     ${preview&&!editing?`<div class="idea-actions">
-      ${imported?'':action('edit','Editar','Pencil',{disabled:busy||!canRevise})+action('regenerate','Regenerar','RefreshCw',{disabled:busy||!canRevise})}
+      ${imported||saved?'':action('edit','Editar','Pencil',{disabled:busy||!canRevise})+action('regenerate','Regenerar','RefreshCw',{disabled:busy||!canRevise})}
       ${preview.type==='image'?action('animate-preview','Animar','WandSparkles',{disabled:busy}):''}
-      ${action('save','Guardar en galería','Save',{primary:true,disabled:busy||!canSave})}
+      ${saved?action('share-saved','Compartir por WhatsApp','MessageCircle',{primary:true,disabled:busy}):
+       action('save','Guardar en galería','Save',{primary:true,disabled:busy||!canSave})}
+      ${saved?action('download','Descargar imagen','Download',{disabled:busy}):''}
     </div>
     ${imported?'<small>Al importar se conserva el original sin usar saldo.</small>':''}
     ${action('new','Nueva imagen','Plus',{disabled:busy})}`:''}
@@ -66,17 +71,23 @@ function creator(s) {
     <details class="idea-more" ${d.more?'open':''}><summary>Opciones y borradores</summary>
      <div class="stack">
       ${d.drafts?.length?`<label>Borradores<select data-draft ${busy?'disabled':''}><option value="">Elegir diseño</option>${d.drafts.map(x=>`<option value="${esc(x.id)}" ${x.id===preview?.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
-      ${preview?`<label>Nombre en galería<input data-field="name" maxlength="140" value="${esc(d.name)}"></label>`:''}
+      ${preview&&!saved?`<label>Nombre en galería<input data-field="name" maxlength="140" value="${esc(d.name)}"></label>`:''}
       ${action('refresh','Actualizar saldo y borradores','RefreshCw',{disabled:busy})}
       <label>Formato<select data-field="ratio"><option value="">Automático</option>${['1:1','4:5','9:16','16:9'].map(r=>`<option ${d.ratio===r?'selected':''}>${r}</option>`).join('')}</select></label>
       ${platforms(s,'channels')}
       ${kitFields}
-      ${!preview?action('files','Importar foto o video sin generar','Files',{disabled:busy})+'<input hidden type="file" data-source="files" accept="'+formats+'">':''}
+      ${!preview&&s.active?action('files','Importar foto o video sin generar','Files',{disabled:busy})+'<input hidden type="file" data-source="files" accept="'+formats+'">':''}
       <a href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Abrir Google Flow</a>
      </div>
     </details></div>`;
 }
 
+// The brand gallery already returns the complete media. Only use the current brand.
+export function brandMedia(creations,brandId){
+  return creations.filter(c=>String(c.brand_id)===String(brandId)&&!c.cp16_business&&(c.video_url||c.image_url))
+   .map(c=>({id:String(c.id),creationId:String(c.id),name:c.idea||c.fb_caption||'Flyer',
+     type:c.video_url?'video':'image',url:c.video_url||c.image_url,motion:c.motion}));
+}
 function gallery(s) {
   const d = s.studio;
   if (!s.item) return `<div class="stack">
@@ -90,7 +101,7 @@ function gallery(s) {
         <b>${esc(item.name)}</b>
       </button>`).join('')}</div>
     <div class="est-empty muted" role="status" ${s.items.length?'hidden':''}>
-      ${icon('GalleryHorizontal',38)}<span>${s.items.length?'Ninguna pieza coincide con la búsqueda.':'Guarda tu primer flyer o adjunta una foto o un video desde Publicidad.'}</span>
+      ${icon('GalleryHorizontal',38)}<span>${s.items.length?'Ninguna pieza coincide con la búsqueda.':'Guarda tu primer flyer desde Crear.'}</span>
     </div>
   </div>`;
 
@@ -99,18 +110,21 @@ function gallery(s) {
     <div class="est-heading">
       ${action('back','Volver a Galería','ArrowLeft',{compact:true,disabled:!!d.busy})}
       <strong title="${esc(item.name)}">${esc(item.name)}</strong>
-      ${platforms(s,'targets')}
+      ${singleBrand(s)?'':platforms(s,'targets')}
     </div>
     <div class="est-media">${media(item)}</div>
     ${item.type==='image'?action('share','Compartir por WhatsApp','MessageCircle',{disabled:!!d.busy}):''}
     ${action('version',item.creationId?'Nueva pieza a partir del título':'Editar','Pencil',{disabled:!!d.busy})}
-    <div class="est-actions est-tools">
+    ${singleBrand(s)?`<div class="stack">
+      ${item.type==='image'?action('animate',item.motion==='reveal'?'Reproducir animación':'Animar','WandSparkles',{disabled:!!d.busy}):''}
+      <details><summary>Más opciones</summary><a href="/?negocio=${encodeURIComponent(s.tenant.id)}#cv-gallery">Clonar o programar desde la galería del negocio</a></details>
+    </div>`:`<div class="est-actions est-tools">
       ${action('animate',item.motion==='reveal'?'Reproducir animación':'Animar','WandSparkles',{disabled:item.type!=='image'||!!d.busy,selected:d.animate})}
       ${action('schedule','Programar','CalendarClock',{disabled:!!d.busy})}
       ${action('campaign','Pautar','Megaphone',{disabled:!!d.busy})}
       ${action('publish','Publicar','Send',{disabled:!!d.busy})}
       ${action('agent','Agente IA','Bot',{disabled:!!d.busy})}
-    </div>
+    </div>`}
     <div class="flyer-motion"></div>
   </div>`;
 }
@@ -179,13 +193,16 @@ export function bindEstudio(root,s,ctx) {
       ctx.render();
       try {
         const item=await readFile(file);
-        if(s.studio===d){d.preview=item;d.name=item.name;d.editingPrompt=false;}
+        if(s.studio===d&&ctx.sameSession()){d.preview=item;d.name=item.name;d.editingPrompt=false;d.photo=undefined;}
       } catch(error){if(s.studio===d)ctx.notice(error.message);}
       finally{if(s.studio===d){d.busy='';ctx.render();}}
     };
   });
-  const api=d.client??=studioClient(String(s.tenant.id),String(s.active.brandId),s.active.key);
-  const current=()=>s.studio===d&&ctx.live();
+  const brand=singleBrand(s);
+  if(!s.active&&!brand)return;
+  const api=d.client??=studioClient(String(s.tenant.id),String(brand?.id??s.active?.brandId),s.active?.key);
+  const same=()=>s.studio===d&&ctx.sameSession();
+  const current=()=>same()&&ctx.live();
   const task=async(label,work)=>{
     if(d.busy||d.working)return;
     stopVoice(d);d.busy=label;ctx.render();
@@ -194,7 +211,10 @@ export function bindEstudio(root,s,ctx) {
       if(current())ctx.notice(error.message);
       if(error.status===409&&current())await list(false).catch(()=>{});
     }
-    finally{d.busy='';if(current())ctx.render()}
+    finally{
+      d.busy='';
+      if(same()&&['ads','gallery'].includes(s.screen))ctx.render();
+    }
   };
   const display=item=>{
     Object.assign(d,{preview:item,name:(item.revisions&&d.name?d.name:item.idea||d.prompt).slice(0,140),
@@ -205,18 +225,23 @@ export function bindEstudio(root,s,ctx) {
   };
   const list=async(restore)=>{
     const data=await api.list();
-    if(!current())return;
+    if(!same())return;
     d.drafts=data.drafts;d.quota=data.quota;d.kit=data.kit;d.kitDraft=null;
     if(restore&&!d.preview&&!d.prompt.trim()&&d.drafts.length){
       const item=await api.recover(d.drafts[0].id);
-      if(current())display(item);
+      if(same())display(item);
     }
   };
   const reload=async()=>{
+    if(brand){
+      const {creations}=await request('tenants/'+encodeURIComponent(s.tenant.id)+'/creations');
+      if(same())s.items=brandMedia(creations,brand.id);
+      return;
+    }
     const result=await api.gallery();
-    if(current())s.items=result.items.map(item=>item.id===d.lastSaved?.id?{...item,url:d.lastSaved.url}:item);
+    if(same())s.items=result.items.map(item=>item.id===d.lastSaved?.id?{...item,url:d.lastSaved.url}:item);
   };
-  if(s.screen==='ads'&&!d.quota&&!d.requested){
+  if(s.screen==='ads'&&!d.quota&&!d.requested&&!d.busy){
     d.requested=true;void task('Buscando borradores…',()=>list(true));return;
   }
   if(s.screen==='gallery'&&!d.galleryLoaded&&!d.busy){
@@ -249,7 +274,8 @@ export function bindEstudio(root,s,ctx) {
   };
   root.querySelectorAll('[data-piece]').forEach(piece=>{
     piece.onclick=()=>task('Abriendo pieza…',async()=>{
-      const {item}=await api.source(s.items[piece.dataset.piece].id);
+      const selected=s.items[piece.dataset.piece];
+      const {item}=brand?{item:selected}:await api.source(selected.id);
       if(!current())return;
       s.item=item;
       Object.assign(d,{editing:false,animate:false,targets:[],video:null,motion:''});
@@ -260,7 +286,16 @@ export function bindEstudio(root,s,ctx) {
       if(d.busy||d.working||!current())return;
       const id=button.dataset.studio;
       switch(id){
+        case 'download':{
+          const url=d.preview?.url||'';
+          const format=/^data:image\/(png|jpeg|webp);base64,/.exec(url);
+          if(d.preview?.saved&&format){
+            const link=document.createElement('a');link.href=url;link.download='flyer-vsp.'+format[1];link.click();
+          }
+          return;
+        }
         case 'share': return shareImage(s.item.url,ctx.notice);
+        case 'share-saved': if(d.preview?.saved)return shareImage(d.preview.url,ctx.notice);return;
         case 'refresh': return task('Actualizando…',s.screen==='gallery'?reload:()=>list(false));
         case 'new': stopVoice(d);Object.assign(d,{preview:null,name:'',prompt:'',editingPrompt:false,photo:undefined,ratio:'',more:false});break;
         case 'cancel-edit': stopVoice(d);Object.assign(d,{prompt:d.preview.idea,editingPrompt:false,photo:undefined});break;
@@ -275,13 +310,14 @@ export function bindEstudio(root,s,ctx) {
             Object.assign(d,{preview:null,prompt:s.item.name,editingPrompt:false,requested:false,photo:undefined,ratio:''});
             return ctx.go('ads');
           }
-          return ctx.notice('La pieza importada se conserva. Adjunta una nueva versión desde Publicidad.');
+          return ctx.notice('La pieza importada se conserva. Adjunta una nueva versión desde Crear.');
         case 'animate': case 'animate-preview': {
           const item=id==='animate'?s.item:d.preview,host=root.querySelector('.flyer-motion');
           button.disabled=true;
-          item.motion='reveal';
           animate(item.url,host).then(()=>{
-            if(current()&&host.isConnected)ctx.notice('Animación local lista.');
+            if(current()&&host.isConnected){
+              item.motion='reveal';ctx.notice('Animación local lista.');
+            }
           }).catch(()=>{if(current())ctx.notice('No se pudo reproducir la animación.')}).finally(()=>button.disabled=false);
           return;
         }
@@ -291,13 +327,13 @@ export function bindEstudio(root,s,ctx) {
           if(!d.prompt.trim())return ctx.notice('Describe tu flyer antes de generarlo.');
           const prior=d.preview;
           if(prior&&!d.editingPrompt&&!confirmRevision())return;
-          const channels=d.channels.length?d.channels:s.accounts.map(a=>a.platform);
+          const channels=d.channels.length?d.channels:s.active?s.accounts.map(a=>a.platform):[];
           const ratio=formatFor(d.prompt,channels,d.ratio);
           const text=d.prompt.trim();
           return task('Creando tu imagen…',async()=>{
             const item=await api.generate(text,ratio,prior?.id,d.photo);
-            if(!current())return;
-            d.drafts=[{id:item.id,name:d.prompt.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
+            if(!same())return;
+            d.drafts=[{id:item.id,name:text.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
             display(item);
           });
         }
@@ -306,9 +342,13 @@ export function bindEstudio(root,s,ctx) {
           if(item.imported)await api.upload(item,d.name.trim()||item.name);
           else{
             const result=await api.save(item,d.name);
-            if(!current())return;
+            if(!same())return;
+            if(!result.saved)throw Error('No se pudo confirmar el guardado. Comprueba tu galería.');
             d.lastSaved={id:item.id,url:item.url};
             d.quota=result.quota;d.drafts=d.drafts.filter(x=>x.id!==item.id);
+            item.saved=true;item.approved=true;d.galleryLoaded=false;d.more=false;
+            s.item=null;
+            return;
           }
           if(!current())return;
           Object.assign(d,{preview:null,prompt:'',editingPrompt:false,galleryLoaded:false,photo:undefined,ratio:'',more:false,name:''});

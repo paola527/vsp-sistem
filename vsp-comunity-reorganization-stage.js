@@ -352,7 +352,15 @@
   if($('cv-instagram-accounts'))profileObserver.observe($('cv-instagram-accounts'),{childList:true,subtree:true});
   const metaObserver=new MutationObserver(()=>syncHeader());
   if($('cv-meta-account'))metaObserver.observe($('cv-meta-account'),{childList:true,characterData:true,subtree:true});
-  const activityObserver=new MutationObserver(()=>copyActivity());
+  function revealGallery(){
+    const gallery=$('cv-gallery');
+    if(!gallery||workspace.hidden||location.hash!=='#cv-gallery')return;
+    for(let p=gallery.parentElement;p&&p!==root;p=p.parentElement){
+      if(p.tagName==='DETAILS')p.open=true;
+    }
+    gallery.scrollIntoView?.({block:'nearest'});
+  }
+  const activityObserver=new MutationObserver(()=>{copyActivity();revealGallery()});
   if($('cv-creations'))activityObserver.observe($('cv-creations'),{childList:true});
 
   async function checkAdminPermission() {
@@ -373,13 +381,13 @@
   const authObserver=new MutationObserver(()=>{
     syncHeader();
     if(workspace.hidden){++adminCheckVersion;authorizedAdmin=false;if(adminNav)adminNav.hidden=true;setPane('units');}
-    else void checkAdminPermission();
+    else{void checkAdminPermission();revealGallery()}
   });
   authObserver.observe(workspace,{attributes:true,attributeFilter:['hidden']});
   $('cv-tenant').addEventListener('change',()=>{businessNotice.hidden=true;selectedUnit='';parkSections();});
   // Existing handler executes first; no changes to its session revocation or request semantics.
   if(location.hash==='#cv-my-account')openAccount();
   else setPane('units');
-  buildBusinessCards();buildPages();buildProfiles();syncHeader();
+  buildBusinessCards();buildPages();buildProfiles();syncHeader();revealGallery();
   if(!workspace.hidden)void checkAdminPermission();
 })();

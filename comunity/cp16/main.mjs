@@ -1,4 +1,4 @@
-import {stopVoice} from './design.mjs';
+import {stopVoice,singleBrand} from './design.mjs';
 import {plans as tiers} from './prices.mjs';
 import {wordmark,icon,esc,btn} from './ui.mjs';
  import {welcome,access,menu,tabs,enabled,panel,settingsView,homeView,networkView,businessView,agentView,planView} from './views.mjs';
@@ -14,7 +14,8 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
  function go(screen){
   if(!s.signed&&!['welcome','access','confirm','reset'].includes(screen))return;
   if(tabs.some(([key])=>key===screen)&&!enabled(s,screen))return;
-  if(screen!==s.screen)stopVoice(s.studio);
+  if(s.studio?.working){notice('Espera a que termine de prepararse la foto o la marca.');return}
+  stopVoice(s.studio);
   s.screen=screen;render();window.scrollTo(0,0);
  }
  function render(){
@@ -35,7 +36,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   const view={home:homeView,net:networkView,business:businessView,active:businessView,ads:estudio,gallery:estudio,pautar,agent:agentView}[screen];
   app.innerHTML=panel(s)+`<div id="work" class="stack">${['home','ads'].includes(screen)?'':'<h2>'+tabs.find(t=>t[0]===screen)[1]+'</h2>'}${view(s)}</div>`;
   const work=app.querySelector('#work');
-  const ctx={go,notice,render,live:()=>s===state&&s.screen===screen};
+  const ctx={go,notice,render,sameSession:()=>s===state,live:()=>s===state&&s.screen===screen};
   if(screen==='ads'||screen==='gallery')bindEstudio(work,s,ctx);
   if(screen==='pautar')bindPautar(work,s,ctx);
  }
@@ -57,7 +58,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   if(key==='help')return info('Ayuda y soporte','<p>Ingresa con tu correo. Si es tu primera vez, marca la casilla de registro. En Redes, autoriza una cuenta y confirma tu negocio. Si necesitas ayuda, contacta al administrador de tu cuenta sin compartir contraseñas ni códigos.</p>');
   if(key==='about')return info('COMUNITY VSP®','<p>La herramienta de los Community Managers</p><small>CP-UI-16 · STAGE</small>');
   if(['access','reset'].includes(key)){s.register=false;s.email=app.querySelector('[name=email]')?.value;go(key);return}
-  if(key==='my-business'){go(s.active?'active':s.options.length?'business':'net');return}
+  if(key==='my-business'){go(s.active?'active':s.options.length&&s.limit?'business':'net');return}
   if(key==='calendar'&&s.tenant){location.assign('/?negocio='+encodeURIComponent(s.tenant.id)+'#calendario');return}
   if(['ads','gallery'].includes(key)&&!enabled(s,key)&&s.tenant?.brands?.length){
    if(s.options.filter(v=>v.managed).length>1&&!s.active&&s.limit){go('business');return}
@@ -97,7 +98,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   s={...initial(),signed:true,tenants:s.tenants,viewer:s.viewer,tenant,brand:tenant?.brands?.[0]?.id};
   go('net');
   await refresh(s,render,true);
-  if(location.hash!=='#redes'&&resumeBusiness(s)){go('ads');return}
+  if(location.hash!=='#redes'&&(resumeBusiness(s)||singleBrand(s))){go('ads');return}
   if(location.hash!=='#redes'&&s.tenant?.brands?.length&&['admin','owner'].includes(s.tenant.role)&&(!s.limit||!s.options.length)){
    go('home');return
   }

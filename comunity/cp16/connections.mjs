@@ -1,4 +1,4 @@
-import {stopVoice} from './design.mjs';
+import {stopVoice,singleBrand} from './design.mjs';
  import {request} from './session.mjs';
  import {labels,esc} from './ui.mjs';
  export function scope(s){
@@ -20,9 +20,14 @@ import {stopVoice} from './design.mjs';
  }
  export function reconcile(s,data){
   if(String(s.tenant?.id)!==data.tenantId||!Array.isArray(data.options)||!Array.isArray(data.networks))throw Error('No se pudo verificar la cuenta.');
+  const brand=['ads','gallery'].includes(s.screen)&&singleBrand(s);
   const options=data.options,limit=data.limit==='unlimited'?Infinity:data.limit,choices=options.filter(v=>v.managed&&s.choices.some(c=>c.key===v.key));
   const active=data.canManage&&data.occupied<=limit&&choices.find(v=>v.key===s.active?.key&&v.brandId===s.active?.brandId);
   Object.assign(s,{registry:data.networks,options,choices,limit,plan:data.plan,canManage:data.canManage,occupied:data.occupied});
+  if(brand&&brand.id===singleBrand(s)?.id){
+   s.accounts=options.flatMap(x=>x.accounts);
+   return;
+  }
   if(!active||JSON.stringify(active.accounts)!==JSON.stringify(s.accounts))switchBusiness(s,active||null);
   if(s.screen==='choose-plan')return;
   if(!options.length||!data.canManage)s.screen='net';
@@ -30,19 +35,19 @@ import {stopVoice} from './design.mjs';
  }
  export async function refresh(s,render,auto=false){
   if(!s.tenant)return;
-  const was=s.accounts.length,seq=s.sequence=(s.sequence||0)+1;
+  const epoch=s.epoch,was=s.accounts.length,seq=s.sequence=(s.sequence||0)+1;
   s.loading=true;
   if(s.screen==='net')render();
   try{
    const data=await request(scope(s)+'cp16/context');
    if(s.sequence!==seq)return;
    reconcile(s,data);
-   if(s.screen!=='choose-plan'&&(auto||!was)&&s.options.length)s.screen='business';
+   if(s.screen!=='choose-plan'&&(auto||!was)&&s.options.length&&!(['ads','gallery'].includes(s.screen)&&singleBrand(s)))s.screen='business';
   }catch(e){
    if(s.sequence!==seq)return;
    Object.assign(s,{registry:null,options:[],choices:[],screen:'net'});switchBusiness(s,null);throw e;
   }finally{
-   if(s.sequence===seq){s.loading=false;if(s.screen==='net'||s.screen==='business'||!s.active)render()}
+   if(s.sequence===seq){s.loading=false;if(epoch!==s.epoch||s.screen==='net'||s.screen==='business'||(!s.active&&!['ads','gallery'].includes(s.screen)))render()}
   }
  }
  export async function choose(s,form,render,go){

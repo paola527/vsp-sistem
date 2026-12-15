@@ -1,4 +1,12 @@
 // Shared by both studio surfaces. Nothing here assigns a plan or a business.
+// Brand-only accounts reuse the existing brand endpoint. Never synthesize a social account.
+export function singleBrand(s){
+ const tenant=s.tenant;
+ if(s.active||!Array.isArray(s.registry)||!['owner','admin'].includes(tenant?.role)||
+    tenant.brands?.length!==1||!tenant.brands[0]?.id)return null;
+ if(s.limit&&s.options?.some(v=>v.managed&&v.brandId))return null;
+ return tenant.brands[0];
+}
 export function formatFor(idea='',channels=[],override=''){
  if(['4:5','1:1','16:9','9:16'].includes(override))return override;
  const s=idea.toLowerCase(), explicit=s.match(/\b(4:5|1:1|16:9|9:16)\b/);

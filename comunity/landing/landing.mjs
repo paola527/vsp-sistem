@@ -132,7 +132,6 @@ window.addEventListener('message',event=>{
   return;
  }
  if(event.data?.kind!=='cp16-studio')return;
- if(typeof event.data.signed==='boolean')$('studio-login').hidden=event.data.signed;
  const height=event.data.height;
  if(Number.isFinite(height)&&height>0)frame.style.height=Math.min(5000,height+12)+'px';
 });

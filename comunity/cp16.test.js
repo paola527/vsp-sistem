@@ -78,3 +78,29 @@
   assert.equal(resumeBusiness(s),true);assert.equal(s.active.key,option.key);
   assert.equal(s.choices.length,1);
  });
+
+ test('Single brand uses the authorized brand scope without a network, inferred plan or unrelated pieces',async()=>{
+  const {singleBrand}=await import('./cp16/design.mjs');
+  const {enabled}=await import('./cp16/views.mjs');
+  const {reconcile}=await import('./cp16/connections.mjs');
+  const {estudio,brandMedia}=await import('./cp16/estudio.mjs');
+  const brand={id:'10',name:'Tienda 1'},tenant={id:'44',role:'owner',brands:[brand]};
+  const s={screen:'ads',tenant,registry:[],options:[],accounts:[],choices:[],items:[],limit:null};
+  assert.equal(singleBrand(s),brand);
+  assert.equal(enabled(s,'ads'),true);assert.equal(enabled(s,'gallery'),true);
+  assert.equal(enabled(s,'agent'),false);assert.equal(enabled(s,'pautar'),false);
+  assert.match(estudio(s),/Tienda 1/);
+  s.studio.prompt='Fin de semana';
+  const context={tenantId:'44',networks:[],options:[],limit:null,occupied:0,canManage:false};
+  reconcile(s,context);
+  assert.equal(s.studio.prompt,'Fin de semana');assert.equal(s.limit,null);
+  const item={id:1,brand_id:'10',image_url:'data:image/png;base64,AAAA'};
+  assert.deepEqual(brandMedia([item,{...item,id:2,brand_id:'11'},{...item,id:3,cp16_business:'facebook:27'}],'10').map(x=>x.id),['1']);
+  s.studio.preview={type:'image',name:'Guardado',saved:true,url:item.image_url,revisions:1};
+  const saved=estudio(s);
+  assert.match(saved,/Guardado en galería/);assert.match(saved,/data-studio="share-saved"/);
+  assert.match(saved,/data-studio="download"/);assert.doesNotMatch(saved,/data-studio="save"/);
+  tenant.brands.push({id:'11'});assert.equal(singleBrand(s),null);
+  tenant.brands.pop();tenant.role='member';assert.equal(singleBrand(s),null);
+  tenant.role='owner';s.limit=1;s.options=[{managed:true,brandId:'10'}];assert.equal(singleBrand(s),null);
+ });

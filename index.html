@@ -403,12 +403,13 @@
           <textarea id="copy" rows="4" maxlength="1800" required aria-label="Describe tu flyer" placeholder="Ej. Dos cafés por el precio de uno este viernes de 4 a 6"></textarea>
           <small id="copy-count" hidden></small>
           <div data-quick-tools></div>
-          <button id="creative-generate" class="primary" type="submit" disabled>Crear imagen</button>
+          <a id="creative-enter" class="primary" href="/cp-ui-16?studio=1#acceso" target="_top">Ingresar y seguir con mi idea</a>
+          <button id="creative-generate" class="primary" type="submit" hidden disabled>Crear imagen</button>
           <button type="button" id="creative-cancel" hidden>Cancelar</button>
         </form>
         <p id="hint" role="status"></p>
         <div class="idea-foot">
-          <small id="creative-access" role="status">Solo usas un flyer al guardar.</small>
+          <small id="creative-access" role="status">Necesitas un plan activo. Solo usas un flyer al guardar.</small>
           <a id="creative-plan" hidden target="_blank" rel="noopener">Elegir plan o aplicar cupón</a>
         </div>
         <details class="idea-more"><summary>Opciones y borradores</summary>
@@ -729,11 +730,18 @@
       const scope=design;
       zone.querySelector('[data-quick-tools]').innerHTML=engine.toolsRow;
       zone.querySelector('[data-identity]').innerHTML=engine.kitFields;
+      zone.querySelector('[data-pick]').hidden=!client;
       engine.bindDesign(zone,{api:client,state:scope,input:byId('copy'),note:hint,
         live:()=>design===scope,lock:busy=>zone.inert=busy});
     }
     import('/cp-ui-16/flyer.mjs').then(mod=>{if(!engine){engine=mod;wireDesign()}}).catch(()=>{});
+    byId('creative-enter').onclick=()=>{
+      if(!cvVal('tenant'))try{sessionStorage.setItem('cp16-landing-idea',JSON.stringify({copy:byId('copy').value}))}catch{}
+    };
     function syncStudio(){
+      const signed=!!cvVal('tenant');
+      byId('creative-enter').hidden=signed;
+      byId('creative-generate').hidden=!signed;
       const valid=studio&&studio.tenant===cvVal('tenant');
       const canGenerate=!!client&&quota?.remaining>0&&(!valid||studio.saved||revisions<5);
       byId('approve').disabled=studioBusy||!valid||studio.approved;
@@ -768,7 +776,7 @@
       byId('creative-refresh').disabled=studioBusy||!client;
       byId('creative-new').disabled=studioBusy||!valid;
       byId('creative-access').textContent=engine&&client?engine.balance(quota,revisions)+(quota?.plan?' · Solo usas un flyer al guardar.':''):
-        'Ingresa con una cuenta activa para crear tu imagen.';
+        signed?'Selecciona una marca autorizada para crear.':'Necesitas un plan activo. Solo usas un flyer al guardar.';
       if(window!==window.top&&location.search==='?landing=1')parent.postMessage({kind:'cp16-studio',height:byId('studio').offsetHeight,signed:!!cvVal('tenant')},location.origin);
     }
     function clearPreview(){
@@ -840,6 +848,7 @@
         const mod=await import('/cp-ui-16/flyer.mjs');
         if(epoch!==studioEpoch)return;
         engine=mod;client=mod.studioClient(tenant,brand,businessSelect.value);
+        try{sessionStorage.removeItem('cp16-landing-idea')}catch{}
         await readDrafts(epoch,true);
         if(epoch===studioEpoch&&!studio)hint(quota?.plan&&!quota.remaining?'Ya guardaste todos los flyers del plan. Tus borradores están disponibles.':'');
       }catch(e){if(epoch===studioEpoch)hint(e.message)}
@@ -1262,6 +1271,12 @@
         card.append(h, sp);
         if (c.image_url && /^(https?:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(c.image_url)) {
           const img = document.createElement('img'); img.src = c.image_url; img.alt = 'Vista previa'; card.append(img);
+          if(/^data:image\/(png|jpeg|webp);base64,/i.test(c.image_url)){
+            const share=document.createElement('button'),note=document.createElement('small');
+            share.type='button';share.textContent='Compartir por WhatsApp';note.setAttribute('role','status');
+            share.onclick=()=>{if(share.isConnected&&engine)void engine.shareImage(c.image_url,msg=>note.textContent=msg)};
+            card.append(share,note);
+          }
           if(c.motion==='reveal'){
             const play=document.createElement('button'),box=document.createElement('div');
             box.className='flyer-motion';play.type='button';play.textContent='Reproducir animación';
@@ -2070,6 +2085,7 @@
       storeView.reset();
       resetVideo();byId('vsp-animate-status').textContent='';
       state={rows:[],brands:[]};byId('new').disabled=true;byId('vsp-calendar-status').textContent='Accede a tu negocio para consultar el calendario.';render();
+      for(const t of tenants)try{sessionStorage.removeItem('cp16-active:'+t.id)}catch{}
       tenants = []; adminTenants = []; gallery = [];
       selectedCreation = null; selectedScheduleMode = false;
       byId('vsp-paused-ad-form').elements.brandId.replaceChildren();
@@ -2095,6 +2111,7 @@
       byId('vsp-paused-ad-form').reset();byId('vsp-paused-ad-result').textContent='';
       cvEl('tenant-content').hidden = true;
       cvEl('workspace').hidden = true;
+      syncStudio();
       cvEl('access').hidden = false;
       showReset(false);
       cvEl('external-help').hidden=true;

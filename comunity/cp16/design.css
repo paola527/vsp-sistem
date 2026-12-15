@@ -14,7 +14,7 @@
 .quick-studio .idea-head h2{margin:0;line-height:1.2;font-size:clamp(23px,5vw,32px);letter-spacing:-.04em;color:#122036}
 .quick-studio .idea-box{display:grid;gap:12px;background:white;border:1px solid #c4cfdf;border-radius:21px;padding:clamp(12px,3vw,19px);box-shadow:0 9px 32px #172d5410;margin:0}
 .quick-studio .idea-box:focus-within{border-color:#29848a;box-shadow:0 0 0 3px #6ad9d42c}
-.quick-studio .idea-box textarea,#studio .idea-box textarea{border:0;outline:0;width:100%;height:128px;min-height:96px;max-height:50vh;line-height:1.5;resize:vertical;font:500 17px/1.5 inherit;font-size:17px;font-family:inherit;background:transparent;color:#122036;box-shadow:none;padding:5px 4px}
+.quick-studio .idea-box textarea,#studio .idea-box textarea{border:0;outline:0;width:100%;height:128px;min-height:96px;max-height:50vh;line-height:1.5;resize:vertical;font-weight:500;font-size:17px;font-family:inherit;background:transparent;color:#122036;box-shadow:none;padding:5px 4px}
 .quick-studio .idea-box textarea::placeholder{color:#69798d;opacity:1}
 .quick-studio .idea-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .quick-studio .idea-tools button,#studio .quick-studio .idea-tools button,.quick-studio .brand-kit button{display:inline-flex;gap:6px;align-items:center;justify-content:center;min-height:42px;margin:0;padding:6px 12px;border-radius:12px;font-size:13px;line-height:1.25;background:#eef3f8;color:#253858;border:1px solid transparent;font-weight:620}
@@ -52,5 +52,8 @@
 #vsp-main nav.vsp-carousel summary{font-size:13px;padding:6px;cursor:pointer}
 #vsp-main nav.vsp-carousel details div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px;padding:10px 0}
 #vsp-main:has(#studio.vsp-module-active)>.top{display:none}
-body:has(#studio.vsp-module-active) header>div>:not(#cv-header-account){display:none}
+body:has(#studio.vsp-module-active) header>div{display:none!important}
+#studio .quick-studio #creative-enter{display:flex;align-items:center;justify-content:center;text-align:center;min-height:51px;background:#122036;color:#fff;text-decoration:none;border-radius:13px;font-size:16px;font-weight:680}
+#cv-gallery{scroll-margin-top:104px}
+.quick-studio .idea-actions .primary[data-studio=share-saved]{flex-basis:100%}
 #creative-login p:empty{display:none}
