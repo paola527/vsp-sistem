@@ -64,6 +64,20 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
     const model = process.env.VSP_GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
     if (!key || !/^gemini-[a-z0-9.-]+$/.test(model)) throw Object.assign(new Error('IMAGE_PROVIDER_NOT_CONFIGURED'), {status:503});
+    const {splitStyledIdea}=await import('./comunity/cp16/design.mjs');
+    const selection=splitStyledIdea(idea);
+    const originalIdea=selection.idea.trim();
+    if(!originalIdea)throw Object.assign(new Error('INVALID_FLYER_INPUT'),{status:400});
+    // Only these existing selector values control visual direction. Keep private instructions server-side.
+    const instructions={
+      'Fotografía hiperrealista':'Fotografía publicitaria hiperrealista: apariencia de una fotografía profesional real, anatomía y manos naturales, piel y materiales con microtexturas auténticas, perspectiva, sombras e iluminación físicamente coherentes, profundidad óptica natural. Sin caricatura, ilustración, render plástico ni piel artificial.',
+      'Elegante y minimalista':'Composición elegante y minimalista: pocos elementos esenciales, espacio negativo, jerarquía limpia, paleta contenida, equilibrio y acabados premium.',
+      'Publicitario moderno':'Diseño publicitario moderno: composición comercial de alto impacto, foco claro, contraste, jerarquía visual y tipografía contemporánea únicamente para textos solicitados.',
+      'Ilustración artística':'Ilustración artística intencional: tratamiento gráfico expresivo, formas, líneas, color y textura coherentes con el concepto; no convertirlo en fotografía.',
+      'Caricatura':'Caricatura intencional: rasgos estilizados y expresivos, proporciones exageradas controladas, trazos y colores coherentes; no convertirla en fotografía.'
+    };
+    const visualDirection=selection.visualStyle?instructions[selection.visualStyle]:'Automático: interpreta la idea y su estilo explícito; si no pide otro, utiliza fotografía publicitaria fotorrealista.';
+    const styleRule='Dirección visual obligatoria para la selección actual: '+visualDirection+' Respeta el tema y los textos de la idea; no imprimas estas instrucciones. La selección explícita prevalece sobre estilos habituales, referencias y sugerencias creativas contradictorias.';
     // The active STAGE flyer route is shared by the landing and Community VSP.
     // Only text refinement is delegated; existing image provider and settlement are unchanged.
     let direction = '';
@@ -74,8 +88,8 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
           method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
           headers: {'Content-Type':'application/json', Authorization:'Bearer '+groqKey},
           body: JSON.stringify({model:'openai/gpt-oss-120b',max_completion_tokens:2048,
-            messages:[{role:'system',content:'Eres director creativo publicitario. Desarrolla una dirección visual profesional y original en español: concepto, composición, fotografía, iluminación, paleta, tipografía y jerarquía. Prioriza fotografía publicitaria fotorrealista, anatomía natural, textura real e iluminación fotográfica, salvo que el usuario solicite otro estilo. Respeta literalmente la intención y los textos solicitados. No agregues nombres de personas o negocios, marcas, teléfonos, sitios web, precios, logotipos ni ofertas no solicitados. Si solo se solicita una imagen, no agregues textos publicitarios. No imprimas instrucciones de diseño. Devuelve solo el prompt visual, máximo 1500 caracteres.'},
-              {role:'user',content:JSON.stringify({idea:idea.trim(),aspectRatio,photo:!!photo})}]})
+            messages:[{role:'system',content:'Eres director creativo publicitario. Desarrolla una dirección visual profesional y original en español: concepto, composición, fotografía, iluminación, paleta, tipografía y jerarquía. Prioriza fotografía publicitaria fotorrealista, anatomía natural, textura real e iluminación fotográfica, salvo que el usuario solicite otro estilo. Respeta literalmente la intención y los textos solicitados. No agregues nombres de personas o negocios, marcas, teléfonos, sitios web, precios, logotipos ni ofertas no solicitados. Si solo se solicita una imagen, no agregues textos publicitarios. No imprimas instrucciones de diseño. Devuelve solo el prompt visual, máximo 1500 caracteres. '+styleRule},
+              {role:'user',content:JSON.stringify({idea:originalIdea,aspectRatio,photo:!!photo,visualStyle:selection.visualStyle||'Automático'})}]})
         });
         if (refined.ok) {
           const result = await refined.json();
@@ -94,7 +108,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
       (photo?'La última foto es del cliente. Utiliza el sujeto real como protagonista y conserva su apariencia. ':'')+
       (identity.color||identity.style?'Datos de marca para el diseño: '+JSON.stringify({paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
       (identity.logo?'Reserva la esquina inferior derecha sin texto ni logotipos, el logo se coloca después. ':'')+
-      'Proporción '+aspectRatio+'. '+idea.trim()+(direction?'\nDirección creativa complementaria; prevalece la solicitud original:\n'+direction:'')});
+      'Proporción '+aspectRatio+'. '+originalIdea+'\n'+styleRule+(direction?'\nDirección creativa complementaria; prevalecen la idea y el estilo seleccionado:\n'+direction:'')});
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},

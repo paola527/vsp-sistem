@@ -1,4 +1,4 @@
-import {singleBrand} from './design.mjs';
+import {singleBrand,visualStyles,splitStyledIdea,styledIdea} from './design.mjs';
 import {request} from './session.mjs';
 import {studioClient,balance,confirmRevision,pollVideo,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
 import { esc, icon, networks, logo, labels } from './ui.mjs';
@@ -61,7 +61,7 @@ function creator(s) {
       <textarea data-field="prompt" maxlength="1800" rows="4" aria-label="${editing?'Describe el cambio':'Describe tu flyer'}"
        placeholder="${editing?'Cambia el fondo a azul y destaca el precio':'Ej. Dos cafés por el precio de uno este viernes de 4 a 6'}" ${busy?'disabled':''}>${esc(d.prompt)}</textarea>
       ${toolsRow}
-      <label>Estilo del flyer<select data-field="visualStyle" ${busy?'disabled':''}>${['','Fotografía hiperrealista','Elegante y minimalista','Publicitario moderno','Ilustración artística','Caricatura'].map(v=>`<option value="${esc(v)}" ${v===(d.visualStyle||'')?'selected':''}>${v||'Automático · fotorrealista'}</option>`).join('')}</select></label>
+      <label>Estilo del flyer<select data-field="visualStyle" ${busy?'disabled':''}>${visualStyles.map(v=>`<option value="${esc(v)}" ${v===(d.visualStyle||'')?'selected':''}>${v||'Automático · fotorrealista'}</option>`).join('')}</select></label>
       ${action('generate',editing?'Aplicar cambio':'Crear imagen','Sparkles',{primary:true,disabled:busy||!canRevise})}
       ${editing?action('cancel-edit','Cancelar','X',{disabled:busy}):''}
     </div>`:''}
@@ -83,7 +83,7 @@ function creator(s) {
     </div>
     <details class="idea-more" ${d.more?'open':''}><summary>Opciones y borradores</summary>
      <div class="stack">
-      ${d.drafts?.length?`<label>Borradores<select data-draft ${busy?'disabled':''}><option value="">Elegir diseño</option>${d.drafts.map(x=>`<option value="${esc(x.id)}" ${x.id===preview?.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`:''}
+      ${d.drafts?.length?`<label>Borradores<select data-draft ${busy?'disabled':''}><option value="">Elegir diseño</option>${d.drafts.map(x=>`<option value="${esc(x.id)}" ${x.id===preview?.id?'selected':''}>${esc(splitStyledIdea(x.name).idea)}</option>`).join('')}</select></label>`:''}
       ${preview&&!saved&&!guest?`<label>Nombre en galería<input data-field="name" maxlength="140" value="${esc(d.name)}"></label>`:''}
       ${action('refresh','Actualizar saldo y borradores','RefreshCw',{disabled:busy})}
       <label>Formato<select data-field="ratio"><option value="">Automático</option>${['1:1','4:5','9:16','16:9'].map(r=>`<option ${d.ratio===r?'selected':''}>${r}</option>`).join('')}</select></label>
@@ -99,7 +99,7 @@ function creator(s) {
 // The brand gallery already returns the complete media. Only use the current brand.
 export function brandMedia(creations,brandId){
   return creations.filter(c=>String(c.brand_id)===String(brandId)&&!c.cp16_business&&(c.video_url||c.image_url))
-   .map(c=>({id:String(c.id),creationId:String(c.id),name:c.idea||c.fb_caption||'Flyer',
+   .map(c=>({id:String(c.id),creationId:String(c.id),name:splitStyledIdea(c.idea||c.fb_caption||'Flyer').idea,
      type:c.video_url?'video':'image',url:c.video_url||c.image_url,motion:c.motion}));
 }
 function gallery(s) {
@@ -192,6 +192,7 @@ export function bindEstudio(root,s,ctx) {
       d[input.dataset.field]=input.value;
       if(input.dataset.field==='search') filter();
     };
+    if(input.dataset.field==='visualStyle')input.onchange=input.oninput;
   });
   root.querySelectorAll('[data-channel]').forEach(input=>{
     input.onchange=()=>{
@@ -269,9 +270,10 @@ export function bindEstudio(root,s,ctx) {
     });
   };
   const display=item=>{
-    Object.assign(d,{preview:item,name:(item.revisions&&d.name?d.name:item.idea||d.prompt).slice(0,140),
-      quota:item.quota,editingPrompt:false,photo:undefined,more:false});
-    if(item.idea)d.prompt=item.idea;
+    const recovered=splitStyledIdea(item.idea||d.prompt);
+    Object.assign(d,{preview:item,name:(item.revisions&&d.name?d.name:recovered.idea).slice(0,140),
+      quota:item.quota,editingPrompt:false,photo:undefined,more:false,visualStyle:recovered.visualStyle});
+    if(item.idea)d.prompt=recovered.idea;
     if(s.guest)Object.assign(d,{cta:'',background:'',tone:''});
     if(item.aspectRatio)d.ratio=item.aspectRatio;
     requestAnimationFrame(()=>{if(current()&&d.preview===item)root.querySelector('.est-media')?.scrollIntoView({block:'nearest'})});
@@ -352,7 +354,7 @@ export function bindEstudio(root,s,ctx) {
         case 'share-saved': if(d.preview?.saved)return shareImage(d.preview.url,ctx.notice);return;
         case 'refresh': return task('Actualizando…',s.screen==='gallery'?reload:()=>list(false));
         case 'new': stopVoice(d);Object.assign(d,{preview:null,name:'',prompt:'',editingPrompt:false,photo:undefined,ratio:'',more:false});if(s.guest)Object.assign(d,{cta:'',background:'',tone:''});break;
-        case 'cancel-edit': stopVoice(d);Object.assign(d,{prompt:d.preview.idea,editingPrompt:false,photo:undefined});break;
+        case 'cancel-edit': stopVoice(d);{const prior=splitStyledIdea(d.preview.idea);Object.assign(d,{prompt:prior.idea,visualStyle:prior.visualStyle,editingPrompt:false,photo:undefined});}break;
         case 'files': return root.querySelector('[data-source="'+id+'"]').click();
         case 'edit':
           if(d.preview.imported){d.preview=null;break}
@@ -388,10 +390,10 @@ export function bindEstudio(root,s,ctx) {
           if(prior&&!d.editingPrompt&&!confirmRevision())return;
           const channels=d.channels.length?d.channels:s.active?s.accounts.map(a=>a.platform):[];
           const ratio=formatFor(d.prompt,channels,d.ratio);
-          const text=s.guest&&id==='regenerate'?prior.idea:s.guest?[d.prompt.trim(),d.cta&&'CTA: '+d.cta,d.background&&'Color: '+d.background,d.tone&&'Tono: '+d.tone].filter(Boolean).join('\n'):d.prompt.trim();
+          const text=s.guest&&id==='regenerate'?splitStyledIdea(prior.idea).idea:s.guest?[d.prompt.trim(),d.cta&&'CTA: '+d.cta,d.background&&'Color: '+d.background,d.tone&&'Tono: '+d.tone].filter(Boolean).join('\n'):d.prompt.trim();
           return task('Creando tu imagen…',async()=>{
-            const styled=d.visualStyle?text+'\nEstilo visual solicitado: '+d.visualStyle:text;
-             const item=await api.generate(styled,ratio,prior?.id,d.photo);
+            const styled=styledIdea(text,d.visualStyle);
+            const item=await api.generate(styled,ratio,prior?.id,d.photo);
             if(!same())return;
             d.drafts=s.guest?item.drafts:[{id:item.id,name:text.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
             display(item);

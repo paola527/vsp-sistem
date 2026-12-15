@@ -7,6 +7,25 @@ export function singleBrand(s){
  if(s.limit&&s.options?.some(v=>v.managed&&v.brandId))return null;
  return tenant.brands[0];
 }
+// Keep the existing persisted idea envelope backward compatible; the UI only shows the idea.
+export const visualStyles=Object.freeze(['','Fotografía hiperrealista','Elegante y minimalista','Publicitario moderno','Ilustración artística','Caricatura']);
+const styleMarker='\nEstilo visual solicitado: ';
+export function splitStyledIdea(value){
+ let idea=String(value??''),visualStyle='',found=false;
+ for(;;){
+  const at=idea.lastIndexOf(styleMarker);
+  if(at<0)break;
+  const candidate=idea.slice(at+styleMarker.length).trim();
+  if(!candidate||!visualStyles.includes(candidate))break;
+  if(!found){visualStyle=candidate;found=true;}
+  idea=idea.slice(0,at);
+ }
+ return {idea,visualStyle};
+}
+export function styledIdea(value,visualStyle=''){
+ const {idea}=splitStyledIdea(value);
+ return idea+(visualStyle&&visualStyles.includes(visualStyle)?styleMarker+visualStyle:'');
+}
 export function formatFor(idea='',channels=[],override=''){
  if(['4:5','1:1','16:9','9:16'].includes(override))return override;
  const s=idea.toLowerCase(), explicit=s.match(/\b(4:5|1:1|16:9|9:16)\b/);

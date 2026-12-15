@@ -8,7 +8,7 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  const keys=['GROQ_API_KEY','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
  const old=keys.map(k=>process.env[k]);
  keys.forEach(k=>process.env[k]='test-fixture-not-a-key-0123456789abcdef');
- const steps=[];let mode='',body,input;
+ const steps=[];let mode='',body,input,groqBody;
  const sharp=require('sharp');
  const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
  const red=await sharp({create:{width:120,height:60,channels:4,background:'#e91b23'}}).png().toBuffer();
@@ -19,7 +19,7 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  const quota={plan:'V1',remaining:2,limit:2};
  global.fetch=async(url,init)=>{
   if(url.startsWith('https://api.groq.com/')){
-   steps.push('groq');
+   steps.push('groq');groqBody=JSON.parse(init.body);
    return Response.json({choices:[{finish_reason:'stop',message:{content:'Usa luz de tarde'}}]});
   }
   if(url.startsWith('https://generativelanguage.googleapis.com/')){
@@ -81,6 +81,28 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  const at=async(left,top)=>[...await pixels.clone().extract({left,top,width:1,height:1}).removeAlpha().raw().toBuffer()];
  assert.deepEqual(await at(517,542),[233,27,35]);
  assert.deepEqual(await at(40,40),[152,178,221]);
+ for(const [style,expected] of [
+  ['Fotografía hiperrealista','microtexturas auténticas'],
+  ['Elegante y minimalista','espacio negativo'],
+  ['Publicitario moderno','alto impacto'],
+  ['Ilustración artística','tratamiento gráfico expresivo'],
+  ['Caricatura','proporciones exageradas controladas'],
+  ['','Automático: interpreta la idea']
+ ]){
+  steps.length=0;mode='';
+  const idea='Dos cafés';
+  const stored=idea+(style?'\nEstilo visual solicitado: '+style:'');
+  const response=await request({...post,idea:stored,requestId:randomUUID()});
+  assert.equal(response.status,200);
+  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+  assert.ok(groqBody.messages[0].content.includes(expected));
+  assert.equal(JSON.parse(groqBody.messages[1].content).idea,idea);
+  assert.equal(JSON.parse(groqBody.messages[1].content).visualStyle,style||'Automático');
+  const prompt=body.contents[0].parts.at(-1).text;
+  assert.ok(prompt.includes(expected));assert.ok(prompt.includes(idea));
+  assert.doesNotMatch(prompt,/Estilo visual solicitado:/);
+  assert.equal(input.idea,stored);
+ }
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_release']);
  mode='replay';steps.length=0;assert.equal((await (await request(post)).json()).replayed,true);

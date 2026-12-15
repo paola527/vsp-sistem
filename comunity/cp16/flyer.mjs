@@ -1,3 +1,4 @@
+import {splitStyledIdea} from './design.mjs';
 export {bindDesign,formatFor,kitFields,toolsRow,shareImage,stopVoice} from './design.mjs';
 const messages={
   INVALID_BRAND_STYLE:'Revisa el logo, el color y el estilo del negocio.',
@@ -39,7 +40,7 @@ export function studioClient(tenant,brandId,business){
    throw Error('No se pudo leer el flyer. Consulta tus borradores.');
   const img=new Image();img.src=d.imageUrl;
   await img.decode().catch(()=>{throw Error('Imagen no válida. Se conserva la vista anterior.')});
-  return {...d,id:String(d.id),url:d.imageUrl,type:'image',name:d.idea||'Flyer',tenant};
+  return {...d,id:String(d.id),url:d.imageUrl,type:'image',name:splitStyledIdea(d.idea||'Flyer').idea,tenant};
  };
  return {
   list:()=>send('flyer/drafts'+query),
@@ -163,12 +164,12 @@ export function guestStudioClient(onSave,transport=fetch){
  const quota=d=>({remaining:d.remaining,limit:3});
  function absorb(d){
   items=d.pieces||[];
-  return {drafts:items.map(x=>({id:x.id,name:x.idea.slice(0,80)})).reverse(),quota:quota(d),kit:d.kit,claimed:d.claimed};
+  return {drafts:items.map(x=>({id:x.id,name:splitStyledIdea(x.idea).idea.slice(0,80)})).reverse(),quota:quota(d),kit:d.kit,claimed:d.claimed};
  }
  async function piece(x,data){
   if(!x||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(x.imageUrl))throw Error('No se pudo leer el flyer. Consulta tus borradores.');
   const img=new Image();img.src=x.imageUrl;await img.decode();
-  return {...x,url:x.imageUrl,type:'image',name:x.idea,revisions:0,quota:data.quota,drafts:data.drafts};
+  return {...x,url:x.imageUrl,type:'image',name:splitStyledIdea(x.idea).idea,revisions:0,quota:data.quota,drafts:data.drafts};
  }
  return {
   async list(){return absorb(await send())},

@@ -147,3 +147,19 @@ test('CP16 video polls existing job, rejects invalid media and ignores stale bus
  assert.equal(await pollVideo(api,job,{alive:()=>false}),null);
  await assert.rejects(pollVideo({videoState:async()=>({state:'failed'})},job),/no generó/);
 });
+
+ test('Existing style selector: recover previous style, keep idea clean and never duplicate style on regeneration',async()=>{
+  const {visualStyles,styledIdea,splitStyledIdea}=await import('./cp16/design.mjs');
+  const {estudio}=await import('./cp16/estudio.mjs');
+  for(const style of visualStyles){
+   const stored=styledIdea('Dos cafés',style);
+   assert.deepEqual(splitStyledIdea(stored),{idea:'Dos cafés',visualStyle:style});
+   assert.equal(styledIdea(stored,style),stored);
+   assert.equal(styledIdea(stored,''),'Dos cafés');
+   const s={screen:'ads',accounts:[],studio:{prompt:'Dos cafés',visualStyle:style,channels:[],targets:[],quota:{remaining:1,limit:3}}};
+   const html=estudio(s);
+   assert.match(html,/data-field="visualStyle"/);
+   assert.doesNotMatch(html,/Estilo visual solicitado:/);
+  }
+  assert.deepEqual(splitStyledIdea('Oferta\nEstilo visual solicitado: Caricatura\nEstilo visual solicitado: Fotografía hiperrealista'),{idea:'Oferta',visualStyle:'Fotografía hiperrealista'});
+ });
