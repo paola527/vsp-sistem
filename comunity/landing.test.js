@@ -18,11 +18,16 @@ test('both public landing addresses serve one white subscription flow, with a se
  await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
  const url='http://127.0.0.1:'+server.address().port;
  const html=await (await fetch(url+'/landing')).text();
- assert.equal((html.match(/<details>/g)||[]).length,10);
+ const faq=html.split('<section id="faq">')[1];
+ assert.ok(faq);
+ assert.equal((faq.match(/<details>/g)||[]).length,10);
+ assert.equal((html.match(/<details>/g)||[]).length,11);
  assert.equal((html.match(/class="benefitrow"/g)||[]).length,6);
  assert.equal(html,await (await fetch(url+'/landing/visual.html')).text());
  assert.match(html,/id="coupon"/);
- assert.ok(html.includes('src="/?landing=1#studio"'));
+ assert.doesNotMatch(html,/<iframe\b|id="creative-frame"/);
+ assert.match(html,/id="guest-register" method="post"/);
+ assert.match(html,/id="guest-login" method="post" hidden/);
  const studio=await (await fetch(url+'/?landing=1')).text();
  for(const id of ['copy','creative-generate','creative-regenerate','approve','export','vsp-save-gallery','vsp-animate-form'])
   assert.ok(studio.includes('id="'+id+'"'),id);
@@ -40,6 +45,6 @@ test('anonymous creative landing controls and origin restriction',async t=>{
  const url='http://127.0.0.1:'+server.address().port;
  const html=await (await fetch(url+'/landing')).text();
  for(const id of ['guest-idea','guest-generate','guest-edit','guest-regenerate','guest-animate','guest-save','guest-register','guest-gallery'])assert.ok(html.includes('id="'+id+'"'),id);
- assert.equal((await fetch(url+'/landing/guest.mjs')).status,200);
+ for(const asset of ['/landing/guest.mjs','/cp-ui-16/flyer.mjs','/cp-ui-16/design.mjs','/cp-ui-16/session.mjs'])assert.equal((await fetch(url+asset)).status,200,asset);
  assert.equal((await fetch(url+'/api/comunity/landing-creative/generate',{method:'POST',headers:{'Content-Type':'application/json','Origin':'https://foreign.example'},body:'{}'})).status,403);
 });
