@@ -39,6 +39,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   const ctx={go,notice,render,sameSession:()=>s===state,live:()=>s===state&&s.screen===screen};
   if(screen==='ads'||screen==='gallery')bindEstudio(work,s,ctx);
   if(screen==='pautar')bindPautar(work,s,ctx);
+  if(screen==='agent'&&s.active&&!s.agentLoaded&&!s.agentLoading)void loadAgent(s);
  }
  document.querySelector('#top').innerHTML=wordmark+`<button type="button" id="hamb" aria-label="Menú" aria-haspopup="dialog">${icon('Menu',29)}</button>`;
  function openMenu(){
@@ -118,7 +119,31 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   s={...initial(),signed:true,tenants:data.tenants,viewer:data.viewer};
   await selectTenant(target);
  }
+ function agentTarget(state){
+  const a=state.active?.accounts?.[state.page||0];
+  if(!a||a.validity!=='identity_verified')throw Error('Selecciona una página verificada.');
+  return {a,business:state.active.key,epoch:state.epoch,path:scope(state)+'cp16/agents/'+encodeURIComponent(a.platform)+'/'+encodeURIComponent(a.accountId)};
+ }
+ async function agentRequest(target,method='GET',body,simulate=false){
+  const headers={'x-cp-business':target.business,Accept:'application/json'};
+  if(body)headers['Content-Type']='application/json';
+  const res=await fetch('/api/comunity/'+target.path+(simulate?'/simulate':''),{method,headers,credentials:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(75000),body:body?JSON.stringify(body):undefined});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok||!data.ok)throw Object.assign(Error(data.code==='ACTIVE_AGENT_CHANGE_REQUIRES_CONFIRMATION'?'El agente está activo. No se modificó su configuración.':data.code==='SAVE_AGENT_FIRST'?'Guarda primero las instrucciones.':'No se pudo completar la operación del agente.'),{status:res.status});
+  return data;
+ }
+ function agentCurrent(state,target){return s===state&&s.epoch===target.epoch&&s.active?.key===target.business&&s.active.accounts[s.page||0]?.accountId===target.a.accountId&&s.active.accounts[s.page||0]?.platform===target.a.platform}
+ async function loadAgent(state){
+  let target;try{target=agentTarget(state)}catch(e){notice(e.message);return}
+  state.agentLoading=true;state.agentLoaded=false;
+  try{const d=await agentRequest(target);if(agentCurrent(state,target)){state.agent=d.agent;state.agentLoaded=true;}}
+  catch(e){if(agentCurrent(state,target)){state.agentError=e.message;state.agentLoaded=true;notice(e.message)}}
+  finally{if(agentCurrent(state,target)){state.agentLoading=false;if(state.screen==='agent')render()}}
+ }
  app.onchange=e=>{
+  if(e.target.name==='page'&&s.screen==='agent'){
+   Object.assign(s,{page:Number(e.target.value),agent:null,response:'',agentLoaded:false,agentLoading:false,agentError:''});render();return;
+  }
   if(e.target.name==='tenant')run(()=>selectTenant(e.target.value));
   if(e.target.name==='brand')s.brand=e.target.value;
  };
@@ -132,6 +157,19 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
    const id=s.tenant?.id;
    await request(s.tenant?scope(s)+'brands':'onboard','POST',{name:new FormData(form).get('name')});
    s.tenants=(await request('tenants')).tenants;await selectTenant(id);
+  });
+  if(form.id==='training'||form.id==='simulator')return run(async()=>{
+   const state=s,target=agentTarget(state),data=new FormData(form);
+   if(!state.agentLoaded||state.agentError)throw Error('Recupera primero la configuración de la página.');
+   if(form.id==='training'){
+    const config=Object.fromEntries(['business_profile','catalog_and_prices','faq_and_rules','whatsapp_handoff','tone'].map(k=>[k,String(data.get(k)||'')]));
+    config.daily_reply_limit=Number(data.get('daily_reply_limit'));
+    const result=await agentRequest(target,'PUT',config);
+    if(agentCurrent(state,target)){state.agent=result.agent;state.response='';notice('Instrucciones guardadas. Sin activar respuestas.');if(state.screen==='agent')render()}
+   }else{
+    const result=await agentRequest(target,'POST',{message:String(data.get('message')||'')},true);
+    if(agentCurrent(state,target)){state.response=result.response;if(state.screen==='agent')render()}
+   }
   });
   if(['choose','active'].includes(form.id))run(()=>choose(s,form,render,go));
  };
