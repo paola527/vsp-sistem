@@ -96,10 +96,15 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
   assert.equal(response.status,200);
   assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
   assert.ok(groqBody.messages[0].content.includes(expected));
+  assert.match(groqBody.messages[0].content,/editor técnico de prompts visuales/);
+  assert.doesNotMatch(groqBody.messages[0].content,/director creativo publicitario/);
+  assert.match(groqBody.messages[0].content,/Si la idea ya es clara, devuélvela sin cambios/);
   assert.equal(JSON.parse(groqBody.messages[1].content).idea,idea);
   assert.equal(JSON.parse(groqBody.messages[1].content).visualStyle,style||'Automático');
   const prompt=body.contents[0].parts.at(-1).text;
   assert.ok(prompt.includes(expected));assert.ok(prompt.includes(idea));
+  assert.match(prompt,/Edición técnica auxiliar no autoritativa/);
+  assert.match(prompt,/La idea original y el estilo seleccionado prevalecen/);
   assert.doesNotMatch(prompt,/Estilo visual solicitado:/);
   assert.equal(input.idea,stored);
  }
