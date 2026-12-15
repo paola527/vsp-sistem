@@ -187,7 +187,7 @@ test('LP2B shared studio binds visitor controls to the public adapter and opens 
  const root=dom.window.document.getElementById('root');
  const state={guest:true,screen:'ads',accounts:[],items:[],studio:{channels:[],targets:[],prompt:'',quota:{remaining:3,limit:3},drafts:[]}};
  let saves=0,generations=0;
- const api={generate:async(idea,aspectRatio)=>{generations++;return {id:'demo',idea,aspectRatio,url:'data:image/png;base64,AAAA',type:'image',revisions:0,quota:{remaining:2,limit:3},drafts:[{id:'demo',name:idea}]}},save:async()=>{saves++;return {pending:true}}};
+ const api={generate:async(idea,aspectRatio)=>{generations++;return {id:'demo',idea,aspectRatio,url:'data:image/png;base64,AAAA',type:'image',revisions:0,quota:{remaining:0,limit:3},drafts:[{id:'demo',name:idea}]}},save:async()=>{saves++;return {pending:true}}};
  const originalRAF=globalThis.requestAnimationFrame;globalThis.requestAnimationFrame=()=>0;
  const ctx={api,notice:()=>{},live:()=>true,sameSession:()=>true,render(){root.innerHTML=estudio(state);bindEstudio(root,state,ctx)}};
  try{
@@ -197,6 +197,6 @@ test('LP2B shared studio binds visitor controls to the public adapter and opens 
   assert.equal(generations,1);assert.equal(saves,0);
   assert.ok(root.querySelector('[data-studio=edit]'));assert.ok(root.querySelector('[data-studio=animate-preview]'));
   root.querySelector('[data-studio=save]').click();await new Promise(r=>setImmediate(r));
-  assert.equal(saves,1);assert.equal(state.studio.preview.saved,undefined);assert.equal(state.studio.quota.remaining,2);
+  assert.equal(saves,1);assert.equal(state.studio.preview.saved,undefined);assert.equal(state.studio.quota.remaining,0);
  }finally{globalThis.requestAnimationFrame=originalRAF;dom.window.close()}
 });

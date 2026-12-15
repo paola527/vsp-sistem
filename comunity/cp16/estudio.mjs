@@ -42,7 +42,7 @@ function creator(s) {
   if(guest&&d.claimed&&!preview)return '<div class="est-create quick-studio"><div class="idea-head"><h2>Guardado en galería</h2></div><small>Tus diseños ya están guardados en tu galería personal.</small></div>';
   const saved=!!preview?.saved;
   const editing=!!d.editingPrompt,canRevise=!!d.quota?.remaining&&(!preview||preview.revisions<5);
-  const canSave=imported||!!d.quota?.remaining;
+  const canSave=guest ? !!preview&&!d.claimed : imported||!!d.quota?.remaining;
   return `<div class="est-create quick-studio" aria-busy="${busy}">
     <div class="idea-head"><small>${esc(guest?'Prueba gratuita':s.active?.name||singleBrand(s)?.name||s.tenant?.name)}</small>
      <h2>${editing?'¿Qué quieres cambiar?':saved?'Guardado en galería':preview?'Tu diseño':'¿Qué quieres anunciar?'}</h2></div>
