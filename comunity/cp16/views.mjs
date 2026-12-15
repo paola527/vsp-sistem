@@ -90,17 +90,19 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  ${change&&s.choices.length<s.limit?btn('business','Agregar negocio','Plus'):''}</form>`;
  }
  export function agentView(s){
- const a=s.agent||{};
+ const a=s.agent||{}, ready=s.agentLoaded&&!s.agentError&&!s.agentLoading;
  return `<section class="stack"><p class="muted">Capacita al agente de la página seleccionada y prueba sus respuestas sin enviar mensajes.</p>
  <form id="training" class="stack">
- <label>Página autorizada<select name="page">${s.accounts.map((v,i)=>`<option value="${i}" ${i===s.page?'selected':''}>${labels[v.platform]} · ${esc(v.name)}</option>`).join('')}</select></label>
+ ${!ready?`<p role="status">${esc(s.agentError||'Recuperando configuración…')}</p>${s.agentError?btn('agent-retry','Volver a consultar','RefreshCw'):''}`:''}
+ <label>Página autorizada<select name="page">${(s.active?.accounts||s.accounts||[]).map((v,i)=>`<option value="${i}" ${i===s.page?'selected':''}>${labels[v.platform]} · ${esc(v.name)}</option>`).join('')}</select></label>
  ${[['business_profile','Perfil del negocio'],['catalog_and_prices','Catálogo y precios'],['faq_and_rules','Preguntas frecuentes e instrucciones']].map(([k,l])=>`<label>${l}<textarea name="${k}" maxlength="8000">${esc(a[k])}</textarea></label>`).join('')}
  <div class="fields"><label>Tono<input name="tone" maxlength="120" value="${esc(a.tone||'Amable y directo')}" required></label>
  <label>Respuestas diarias<input type="number" min="1" max="1000" name="daily_reply_limit" value="${esc(a.daily_reply_limit??150)}" required></label></div>
  <label>Contacto para atención personal<input name="whatsapp_handoff" maxlength="250" value="${esc(a.whatsapp_handoff)}"></label>
- <label class="checked"><input type="checkbox" name="activate" ${a.enabled?'checked':''}>Activar respuestas de la página</label>
- <button class="primary">Guardar y vincular</button></form>
- <form id="simulator" class="box stack"><h3>Simulador</h3><label>Mensaje de prueba<textarea name="message" required maxlength="2000"></textarea></label><button>Simular respuesta</button><output>${esc(s.response)}</output></form></section>`;
+ <label class="checked"><input type="checkbox" name="activate" ${a.enabled?'checked':''} disabled>Respuestas automáticas activas</label>
+ <small>La activación se mantiene protegida; guardar instrucciones no activa envíos.</small>
+ <button class="primary" ${!ready||a.enabled?'disabled':''}>Guardar y vincular</button></form>
+ <form id="simulator" class="box stack"><h3>Simulador</h3><label>Mensaje de prueba<textarea name="message" required maxlength="2000"></textarea></label><button ${!ready||!s.agent?'disabled':''}>Simular respuesta</button><output>${esc(s.response)}</output></form></section>`;
  }
  export function menu(s){
  const list=s.signed?[['profile','Mi cuenta','UserRound'],['settings','Configuración','Settings'],['password','Seguridad y contraseña','LockKeyhole'],['choose-plan','Elegir plan','CreditCard'],['plans','Planes de crédito','CreditCard']]:[];
