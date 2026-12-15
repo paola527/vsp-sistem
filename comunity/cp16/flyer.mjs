@@ -127,3 +127,46 @@ export async function animate(url,host){
   reader.readAsDataURL(file);
  }
 }
+
+
+// Same studio controller, with a public transport instead of a tenant transport.
+// No tenant is created or selected before the user explicitly saves.
+export function guestStudioClient(onSave,transport=fetch){
+ const base='/api/comunity/landing-creative';
+ let attempt,items=[];
+ const messages={...guestMessages};
+ async function send(path='',body){
+  const r=await transport(base+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(125000)});
+  const d=await r.json().catch(()=>null);
+  if(!r.ok||!d?.ok)throw Object.assign(Error(messages[d?.code]||'No se pudo completar. Tus diseños anteriores se conservan.'),{code:d?.code,status:r.status});
+  return d;
+ }
+ const quota=d=>({remaining:d.remaining,limit:3});
+ function absorb(d){
+  items=d.pieces||[];
+  return {drafts:items.map(x=>({id:x.id,name:x.idea.slice(0,80)})).reverse(),quota:quota(d),kit:d.kit,claimed:d.claimed};
+ }
+ async function piece(x,data){
+  if(!x||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(x.imageUrl))throw Error('No se pudo leer el flyer. Consulta tus borradores.');
+  const img=new Image();img.src=x.imageUrl;await img.decode();
+  return {...x,url:x.imageUrl,type:'image',name:x.idea,revisions:0,quota:data.quota,drafts:data.drafts};
+ }
+ return {
+  async list(){return absorb(await send())},
+  async recover(id){const d=await send(),data=absorb(d);return piece(items.find(x=>x.id===id),data)},
+  saveStyle:kit=>send('/style',kit),
+  async generate(idea,aspectRatio,parentId,photo){
+   const signature=JSON.stringify([idea,aspectRatio,parentId,photo]);
+   if(attempt?.signature!==signature)attempt={signature,requestId:crypto.randomUUID()};
+   const id=attempt.requestId;
+   try{
+    const d=await send('/generate',{idea,aspectRatio,parentId,photo,requestId:id}),data=absorb(d);
+    const item=await piece(items.find(x=>x.id===id),data);attempt=null;return item;
+   }catch(e){if(['RETRY_NEW_REQUEST','IMAGE_GENERATION_FAILED'].includes(e.code))attempt=null;throw e}
+  },
+  saveMotion:item=>send('/motion',{id:item.id}),
+  save:()=>onSave(),
+  claim:destination=>send('/claim',destination)
+ };
+}
+const guestMessages={INVALID_BRAND_STYLE:'Revisa el logo, el color y el estilo.',INVALID_PHOTO:'No se pudo usar la foto. Elige un JPG o PNG compatible.',GUEST_QUOTA_EXHAUSTED:'Ya utilizaste tus tres generaciones. Guarda tus diseños.',GUEST_DAILY_LIMIT:'Se alcanzó el límite de prueba de hoy. Tus diseños se conservan.',IMAGE_GENERATION_FAILED:'El motor no entregó una imagen. No se descontó una generación.',GENERATION_IN_PROGRESS:'Hay una generación en curso. Actualiza la página para recuperar el resultado.',GUEST_CLAIM_RETRY:'Tus diseños siguen guardados temporalmente. Intenta confirmar de nuevo.',RETRY_NEW_REQUEST:'La generación anterior falló. Intenta de nuevo.'};
