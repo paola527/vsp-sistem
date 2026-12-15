@@ -108,3 +108,18 @@
   tenant.brands.pop();tenant.role='member';assert.equal(singleBrand(s),null);
   tenant.role='owner';s.limit=1;s.options=[{managed:true,brandId:'10'}];assert.equal(singleBrand(s),null);
  });
+
+ test('CP16 Pautar recovers the authorized business gallery and ignores stale responses',async()=>{
+  const {refreshPautaMedia}=await import('./cp16/pautar.mjs');
+  const s={items:[{id:'1',url:'data:image/png;base64,AA=='}]},p={mediaId:'1'};
+  const api={gallery:async()=>({items:[{id:'1',type:'image'},{id:'2',type:'video'}]})};
+  assert.equal(await refreshPautaMedia(s,p,api,()=>true),true);
+  assert.deepEqual(s.items.map(x=>x.id),['1','2']);
+  assert.equal(s.items[0].url,'data:image/png;base64,AA==');
+  assert.equal(p.mediaId,'1');
+  assert.equal(await refreshPautaMedia(s,p,{gallery:async()=>({items:[]})},()=>false),false);
+  assert.equal(s.items.length,2);assert.equal(p.mediaId,'1');
+  await assert.rejects(refreshPautaMedia(s,p,{gallery:async()=>({})},()=>true),/lista válida/);
+  assert.equal(await refreshPautaMedia(s,p,{gallery:async()=>({items:[{id:'2'}]})},()=>true),true);
+  assert.equal(p.mediaId,'');assert.deepEqual(s.items.map(x=>x.id),['2']);
+ });
