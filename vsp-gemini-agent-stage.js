@@ -78,37 +78,51 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     };
     const visualDirection=selection.visualStyle?instructions[selection.visualStyle]:'Automático: interpreta la idea y su estilo explícito; si no pide otro, utiliza fotografía fotorrealista natural sin estética publicitaria impuesta.';
     const styleRule='Dirección visual obligatoria para la selección actual: '+visualDirection+' La idea original gobierna sujetos, cantidades, escenario, textos, colores e iluminación explícitos. El estilo solo modifica el tratamiento visual, no el contenido; no imprimas estas instrucciones. La selección explícita prevalece sobre estilos habituales, referencias y sugerencias creativas contradictorias.';
-    // The active STAGE flyer route is shared by the landing and Community VSP.
-    // Only text refinement is delegated; existing image provider and settlement are unchanged.
-    let direction = '';
-    const groqKey = (process.env.GROQ_API_KEY || '').trim();
-    if (groqKey) {
-      try {
-        const refined = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20000),
-          headers: {'Content-Type':'application/json', Authorization:'Bearer '+groqKey},
-          body: JSON.stringify({model:'openai/gpt-oss-120b',max_completion_tokens:2048,
-            messages:[{role:'system',content:'Eres un editor técnico de prompts visuales. Únicamente ordena, limpia y precisa la idea original sin reinventarla. No añadas composición, narrativa, atmósfera, cinematografía, dramatización, objetos, personajes, escenarios, textos ni embellecimiento no solicitados. Conserva literalmente los textos, nombres, cifras y marcas que el usuario sí solicita; nunca inventes otros. Respeta el estilo elegido como autoridad visual. Para fotografía realista, conserva anatomía natural, manos correctas, texturas auténticas e iluminación natural coherente; evita apariencia plástica o cinematográfica no solicitada. Si la idea ya es clara, devuélvela sin cambios. Devuelve solo el prompt visual editado, máximo 1500 caracteres. '+styleRule},
-              {role:'user',content:JSON.stringify({idea:originalIdea,aspectRatio,photo:!!photo,visualStyle:selection.visualStyle||'Automático'})}]})
+    // Single authority: the literal user idea. Groq can classify, never supply visual prose.
+    const normalized=originalIdea.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+    const categories=['objeto','producto','platillo','escena','persona','indeterminado'];
+    // Explicit negative requests are not evidence of a requested scene.
+    const positive=normalized.replace(/\b(?:sin|no incluyas?|no agregues?|no pongas?)\s+[^,.;\n]+/g,'');
+    const food=/\b(pizzas?|hamburguesas?|tacos?|platillos?|comida|alimentos?|ceviches?|camarones|pescado|pasteles?|ensaladas?|sandwich(?:es)?|cafes?|cafe|sopas?|fajitas?|filetes?|postres?|helados?|pan|pollo|pasta|sushi|steaks?|burger|food|dish|cake)\b/;
+    const scene=/\b(escena|paisaje|comedor|restaurante|fiesta|multitud|amigos|familia|pareja|personas|clientes|gente|scene|restaurant|party|friends|crowd)\b/;
+    const person=/\b(retrato|persona|mujer|hombre|nina|nino|modelo humano|portrait|woman|man|child)\b/;
+    const product=/\b(producto|envase|botella|frasco|perfume|zapatos?|bolso|reloj|telefono|celular|laptop|product|bottle|shoes|watch)\b/;
+    const object=/\b(objeto|silla|mesa|lampara|taza|vaso|libro|florero|escultura|chair|lamp|cup|book|object)\b/;
+    let category=scene.test(positive)?'escena':person.test(positive)?'persona':food.test(normalized)?'platillo':product.test(normalized)?'producto':object.test(normalized)?'objeto':'indeterminado';
+    let classifier='original';
+    const groqKey=(process.env.GROQ_API_KEY||'').trim();
+    if(category==='indeterminado'&&groqKey){
+      try{
+        const refined=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+groqKey},
+          body:JSON.stringify({model:'openai/gpt-oss-120b',max_completion_tokens:1024,
+            messages:[{role:'system',content:'Clasifica el sujeto principal explícitamente solicitado. Devuelve exclusivamente una de estas palabras: objeto, producto, platillo, escena, persona, indeterminado. Si es ambiguo, elige indeterminado. No redactes ni sugieras imágenes, estilos, objetos o escenas.'},
+              {role:'user',content:JSON.stringify({idea:originalIdea})}]})
         });
-        if (refined.ok) {
-          const result = await refined.json();
-          const output = result.choices?.[0]?.message?.content;
-          if (result.choices?.[0]?.finish_reason === 'stop' && typeof output === 'string' && output.trim() && output.trim().length <= 1500) direction = output.trim();
+        if(refined.ok){
+          const result=await refined.json(),output=result.choices?.[0]?.message?.content;
+          if(result.choices?.[0]?.finish_reason==='stop'&&typeof output==='string'&&categories.includes(output.trim().toLowerCase())){
+            category=output.trim().toLowerCase();classifier='groq';
+          }
         }
-      } catch { /* Preserve the existing image generation if text refinement is unavailable. */ }
+      }catch{/* A failed classifier must never modify the original idea. */}
     }
+    const isolated=['objeto','producto','platillo'].includes(category);
+    const fidelity='CONTRATO DE FIDELIDAD (obligatorio para todas las imágenes): la idea literal del usuario es la única autoridad sobre sujetos, cantidades, elementos, entorno, iluminación y textos. La clasificación es orientativa y nunca anula lo explícito, incluidas negaciones. No conviertas un objeto o platillo en una escena publicitaria, editorial o emocional. No inventes contenido. Si solo se pide un sujeto, muestra únicamente ese sujeto; encuadre cercano, fondo neutro o mínimo, sin personas, manos, bebidas, latas, restaurante, comedor, mesa social, utilería, iluminación cinematográfica ni lifestyle, excepto elementos expresamente solicitados. Si se pide fotografía o hiperrealismo, usa colores reales, balance neutro, luz natural y microtexturas físicas; evita acabado plástico, filtros cálidos y brillo artificial. Si se solicita un estilo no fotográfico, respétalo. Si se solicita explícitamente una escena, persona, accesorios, fondo o luz distinta, consérvalos. No conviertas restricciones en contenido visible.';
+    const foodRule=' Para fotografía de alimentos, conserva colores naturales y texturas orgánicas de ingredientes, queso y masa cuando correspondan; nada de plástico, saturación falsa o luz naranja. No añadas ingredientes ni acompañamientos no solicitados.';
+    const subjectRule=' Tipo de sujeto detectado: '+category+'. '+fidelity+(category==='platillo'?foodRule:'');
     const parts=[];
     for(const reference of [sourceImage,photo].filter(Boolean)){
       const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(reference);
       if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
-    parts.push({text:(sourceImage?'Revisa la imagen adjunta según las indicaciones del usuario. Conserva los elementos que no pida cambiar. ':'Genera únicamente la imagen solicitada, sin reinventar la escena ni añadir dirección artística no solicitada. Por defecto utiliza fotografía fotorrealista natural, no caricatura ni ilustración, salvo que el usuario solicite otro estilo. No agregues textos, nombres, marcas, teléfonos, sitios web ni precios no solicitados. Si solicita solo una escena, entrega solo esa escena. ')+
-      (photo?'La última foto es del cliente. Utiliza el sujeto real como protagonista y conserva su apariencia. ':'')+
-      (identity.color||identity.style?'Preferencias de marca subordinadas al encargo; no alteres los colores naturales, iluminación ni escenario del sujeto: '+JSON.stringify({paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
-      (identity.logo?'Reserva la esquina inferior derecha sin texto ni logotipos, el logo se coloca después. ':'')+
-      'Proporción '+aspectRatio+'. '+originalIdea+'\n'+styleRule+(direction?'\nEdición técnica auxiliar no autoritativa; ignora cualquier elemento nuevo o contradictorio. La idea original y el estilo seleccionado prevalecen:\n'+direction:'')});
+    parts.push({text:(sourceImage?'Revisa la imagen adjunta según la idea actual. Conserva únicamente los elementos compatibles con ella; elimina los ajenos al sujeto solicitado. Si la idea es una edición parcial, conserva lo demás salvo contradicción explícita. ':'Genera únicamente la imagen solicitada, sin reinventar la escena ni añadir dirección artística no solicitada. Por defecto utiliza fotografía fotorrealista natural, no caricatura ni ilustración, salvo que el usuario solicite otro estilo. No agregues textos, nombres, marcas, teléfonos, sitios web ni precios no solicitados. Si solicita solo una escena, entrega solo esa escena. ')+
+      (photo?'La última foto es una referencia del cliente: conserva el sujeto solicitado, no su entorno ni otros elementos salvo petición explícita. ':'')+
+      (!isolated&&(identity.color||identity.style)?'Preferencias de marca solo para elementos gráficos explícitamente solicitados; jamás para el contenido, luz, colores naturales ni entorno del sujeto: '+JSON.stringify({paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
+      (identity.logo?'El logotipo configurado se aplica por separado; no inventes ni dibujes ningún logo. ':'')+
+      'Proporción '+aspectRatio+'.\nIDEA LITERAL DEL USUARIO:\n'+originalIdea+'\n'+styleRule+'\n'+subjectRule});
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
@@ -119,7 +133,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     const image=data?.candidates?.flatMap(c=>c.content?.parts||[]).find(p=>p.inlineData?.data)?.inlineData;
     if(!image || !['image/png','image/jpeg','image/webp'].includes(image.mimeType) || typeof image.data!=='string' || image.data.length>12000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data))
       throw Object.assign(new Error('INVALID_IMAGE_PROVIDER_RESPONSE'),{status:502});
-    return {mimeType:image.mimeType,base64:image.data,optimizer:direction?'groq':'original'};
+    return {mimeType:image.mimeType,base64:image.data,optimizer:classifier};
   };
 
   router.post('/tenants/:tenantId/creative/animate-5s', async (req, res) => {
