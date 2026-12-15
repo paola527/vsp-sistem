@@ -54,8 +54,8 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
  const result=await (await request(post)).json();
  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
  assert.equal(input.businessKey,undefined);assert.equal(input.quota,undefined);assert.equal(input.parentId,'7');
- assert.equal(result.imageUrl,imageUrl);assert.equal(result.optimizer,'groq');assert.equal(result.revisions,1);assert.equal(result.quota.remaining,2);
- assert.match(body.contents[0].parts[1].text,/Usa luz de tarde/);
+ assert.equal(result.imageUrl,imageUrl);assert.equal(result.optimizer,'original');assert.equal(result.revisions,1);assert.equal(result.quota.remaining,2);
+ assert.doesNotMatch(body.contents[0].parts[1].text,/Usa luz de tarde/);
  assert.equal(body.contents[0].parts[0].inlineData.data,imageUrl.split(',')[1]);
  assert.equal(body.generationConfig.imageConfig.aspectRatio,'4:5');
  steps.length=0;
@@ -94,19 +94,27 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
   const stored=idea+(style?'\nEstilo visual solicitado: '+style:'');
   const response=await request({...post,idea:stored,requestId:randomUUID()});
   assert.equal(response.status,200);
-  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
-  assert.ok(groqBody.messages[0].content.includes(expected));
-  assert.match(groqBody.messages[0].content,/editor técnico de prompts visuales/);
-  assert.doesNotMatch(groqBody.messages[0].content,/director creativo publicitario/);
-  assert.match(groqBody.messages[0].content,/Si la idea ya es clara, devuélvela sin cambios/);
-  assert.equal(JSON.parse(groqBody.messages[1].content).idea,idea);
-  assert.equal(JSON.parse(groqBody.messages[1].content).visualStyle,style||'Automático');
+  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
   assert.ok(prompt.includes(expected));assert.ok(prompt.includes(idea));
-  assert.match(prompt,/Edición técnica auxiliar no autoritativa/);
-  assert.match(prompt,/La idea original y el estilo seleccionado prevalecen/);
+  assert.match(prompt,/Tipo de sujeto detectado: platillo/);
+  assert.match(prompt,/CONTRATO DE FIDELIDAD/);
+  assert.doesNotMatch(prompt,/Usa luz de tarde/);
   assert.doesNotMatch(prompt,/Estilo visual solicitado:/);
   assert.equal(input.idea,stored);
+ }
+ for(const [idea,category] of [['pizza hiperrealista','platillo'],['pizza con amigos en restaurante','escena'],['retrato de mujer','persona'],['botella de perfume','producto'],['silla','objeto']]){
+  mode='brand';steps.length=0;
+  assert.equal((await request({...post,idea,parentId:undefined,requestId:randomUUID()})).status,200);
+  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+  const prompt=body.contents[0].parts.at(-1).text;
+  assert.ok(prompt.includes(idea));assert.ok(prompt.includes('Tipo de sujeto detectado: '+category));
+  assert.doesNotMatch(prompt,/Usa luz de tarde/);
+  if(['platillo','producto','objeto'].includes(category)){
+   assert.doesNotMatch(prompt,/#176563|Cálido/);
+   assert.match(prompt,/sin personas, manos, bebidas, latas, restaurante/);
+  }
+  if(category==='platillo')assert.match(prompt,/ingredientes, queso y masa/);
  }
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_release']);
