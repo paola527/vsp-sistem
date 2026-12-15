@@ -123,3 +123,15 @@
   assert.equal(await refreshPautaMedia(s,p,{gallery:async()=>({items:[{id:'2'}]})},()=>true),true);
   assert.equal(p.mediaId,'');assert.deepEqual(s.items.map(x=>x.id),['2']);
  });
+
+test('CP16 Pautar distinguishes stored drafts and local publication records from provider statistics',async()=>{
+ const {pautar,recordedPieces}=await import('./cp16/pautar.mjs');
+ const items=[{id:'1',name:'Borrador A',status:'draft',type:'image'},{id:'2',name:'Registro B',status:'published',type:'video'},{id:'3',name:'No confirmado',status:'pending',type:'image'}];
+ assert.deepEqual(recordedPieces(items,'draft').map(x=>x.id),['1']);
+ assert.deepEqual(recordedPieces(items,'published').map(x=>x.id),['2']);
+ const s={items,accounts:[]};pautar(s);s.pauta.galleryState='ready';s.pauta.view='drafts';
+ assert.match(pautar(s),/Borrador A/);assert.doesNotMatch(pautar(s),/Registro B/);
+ s.pauta.view='published';assert.match(pautar(s),/Registro B/);assert.match(pautar(s),/entrega al proveedor no está verificada/);assert.doesNotMatch(pautar(s),/Borrador A/);
+ s.pauta.view='stats';assert.match(pautar(s),/No hay métricas del proveedor verificadas/);
+ s.pauta.view='drafts';s.pauta.galleryState='error';assert.doesNotMatch(pautar(s),/Borrador A/);
+});
