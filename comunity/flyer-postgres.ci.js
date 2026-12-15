@@ -156,3 +156,61 @@ test('Visual identity stays scoped to tenant, brand and managed business, indepe
  assert.equal((await call('lookup',{...job,photoHash:'b'.repeat(64)})).code,'REQUEST_CONFLICT');
  assert.equal((await call('lookup',job)).replayed,true);
 });
+
+
+test('Landing guest: three real PostgreSQL reservations, safe retries, isolated visitor, and authenticated gallery transfer',async t=>{
+ const {call,pool}=await setup(t);
+ const express=require('express');
+ const app=express();app.use(express.json({limit:'15mb'}));
+ const base='/api/comunity/landing-creative',origin=process.env.RENDER_EXTERNAL_URL||'https://vsp-sistem-bridge-stage.onrender.com';
+ let generations=0,failNext=false,failClaimOnce=true,seenSource=false;
+ require('./stage-guest-flyers').mountGuestFlyers({
+  app,pool,geminiRouter:{generateFlyerImage:async ({sourceImage})=>{
+   generations++;if(sourceImage)seenSource=sourceImage===imageUrl;
+   if(failNext){failNext=false;throw Error('provider failure')}
+   return {mimeType:'image/png',base64:imageUrl.split(',')[1]};
+  }},
+  authenticate:(req,res,next)=>{
+   if(req.get('x-test-auth')!=='owner')return res.sendStatus(401);
+   req.vspSession={tenants:[{id:'1',role:'owner',brands:[{id:'10'}]}]};next();
+  },
+  parse:()=>({source:'comunity',session:'fixture-only'}),
+  call:async(_target,b)=>{
+   if(failClaimOnce){failClaimOnce=false;return {status:503,data:{}}}
+   const result=await call('guest_claim',b);
+   return {status:result.status,data:result};
+  }
+ });
+ const server=app.listen(0,'127.0.0.1');
+ await new Promise(r=>server.once('listening',r));t.after(()=>new Promise(r=>server.close(r)));
+ const url='http://127.0.0.1:'+server.address().port+base;
+ const newVisitor=async()=>{const r=await fetch(url);assert.equal(r.status,200);const body=await r.json();assert.equal(body.remaining,3);const cookie=r.headers.get('set-cookie');assert.match(cookie,/HttpOnly/i);assert.match(cookie,/Secure/i);return cookie.split(';')[0]};
+ const cookie=await newVisitor(),other=await newVisitor();
+ const req=async(c,path='',body,auth=false)=>{const r=await fetch(url+path,{method:body?'POST':'GET',headers:{Cookie:c,...(body?{'Content-Type':'application/json',Origin:origin}:{}),...(auth?{'x-test-auth':'owner'}:{})},body:body?JSON.stringify(body):undefined});return {status:r.status,body:await r.json().catch(()=>null)}};
+ const make=(parentId)=>({requestId:randomUUID(),idea:'Oferta de prueba',aspectRatio:'1:1',parentId});
+ const first=make();failNext=true;
+ assert.equal((await req(cookie,'/generate',first)).status,502);
+ assert.equal((await req(cookie)).body.remaining,3);
+ const a=make();assert.equal((await req(cookie,'/generate',a)).body.remaining,2);
+ assert.equal((await req(cookie,'/generate',a)).body.remaining,2);
+ assert.equal(generations,2);
+ assert.equal((await req(other,'/generate',make(a.requestId))).status,404);
+ const b=make(a.requestId);assert.equal((await req(cookie,'/generate',b)).body.remaining,1);
+ assert.equal(seenSource,true);
+ const c=make();assert.equal((await req(cookie,'/generate',c)).body.remaining,0);
+ assert.equal((await req(cookie,'/generate',make())).status,429);
+ assert.equal((await req(other)).body.remaining,3);
+ assert.equal((await req(other,'/motion',{id:c.requestId})).status,404);
+ assert.equal((await req(cookie,'/motion',{id:c.requestId})).status,200);
+ assert.equal((await req(cookie,'/claim',{tenantId:'1',brandId:'10'})).status,401);
+ assert.equal((await req(cookie,'/claim',{tenantId:'2',brandId:'20'},true)).status,403);
+ assert.equal((await req(cookie,'/claim',{tenantId:'1',brandId:'10'},true)).status,503);
+ assert.equal((await req(cookie)).body.pieces.length,3);
+ const claimed=await req(cookie,'/claim',{tenantId:'1',brandId:'10'},true);
+ assert.equal(claimed.body.count,3);assert.equal(claimed.body.claimed,true);
+ assert.equal((await req(cookie,'/claim',{tenantId:'1',brandId:'10'},true)).body.claimed,true);
+ assert.equal((await req(cookie)).body.pieces.length,0);
+ assert.equal((await pool.query("SELECT count(*)::int n FROM comunity_flyer_receipts WHERE saved_at IS NOT NULL AND charged_at IS NULL")).rows[0].n,3);
+ assert.equal((await pool.query("SELECT count(*)::int n FROM comunity_flyer_receipts WHERE motion='reveal'")).rows[0].n,1);
+ assert.equal((await pool.query("SELECT sum(credits) balance FROM comunity_tenants")).rows[0].balance,'12');
+});
