@@ -87,6 +87,10 @@ test('Flyer HTTP: authenticated scope, Groq before Gemini, previous image, quota
   ['Publicitario moderno','alto impacto'],
   ['Ilustración artística','tratamiento gráfico expresivo'],
   ['Caricatura','proporciones exageradas controladas'],
+  ['Lifestyle cinematográfico','EV-01'],
+  ['Lifestyle natural HD','EV-02'],
+  ['Publicidad Vintage Retro','EV-03'],
+  ['Publicidad minimalista premium','EV-04'],
   ['','Automático: interpreta la idea']
  ]){
   steps.length=0;mode='';
