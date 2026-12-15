@@ -52,3 +52,10 @@ footer{gap:12px}
 #guest-tools img{max-width:48px;max-height:48px}
 #guest-studio button:disabled{opacity:.5;cursor:not-allowed}
 #guest-account{border-top:1px solid #526f9b;margin-top:16px;padding-top:16px}
+
+#guest-kit .brand-kit,.guest-image-details{border:1px solid #c6d1e0;border-radius:12px;padding:12px;min-width:0;margin:12px 0}
+#guest-kit .brand-kit img{max-width:48px;max-height:48px}
+#guest-kit .auto-color{display:flex;align-items:center;gap:8px}
+#guest-kit .auto-color input{width:auto}
+#guest-kit input[type=color],#guest-color{height:44px;padding:4px;width:100%}
+#guest-kit button,#guest-refresh,#guest-cancel{font:inherit;background:white;color:#173c91;border:1px solid #526f9b;border-radius:10px;padding:9px;margin:6px 0}

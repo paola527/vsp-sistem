@@ -3,7 +3,6 @@ import {plans} from '/cp-ui-16/prices.mjs';
 import {request} from '/cp-ui-16/session.mjs';
 const $=id=>document.getElementById(id),money=n=>'$'+n.toLocaleString('es-MX')+' MXN';
 const query=new URLSearchParams(location.search);
-let studioAccount=null;
 let plan,id,busy=false,active=false,owners=[];
 const show=(key,on=true)=>$(key).hidden=!on;
 const message=m=>$('status').textContent=m;
@@ -50,8 +49,6 @@ async function check(action='status'){
  message(active?(free?'Cupón aplicado · 15 días gratis':'Suscripción de prueba confirmada'):data.renewal?'Tu plan venció. Conservamos tu trabajo. Renueva para continuar.':data.state==='open'?'Pago pendiente. Puedes retomarlo o cancelarlo.':data.checkoutEnabled?'Revisa tu plan antes de continuar.':'Pago de prueba no disponible.');
  if(active){
   $('coupon').value='';
-  if(studioAccount===id)$('start').textContent='Volver a mi diseño';
-  frame.contentWindow?.postMessage({kind:'cp16-plan-active',tenantId:id},location.origin);
  }
 }
 async function save(){
@@ -85,7 +82,7 @@ async function begin(n){
  if(!owners.length)throw Error('Ingresa como titular del negocio para suscribirte.');
  const picker=$('business').elements.tenant;
  picker.replaceChildren(new Option('Elige una cuenta',''),...owners.map(t=>new Option(t.name,t.id)));
- const target=studioAccount||query.get('cuenta');
+ const target=query.get('cuenta');
  if(target&&!owners.some(t=>String(t.id)===target))throw Error('La cuenta seleccionada no pertenece a esta sesión. Vuelve al estudio.');
  if(target&&owners.some(t=>String(t.id)===target))return select(target);
  if(owners.length===1)return select(String(owners[0].id));
@@ -101,7 +98,7 @@ $('register').onsubmit=e=>{
  run(async()=>{
   const data=await request('register','POST',{name:f.get('name').trim(),email:f.get('email').trim(),password:f.get('password')});
   if(!/^[1-9]\d*$/.test(data.tenantId))throw Error('Ingresa para confirmar tu cuenta.');
-  id=String(data.tenantId);$('tenant').textContent=f.get('name').trim();form.reset();show('signup',false);frame.src='/?landing=1#studio';await save();
+  id=String(data.tenantId);$('tenant').textContent=f.get('name').trim();form.reset();show('signup',false);await save();
  });
 };
 $('redeem').onsubmit=e=>{e.preventDefault();run(()=>check('redeem'))};
@@ -111,7 +108,6 @@ $('retry').onclick=()=>run(save);
 $('start').onclick=()=>run(async()=>{
  if(!active)return;
  await check();if(!active)return;
- if(studioAccount===id){$('crear').scrollIntoView({block:'start'});return}
  sessionStorage.setItem('cp16-return',id);location.assign('/cp-ui-16#redes');
 });
 if(window===window.top){
@@ -122,16 +118,3 @@ if(window===window.top){
  }
 }
 
-const frame=$('creative-frame');
-window.addEventListener('message',event=>{
- if(event.origin!==location.origin||event.source!==frame.contentWindow)return;
- if(event.data?.kind==='cp16-choose-plan'&&!busy&&/^[1-9][0-9]{0,18}$/.test(event.data.tenantId)){
-  studioAccount=String(event.data.tenantId);
-  $('plan').reset();show('registration',false);
-  $('planes').scrollIntoView({block:'start'});
-  return;
- }
- if(event.data?.kind!=='cp16-studio')return;
- const height=event.data.height;
- if(Number.isFinite(height)&&height>0)frame.style.height=Math.min(5000,height+12)+'px';
-});

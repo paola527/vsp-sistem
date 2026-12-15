@@ -163,9 +163,10 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  const express=require('express');
  const app=express();app.use(express.json({limit:'15mb'}));
  const base='/api/comunity/landing-creative',origin=process.env.RENDER_EXTERNAL_URL||'https://vsp-sistem-bridge-stage.onrender.com';
- let generations=0,failNext=false,failClaimOnce=true,seenSource=false;
+ let generations=0,failNext=false,failClaimOnce=true,seenSource=false,seenIdentity;
  require('./stage-guest-flyers').mountGuestFlyers({
-  app,pool,geminiRouter:{generateFlyerImage:async ({sourceImage})=>{
+  app,pool,geminiRouter:{generateFlyerImage:async ({sourceImage,identity})=>{
+   seenIdentity=identity;
    generations++;if(sourceImage)seenSource=sourceImage===imageUrl;
    if(failNext){failNext=false;throw Error('provider failure')}
    return {mimeType:'image/png',base64:imageUrl.split(',')[1]};
@@ -188,12 +189,17 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  const cookie=await newVisitor(),other=await newVisitor();
  const req=async(c,path='',body,auth=false)=>{const r=await fetch(url+path,{method:body?'POST':'GET',headers:{Cookie:c,...(body?{'Content-Type':'application/json',Origin:origin}:{}),...(auth?{'x-test-auth':'owner'}:{})},body:body?JSON.stringify(body):undefined});return {status:r.status,body:await r.json().catch(()=>null)}};
  const make=(parentId)=>({requestId:randomUUID(),idea:'Oferta de prueba',aspectRatio:'1:1',parentId});
+ assert.equal((await req(cookie,'/style',{logo:'',color:'invalid',style:''})).status,400);
+ assert.equal((await req(cookie,'/style',{logo:'',color:'#234c46',style:'Minimalista'})).status,200);
+ assert.equal((await req(cookie)).body.kit.style,'Minimalista');
+ assert.deepEqual((await req(other)).body.kit,{});
  const first=make();failNext=true;
  assert.equal((await req(cookie,'/generate',first)).status,502);
  assert.equal((await req(cookie)).body.remaining,3);
  const a=make();assert.equal((await req(cookie,'/generate',a)).body.remaining,2);
  assert.equal((await req(cookie,'/generate',a)).body.remaining,2);
  assert.equal(generations,2);
+ assert.deepEqual(seenIdentity,{color:'#234c46',style:'Minimalista',logo:false});
  assert.equal((await req(other,'/generate',make(a.requestId))).status,404);
  const b=make(a.requestId);assert.equal((await req(cookie,'/generate',b)).body.remaining,1);
  assert.equal(seenSource,true);

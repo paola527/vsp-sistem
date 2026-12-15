@@ -28,6 +28,9 @@ test('both public landing addresses serve one white subscription flow, with a se
  assert.doesNotMatch(html,/<iframe\b|id="creative-frame"/);
  assert.match(html,/id="guest-register" method="post"/);
  assert.match(html,/id="guest-login" method="post" hidden/);
+ for(const id of ['guest-kit','guest-cta','guest-color','guest-tone','guest-cancel','guest-refresh'])assert.ok(html.includes('id="'+id+'"'),id);
+ assert.match(read('guest.mjs'),/kitFields/);
+ assert.doesNotMatch(read('landing.mjs'),/creative-frame|frame\.contentWindow|frame\.src/);
  const studio=await (await fetch(url+'/?landing=1')).text();
  for(const id of ['copy','creative-generate','creative-regenerate','approve','export','vsp-save-gallery','vsp-animate-form'])
   assert.ok(studio.includes('id="'+id+'"'),id);
