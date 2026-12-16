@@ -129,6 +129,7 @@ function preservesPageScopes(previous,next,pageId,igId){
 // A bounded STAGE-only, read-only check. The log contains counts, never IDs, URLs, tokens or provider bodies.
 async function auditStored({pool,unseal,config}){
   const out={pageCredentials:0,bound:0,identity:0,showScope:0,metadataScope:0,subscriptionRead:0,publicationManageScope:0,publicationReadScope:0,publicationScopeEligible:0,
+    instagramLinked:0,instagramBasicScope:0,instagramPublishScope:0,instagramScopeEligible:0,instagramNoLinkedAccount:0,instagramUnconfirmed:0,
     denied:0,invalid:0,unconfirmed:0,activeCreatorGrants:0,verifiedCreatorGrants:0,userListRead:0};
   const rows=await pool.query('SELECT tenant_id,fb_page_id,credential_encrypted FROM vsp_stage_meta_page_credentials LIMIT 100');
   out.pageCredentials=rows.rows.length;
@@ -148,6 +149,21 @@ async function auditStored({pool,unseal,config}){
         if(publication.managePosts)out.publicationManageScope++;
         if(publication.readEngagement)out.publicationReadScope++;
         if(publication.managePosts&&publication.readEngagement)out.publicationScopeEligible++;
+        // Inspect the professional account independently; its failure must not invalidate Facebook evidence.
+        try{
+          const link=await readGraph(config,g.pageId,g.pageToken,{fields:'instagram_business_account{id}'});
+          const igId=link?.instagram_business_account?.id;
+          if(link?.id!==g.pageId&&link?.id!==undefined)throw new Problem(502,'INSTAGRAM_IDENTITY_UNCONFIRMED');
+          if(!igId){if(link?.instagram_business_account!=null)throw new Problem(502,'INSTAGRAM_IDENTITY_UNCONFIRMED');out.instagramNoLinkedAccount++;}
+          else{
+            check(typeof igId==='string'&&ID.test(igId),502,'INSTAGRAM_IDENTITY_UNCONFIRMED');
+            out.instagramLinked++;
+            const ig=instagramPublicationPermissions(d,g.pageId,igId);
+            if(ig.basic)out.instagramBasicScope++;
+            if(ig.publish)out.instagramPublishScope++;
+            if(ig.basic&&ig.publish&&ig.readEngagement)out.instagramScopeEligible++;
+          }
+        }catch{out.instagramUnconfirmed++;}
         if(await subscriptions(config,g.pageId,g.pageToken))out.subscriptionRead++;
       }catch(e){if(e.code==='META_PERMISSION_DENIED')out.denied++;else if(e.status===403)out.invalid++;else out.unconfirmed++;}
     }
