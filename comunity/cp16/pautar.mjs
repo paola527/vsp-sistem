@@ -107,7 +107,7 @@ function calendar(p) {
   const days = new Date(Date.UTC(year,month,0)).getUTCDate();
   const today = parts(new Date(),p.zone).date;
   const counts = new Map(), records = [];
-  for (const row of p.rows) {
+  for (const row of [...p.rows,...(p.publicationRows||[]).filter(r=>r.status!=='cancelled')]) {
     if (!row.scheduledAt || !Number.isFinite(Date.parse(row.scheduledAt))) continue;
     const {date,clock}=parts(new Date(row.scheduledAt),p.zone);
     counts.set(date,(counts.get(date)||0)+1);
@@ -150,8 +150,27 @@ function composer(s,p) {
     ${schedule?choice('type','Tipo de publicación',options(views.slice(0,4),p.type)):''}
     ${incompatible?'<p class="notice">Este formato requiere un video.</p>':''}
     ${targets(s,p)}${caption(p)}${schedule?timing(p):''}
-    <button class="primary" type="button" disabled>${schedule?'Guardar programación':'Publicar ahora'}</button>
-    <span class="muted">Envío pendiente de autorización y validación del servicio.</span></div>`;
+    <button class="primary" type="button" data-action="pa-save-schedule" ${schedule&&s.active?.brandId&&!p.saving?'':'disabled'}>${schedule?(p.editId?'Actualizar programación':'Guardar programación'):'Publicar ahora'}</button>
+    ${schedule?'<span class="muted">Guarda la programación en el calendario. El envío automático aún no está autorizado.</span>'+scheduleRecords(p):'<span class="muted">Envío pendiente de autorización y validación del servicio.</span>'}</div>`;
+}
+function scheduleRecords(p){
+ const rows=p.publicationRows||[];
+ return '<div class="stack"><h3>Programaciones guardadas</h3>'+ (p.publicationState==='error'?'<small>No se pudieron consultar las programaciones.</small>':p.publicationState==='loading'?'<small>Recuperando programaciones…</small>':'')+
+ rows.map(r=>'<div class="box stack"><strong>'+esc(r.title)+'</strong><small>'+esc(r.localTime.replace('T',' ')+' · '+r.zone+' · '+(r.status==='cancelled'?'Cancelada':'Envío bloqueado'))+'</small>'+
+ (r.status==='blocked_provider'?'<div class="row"><button type="button" data-pedit="'+esc(r.id)+'">Editar</button><button type="button" data-pcancel="'+esc(r.id)+'">Cancelar</button></div>':'')+'</div>').join('')+'</div>';
+}
+export function scheduledInstant(date,hour,minute,period,zone){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(+hour)||+hour<1||+hour>12||!Number.isInteger(+minute)||+minute<0||+minute>59||!['AM','PM'].includes(period)||!zones.includes(zone))throw Error('Revisa la fecha y hora.');
+ const clock=pad(+hour%12+(period==='PM'?12:0))+':'+pad(+minute),localTime=date+'T'+clock,nominal=Date.parse(localTime+'Z');
+ if(!Number.isFinite(nominal))throw Error('Fecha no válida.');
+ const offsets=new Set();
+ for(const shift of [-86400000,0,86400000]){
+  const sample=nominal+shift,z=parts(new Date(sample),zone);
+  offsets.add(Date.parse(z.date+'T'+z.clock+'Z')-sample);
+ }
+ const matches=[...offsets].map(offset=>new Date(nominal-offset)).filter(d=>{const z=parts(d,zone);return z.date+'T'+z.clock===localTime});
+ if(matches.length!==1)throw Error('Hora local inexistente o ambigua. Elige otra hora.');
+ return {scheduledAt:matches[0].toISOString(),localTime};
 }
 function estimate(p) {
   return +p.budget>0 && Number.isInteger(+p.days) && +p.days>0 ? money(+p.budget * +p.days) : '—';
@@ -230,10 +249,49 @@ export function bindPautar(root,s,ctx) {
   if (!el) return;
   const p = s.pauta;
   const business=s.active, tenant=s.tenant;
+  let saveSchedule, cancelSchedule;
   if(business?.brandId&&tenant?.id){
     const api=studioClient(String(tenant.id),String(business.brandId),business.key);
     const alive=()=>ctx.sameSession()&&s.pauta===p&&s.active?.key===business.key&&String(s.active?.brandId)===String(business.brandId);
     const redraw=()=>{if(alive()&&ctx.live())ctx.render()};
+    const scheduleApi=async(suffix='',body)=>{
+      const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-schedules'+suffix;
+      const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-cp-business':business.key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.ok)throw Error(d.code==='INVALID_SCHEDULE_TIME'?'Elige una fecha futura y válida.':d.code==='CHANNEL_REQUIRED'?'El destino ya no está autorizado.':d.code==='MEDIA_FORMAT_INVALID'?'El formato no es compatible.':'No se confirmó la programación. Vuelve a intentar.');
+      return d;
+    };
+    const refreshSchedules=async()=>{
+      p.publicationState='loading';
+      try{const d=await scheduleApi();if(alive()){p.publicationRows=d.rows;p.publicationState='ready';}}
+      catch{if(alive())p.publicationState='error';}finally{redraw();}
+    };
+    if(p.view==='schedule'&&!p.publicationState)void refreshSchedules();
+    saveSchedule=async()=>{
+      if(p.saving)return;
+      try{
+        if(!media(s,p)||!p.targets.length)throw Error('Selecciona contenido y al menos una cuenta.');
+        const timing=scheduledInstant(p.date,p.hour,p.minute,p.period,p.zone);
+        if(Date.parse(timing.scheduledAt)<=Date.now())throw Error('Elige una fecha futura.');
+        const payload={mediaId:p.mediaId,text:p.text.trim(),targets:[...p.targets],type:p.type,zone:p.zone,frequency:p.frequency,...timing,...(p.editId?{id:p.editId,version:p.editVersion}:{})};
+        const signature=JSON.stringify(payload);
+        if(p.scheduleAttempt?.signature!==signature)p.scheduleAttempt={signature,id:crypto.randomUUID()};
+        p.saving=true;redraw();
+        const result=await scheduleApi('',{...payload,requestId:p.scheduleAttempt.id});
+        if(!alive())return;
+        if(!result.saved||result.automaticDispatch!==false)throw Error('Guardado no confirmado.');
+        p.scheduleAttempt=null;p.editId=null;p.editVersion=null;
+        ctx.notice('Programación guardada. El envío automático sigue bloqueado.');
+        await refreshSchedules();
+      }catch(e){if(alive())ctx.notice(e.message);}
+      finally{if(alive()){p.saving=false;redraw();}}
+    };
+    cancelSchedule=async row=>{
+      if(p.saving||!confirm('¿Cancelar esta programación?'))return;
+      p.saving=true;redraw();
+      try{await scheduleApi('/'+encodeURIComponent(row.id)+'/cancel',{version:row.version});if(alive()){if(p.editId===row.id){p.editId=null;p.editVersion=null;}await refreshSchedules();}}
+      catch(e){if(alive())ctx.notice(e.message);}finally{if(alive()){p.saving=false;redraw();}}
+    };
     if(!p.galleryState){
       p.galleryState='loading';
       void refreshPautaMedia(s,p,api,alive).then(ok=>{if(ok)p.galleryState='ready';}).catch(()=>{if(alive())p.galleryState='error';}).finally(redraw);
@@ -274,12 +332,16 @@ export function bindPautar(root,s,ctx) {
   el.onclick=e=>{
     const button=e.target.closest('button');
     if (!button || button.disabled) return;
-    const {action='',pmonth,pday,premove} = button.dataset;
+    const {action='',pmonth,pday,premove,pedit,pcancel} = button.dataset;
+    if(action==='pa-save-schedule'){void saveSchedule?.();return;}
+    if(pcancel){const row=p.publicationRows?.find(r=>r.id===pcancel);if(row)void cancelSchedule?.(row);return;}
+    if(pedit){const row=p.publicationRows?.find(r=>r.id===pedit);if(!row||p.saving)return;const [date,clock]=row.localTime.split('T'),[h,m]=clock.split(':').map(Number);Object.assign(p,{editId:row.id,editVersion:row.version,date,hour:String(h%12||12),minute:String(m),period:h>=12?'PM':'AM',mediaId:row.mediaId,text:row.text,targets:row.targets,type:row.type,zone:row.zone,frequency:row.frequency});ctx.render();return;}
+
     if (action.startsWith('pa-view-')) {
       p.view=action.slice(8);
       if (views.slice(0,4).some(([name])=>name===p.view)) p.type=p.view;
     } else if(action==='pa-reload'){p.galleryState=null;p.sourceId=null;p.sourceError=false;}
-    else if(action==='pa-calendar-reload'){p.calendarState=null;p.rows=[];}
+    else if(action==='pa-calendar-reload'){p.calendarState=null;p.rows=[];p.publicationState=null;}
     else if (action.startsWith('pa-step-')) p.section=action.slice(8);
     else if (pmonth) {
       const [year,month]=p.date.split('-').map(Number);

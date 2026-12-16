@@ -4,14 +4,11 @@ const crypto = require('node:crypto');
 
 // ESPN CP-003: stage-only storage, separate from Floot's authoritative identities.
 // Mounted only after real session authentication and tenant membership.
-function createStageCalendarRouter(pool) {
-  const router = express.Router({ mergeParams: true });
-  let ready;
-  const noStore = res => res.set('Cache-Control', 'no-store');
-  function ensureDb() {
+const readyByPool=new WeakMap();
+function ensureCalendar(pool) {
     if (!pool) return Promise.reject(new Error('DATABASE_NOT_CONFIGURED'));
-    if (!ready) {
-      ready = pool.query(`
+    if (!readyByPool.has(pool)) {
+      const ready = pool.query(`
         CREATE TABLE IF NOT EXISTS vsp_stage_calendar (
           tenant_id TEXT NOT NULL, id UUID NOT NULL,
           brand_id TEXT NOT NULL, brand_name TEXT NOT NULL,
@@ -22,10 +19,15 @@ function createStageCalendarRouter(pool) {
           income NUMERIC(14,2) NOT NULL DEFAULT 0,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           PRIMARY KEY(tenant_id,id)
-        )`).then(()=>pool.query('ALTER TABLE vsp_stage_calendar ADD COLUMN IF NOT EXISTS request_hash TEXT')).catch(err => { ready = null; throw err; });
+        )`).then(()=>pool.query('ALTER TABLE vsp_stage_calendar ADD COLUMN IF NOT EXISTS request_hash TEXT')).then(()=>pool.query('ALTER TABLE vsp_stage_calendar ADD COLUMN IF NOT EXISTS publication JSONB')).catch(err => { readyByPool.delete(pool); throw err; });
+      readyByPool.set(pool,ready);
     }
-    return ready;
-  }
+    return readyByPool.get(pool);
+}
+function createStageCalendarRouter(pool) {
+  const router = express.Router({ mergeParams: true });
+  const noStore = res => res.set('Cache-Control', 'no-store');
+  const ensureDb=()=>ensureCalendar(pool);
   const fail = (res,status,code) => noStore(res).status(status).json({ok:false,stage:'calendar',code});
   const ownTenant = req => req.vspSession?.tenants?.find(t=>String(t.id)===String(req.params.tenantId));
   router.get('/', async(req,res)=>{
@@ -36,7 +38,7 @@ function createStageCalendarRouter(pool) {
         SELECT id::text AS id,title,brand_id AS "brandId",brand_name AS brand,
           network,scheduled_at AS "scheduledAt",conversions,
           cost::float8 AS cost,income::float8 AS income
-        FROM vsp_stage_calendar WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 500`,
+        FROM vsp_stage_calendar WHERE tenant_id=$1 AND publication IS NULL ORDER BY created_at DESC LIMIT 500`,
         [String(req.params.tenantId)]);
       return noStore(res).json({ok:true,rows});
     }catch{return fail(res,503,'STORAGE_UNAVAILABLE')}
@@ -77,4 +79,4 @@ function createStageCalendarRouter(pool) {
   });
   return router;
 }
-module.exports={createStageCalendarRouter};
+module.exports={createStageCalendarRouter,ensureCalendar};
