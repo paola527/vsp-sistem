@@ -58,7 +58,7 @@ function creator(s) {
     ${preview?`<div class="est-media">${media(preview)}</div><div class="flyer-motion"></div>`:''}
     ${busy?progress(d.busy):''}
     ${!preview||editing?`<div class="idea-box">
-      <textarea data-field="prompt" maxlength="1800" rows="4" aria-label="${editing?'Describe el cambio':'Describe tu flyer'}"
+      <textarea data-field="prompt" maxlength="1800" rows="4" aria-label="${editing?'Edita el prompt del diseño actual':'Describe tu flyer'}"
        placeholder="${editing?'Cambia el fondo a azul y destaca el precio':'Ej. Dos cafés por el precio de uno este viernes de 4 a 6'}" ${busy?'disabled':''}>${esc(d.prompt)}</textarea>
       ${toolsRow}
       <label class="est-style-picker" for="est-visual-style">🎨 Estilo visual · Elige tu estilo<select id="est-visual-style" aria-label="Seleccionar estilo visual del flyer" data-field="visualStyle" ${busy?'disabled':''}>${visualStyles.map(v=>`<option value="${esc(v)}" ${v===(d.visualStyle||'')?'selected':''}>${v||'Automático · según tu idea'}</option>`).join('')}</select></label>
@@ -359,7 +359,7 @@ export function bindEstudio(root,s,ctx) {
         case 'edit':
           if(d.preview.imported){d.preview=null;break}
           if(!confirmRevision())return;
-          d.editingPrompt=true;d.prompt='';ctx.render();root.querySelector('[data-field=prompt]')?.focus();return;
+          {const prior=splitStyledIdea(d.preview.idea||d.prompt);d.editingPrompt=true;d.prompt=prior.idea;d.visualStyle=prior.visualStyle;}ctx.render();root.querySelector('[data-field=prompt]')?.focus();return;
         case 'back': s.item=null;break;
         case 'version':
           if(s.item.creationId){
