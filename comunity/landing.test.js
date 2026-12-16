@@ -55,13 +55,16 @@ test('anonymous creative landing controls and origin restriction',async t=>{
 });
 
 
-test('LP2B: identical original controls for member and guest; public allowance and guest-only options',async()=>{
+test('LP2B: shared creative controls; simplified member studio and guest-only options',async()=>{
  const {estudio}=await import('./cp16/estudio.mjs');
  const base={screen:'ads',accounts:[],studio:{channels:[],targets:[],prompt:'',quota:{remaining:3,limit:3}}};
  const member=estudio({...base,studio:{...base.studio,quota:{remaining:3,limit:3,plan:'V3'}}});
  const guest=estudio({...base,guest:true,studio:{...base.studio}});
- for(const selector of ['data-field="prompt"','data-pick','data-voice','data-studio="generate"','data-studio="refresh"','data-field="ratio"','data-logo','data-tint','data-style']){
+ for(const selector of ['data-field="prompt"','data-pick','data-voice','data-studio="generate"','data-field="visualStyle"']){
   assert.ok(member.includes(selector),selector);assert.ok(guest.includes(selector),selector);
+ }
+ for(const selector of ['class="idea-more"','data-studio="refresh"','data-field="ratio"','data-logo','data-tint','data-style']){
+  assert.ok(!member.includes(selector),selector);assert.ok(guest.includes(selector),selector);
  }
  for(const field of ['cta','background','tone'])assert.ok(guest.includes('data-field="'+field+'"'));
  assert.match(guest,/3 de 3 generaciones gratuitas/);
