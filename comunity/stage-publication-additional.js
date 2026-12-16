@@ -29,7 +29,7 @@ async function storedGrant({pool,unseal,tenantId,target,business}){
 // CM06: WhatsApp is a messaging channel, never a public-post target.
 // Reuse the tenant-bound WABA grant and revalidate its identity and scopes.
 // A verified account is not authorization to contact a recipient.
-async function whatsappReadiness(args,{loadGrant=storedGrant,discover=providers.whatsapp.discover}={}){
+async function whatsappGrant(args,{loadGrant=storedGrant,discover=providers.whatsapp.discover}={}){
  const {target}=args;
  if(typeof target!=='string'||!/^whatsapp:[1-9]\d{0,31}$/.test(target))throw error('CHANNEL_REQUIRED');
  const grant=await loadGrant(args);
@@ -37,8 +37,9 @@ async function whatsappReadiness(args,{loadGrant=storedGrant,discover=providers.
  !['whatsapp_business_management','whatsapp_business_messaging'].every(s=>grant.permissions?.includes(s)))throw error('WHATSAPP_REAUTHORIZE');
  const owned=await discover(grant.accessToken);
  if(!Array.isArray(owned)||owned.filter(a=>a.accountId===grant.accountId).length!==1)throw error('WHATSAPP_REAUTHORIZE');
- return {status:'blocked',code:'WHATSAPP_RECIPIENT_CONSENT_REQUIRED'};
+ return grant;
 }
+async function whatsappReadiness(args,deps){await whatsappGrant(args,deps);return {status:'blocked',code:'WHATSAPP_RECIPIENT_CONSENT_REQUIRED'};}
 function telegramDestination({env,tenantId,business,accountId}){
  // A bot identity is not a publishing destination. Only an explicit server-side binding is allowed.
  let rows;try{rows=JSON.parse(env.VSP_TELEGRAM_CHANNEL_BINDINGS||'[]')}catch{throw error('TELEGRAM_CHANNEL_REQUIRED')}
@@ -111,5 +112,53 @@ async function sendTelegram({grant,item,text,request=fetch}){
   return {status:'published',externalId:grant.chatId+':'+m.message_id};
  }catch{return uncertain('PROVIDER_RESPONSE_UNCERTAIN')}
 }
+
+// CM06: only approved, media-header templates to an explicitly opted-in test recipient.
+// WABA ID is NOT the sender phone-number ID. Resolve and verify both before sending.
+const waRoot='https://graph.facebook.com/v27.0/';
+function whatsappBinding({env=process.env,tenantId,business,accountId,recipient}){
+ if(!enabled('whatsapp',env)||typeof recipient!=='string'||!/^[1-9]\d{6,14}$/.test(recipient))throw error('WHATSAPP_RECIPIENT_CONSENT_REQUIRED');
+ let rows;try{rows=JSON.parse(env.VSP_WHATSAPP_TEST_RECIPIENT_BINDINGS||'[]')}catch{throw error('WHATSAPP_RECIPIENT_CONSENT_REQUIRED')}
+ if(!Array.isArray(rows)||rows.length>1000)throw error('WHATSAPP_RECIPIENT_CONSENT_REQUIRED');
+ const match=rows.filter(x=>x&&x.tenantId===tenantId&&x.brandId===String(business.brandId)&&x.businessKey===business.key&&x.wabaId===accountId&&x.recipient===recipient&&x.optIn===true&&typeof x.consentReference==='string'&&x.consentReference.trim()&&Date.parse(x.expiresAt)>Date.now());
+ if(match.length!==1)throw error('WHATSAPP_RECIPIENT_CONSENT_REQUIRED');
+ const x=match[0];if(!/^[1-9]\d{0,31}$/.test(x.phoneId||'')||!/^[a-z0-9_]{1,512}$/.test(x.template||'')||!/^[a-z]{2}(?:_[A-Z]{2})?$/.test(x.language||''))throw error('WHATSAPP_TEMPLATE_REQUIRED');
+ return x;
+}
+async function waRead(grant,path,request){
+ const r=await request(waRoot+path,{headers:{Authorization:'Bearer '+grant.accessToken},redirect:'error',signal:AbortSignal.timeout(10000)});
+ const d=await r.json();if(!r.ok||d?.error||!Array.isArray(d?.data)||d.paging?.next)throw error('WHATSAPP_AUTHORITY_UNCONFIRMED');return d.data;
+}
+async function whatsappPreflight(args,deps={}){
+ const {b,item,env=process.env,request=fetch}=args;
+ if(b?.consent!==true||b?.privacy!=='PRIVATE_MESSAGE'||!['image','video'].includes(item?.type))throw error('WHATSAPP_RECIPIENT_CONSENT_REQUIRED');
+ const grant=await whatsappGrant(args,deps);
+ const binding=whatsappBinding({...args,env,accountId:grant.accountId,recipient:b.recipient});
+ bytes(item,item.type);
+ const [phones,templates]=await Promise.all([waRead(grant,grant.accountId+'/phone_numbers?fields=id&limit=100',request),waRead(grant,grant.accountId+'/message_templates?fields=name,language,status,components&limit=100',request)]);
+ if(phones.filter(x=>x.id===binding.phoneId).length!==1)throw error('WHATSAPP_PHONE_UNCONFIRMED');
+ const approved=templates.filter(x=>x.name===binding.template&&x.language===binding.language&&x.status==='APPROVED');
+ const parts=approved[0]?.components;
+ // This first supported contract deliberately excludes dynamic text and buttons.
+ if(approved.length!==1||!Array.isArray(parts)||parts.filter(x=>x.type==='HEADER'&&x.format===item.type.toUpperCase()).length!==1||parts.filter(x=>x.type==='BODY').length!==1||parts.some(x=>!['HEADER','BODY','FOOTER'].includes(x.type)||String(x.text||'').includes('{{')))throw error('WHATSAPP_TEMPLATE_REQUIRED');
+ return {...grant,phoneId:binding.phoneId,recipient:binding.recipient,template:binding.template,language:binding.language,destination:'WhatsApp '+binding.recipient.slice(-4),confirmation:[binding.phoneId,binding.recipient,binding.template,binding.language].join('|')};
+}
+async function sendWhatsapp({grant,item,request=fetch}){
+ const media=bytes(item,item.type),form=new FormData();
+ form.set('messaging_product','whatsapp');form.set('file',new Blob([media.data],{type:media.mime}),'media.'+media.mime.split('/')[1]);
+ const headers={Authorization:'Bearer '+grant.accessToken};
+ try{
+  const up=await request(waRoot+grant.phoneId+'/media',{method:'POST',headers,body:form,redirect:'error',signal:AbortSignal.timeout(45000)});
+  const m=await up.json();if(!up.ok||m?.error||!/^[1-9]\d{0,31}$/.test(m?.id||''))return uncertain('WHATSAPP_MEDIA_UNCONFIRMED');
+  const type=item.type==='image'?'image':'video';
+  const body={messaging_product:'whatsapp',to:grant.recipient,type:'template',template:{name:grant.template,language:{code:grant.language},components:[{type:'header',parameters:[{type,[type]:{id:m.id}}]}]}};
+  const r=await request(waRoot+grant.phoneId+'/messages',{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+  const d=await r.json();if(!r.ok||d?.error)return reject(r.status,'WHATSAPP_PROVIDER_REJECTED');
+  const id=d?.messages?.[0]?.id;
+  if(d.messages?.length!==1||typeof id!=='string'||!/^wamid\.[A-Za-z0-9_+=/-]{1,240}$/.test(id))return uncertain('PROVIDER_ID_UNCONFIRMED');
+  return {status:'submitted',submissionId:id};
+ }catch{return uncertain('PROVIDER_RESPONSE_UNCERTAIN')}
+}
+
 const send=args=>args.grant.platform==='youtube'?sendYoutube(args):args.grant.platform==='telegram'?sendTelegram(args):Promise.resolve(uncertain('PROVIDER_OR_FORMAT_NOT_ENABLED'));
-module.exports={enabled,supports,bytes,storedGrant,preflight,send,sendYoutube,sendTelegram,telegramDestination,whatsappReadiness};
+module.exports={enabled,supports,bytes,storedGrant,preflight,send,sendYoutube,sendTelegram,telegramDestination,whatsappReadiness,whatsappGrant,whatsappBinding,whatsappPreflight,sendWhatsapp};
