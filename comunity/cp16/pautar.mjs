@@ -160,9 +160,10 @@ function immediateControls(s,p){
     ${p.targets.some(t=>t.startsWith('youtube:'))?choice('youtubeAudience','¿El video está creado para niños?',options([['','Selecciona público'],['yes','Sí'],['no','No']],p.youtubeAudience||'')):''}
     <button type="button" data-action="pa-check-immediate" ${s.active?.brandId&&!p.immediateChecking?'':'disabled'}>Revisar publicación inmediata</button>
     ${rows.some(r=>r.target.startsWith('facebook:')&&['META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED'].includes(r.code))?`<button type="button" data-action="pa-meta-permission" ${p.immediateChecking?'disabled':''}>Autorizar publicación en Facebook</button>`:''}
+    ${p.targets.filter(t=>t.startsWith('instagram:')).map(t=>`<button type="button" data-action="pa-meta-permission-ig" data-account="${esc(t.slice(10))}" ${p.immediateChecking?'disabled':''}>Autorizar publicación en Instagram</button>`).join('')}
     <button class="primary" type="button" data-action="pa-send-immediate" ${p.immediateResult?.dispatchEnabled&&!p.immediateChecking?'':'disabled'}>Publicar ahora</button>
     <p class="muted" role="status">${p.immediateChecking?'Verificando contenido y destinos…':p.immediateResult?.dispatchEnabled?'Permiso comprobado. Confirma para enviar a las redes habilitadas.':'Consulta los permisos antes de enviar. Los destinos requieren autorización y formato compatible.'}</p>
-    ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)}${r.destination?' · '+esc(r.destination):''} · ${esc(r.externalId?'Publicado · '+r.externalId:r.code||r.status)}</li>`).join('')}</ul>`:''}`;
+    ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)}${r.destination?' · '+esc(r.destination):''} · ${esc(r.externalId?'Publicado · '+r.externalId:({META_REAUTHORIZE:'Falta autorización de publicación en Facebook.',INSTAGRAM_REAUTHORIZE:'Falta autorización de publicación en Instagram.',INSTAGRAM_MEDIA_NOT_VERIFIED:'La imagen necesita una URL HTTPS compatible con Instagram.',INSTAGRAM_POSTING_DISABLED:'El envío a Instagram aún no está habilitado.'}[r.code]||r.code||r.status))}</li>`).join('')}</ul>`:''}`;
 }
 function scheduleRecords(p){
  const rows=p.publicationRows||[];
@@ -281,12 +282,12 @@ export function bindPautar(root,s,ctx) {
       if(!r.ok||!result.ok)throw Error('No se pudo confirmar la operación. Consulta Publicadas antes de reintentar.');
       return result;
     };
-    authorizePublication=async()=>{
-      if(p.immediateChecking||!confirm('¿Solicitar permiso para publicar en la página de Facebook de este negocio? No se publicará contenido todavía.'))return;
+    authorizePublication=async(platform='facebook',accountId)=>{
+      if(p.immediateChecking||!confirm('¿Solicitar permiso para publicar en '+(platform==='instagram'?'la cuenta de Instagram':'la página de Facebook')+' de este negocio? No se publicará contenido todavía.'))return;
       p.immediateChecking=true;redraw();
       try{
         const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-meta-consent';
-        const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','x-cp-business':business.key},body:JSON.stringify({consent:true}),signal:AbortSignal.timeout(15000)});
+        const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','x-cp-business':business.key},body:JSON.stringify({consent:true,platform,...(platform==='instagram'?{accountId}:{})}),signal:AbortSignal.timeout(15000)});
         const d=await r.json();
         if(!r.ok||!d.ok)throw Error('No fue posible iniciar la autorización de Meta.');
         const url=new URL(d.authUrl);
@@ -404,6 +405,7 @@ export function bindPautar(root,s,ctx) {
     if (!button || button.disabled) return;
     const {action='',pmonth,pday,premove,pedit,pcancel} = button.dataset;
     if(action==='pa-meta-permission'){void authorizePublication?.();return;}
+    if(action==='pa-meta-permission-ig'){void authorizePublication?.('instagram',button.dataset.account);return;}
     if(action==='pa-send-immediate'){void sendImmediate?.();return;}
     if(action==='pa-check-immediate'){void checkImmediate?.();return;}
     if(action==='pa-save-schedule'){void saveSchedule?.();return;}
