@@ -81,7 +81,7 @@ function creator(s) {
      ${!imported&&d.quota?.plan?'<small>Solo usas un flyer al guardar.</small>':''}
      ${d.quota&&!d.quota.plan&&s.tenant?.role==='owner'?`<a data-plan-link target="_blank" rel="noopener" href="/landing?cuenta=${encodeURIComponent(s.tenant.id)}#planes">Elegir plan o aplicar cupón</a>`:''}
     </div>
-    <details class="idea-more" ${d.more?'open':''}><summary>Opciones y borradores</summary>
+    ${guest?`    <details class="idea-more" ${d.more?'open':''}><summary>Opciones y borradores</summary>
      <div class="stack">
       ${d.drafts?.length?`<label>Borradores<select data-draft ${busy?'disabled':''}><option value="">Elegir diseño</option>${d.drafts.map(x=>`<option value="${esc(x.id)}" ${x.id===preview?.id?'selected':''}>${esc(splitStyledIdea(x.name).idea)}</option>`).join('')}</select></label>`:''}
       ${preview&&!saved&&!guest?`<label>Nombre en galería<input data-field="name" maxlength="140" value="${esc(d.name)}"></label>`:''}
@@ -93,7 +93,7 @@ function creator(s) {
       ${!preview&&s.active?action('files','Importar foto o video sin generar','Files',{disabled:busy})+'<input hidden type="file" data-source="files" accept="'+formats+'">':''}
       <a href="https://flow.google.com/" target="_blank" rel="noopener noreferrer">Abrir Google Flow</a>
      </div>
-    </details></div>`;
+    </details>`:''}</div>`;
 }
 
 // The brand gallery already returns the complete media. Only use the current brand.
