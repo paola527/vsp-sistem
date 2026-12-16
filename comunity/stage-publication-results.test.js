@@ -21,7 +21,7 @@ test('VP results: only provider verified nonnegative integer values; zero is not
 test('VP results: missing identity and unconfirmed send never contact a provider',async()=>{
  let calls=0;const request=async()=>{calls++;throw Error('unexpected')};
  for(const row of [{target:'facebook:456',externalId:'456_1',status:'published'},{target:'facebook:123',externalId:'123_1',status:'uncertain'},{target:'telegram:123',externalId:'-100:1',status:'published'},{target:'whatsapp:123',externalId:'wamid.test',status:'published'}]){
-  assert.deepEqual(await publicationResults({row,business:{accounts},request}),{status:'unavailable',metrics:{}});
+  assert.deepEqual(await publicationResults({row,business:{accounts},request,networkGrant:async()=>{throw Error('no verified grant')}}),{status:'unavailable',metrics:{}});
  }
  assert.equal(calls,0);
 });
@@ -86,4 +86,18 @@ test('VP11: title only from verified provider, never from unverified data',async
  const {verifiedProviderTitle}=await import('./cp16/pautar.mjs');
  assert.equal(verifiedProviderTitle({status:'unavailable',title:'fake'}),'');
  assert.equal(verifiedProviderTitle({status:'verified',title:'Original'}),'Original');
+});
+
+test('VP08 Telegram reads only the exact tenant-bound channel; counters remain unavailable',async()=>{
+ const row={target:'telegram:123',externalId:'-100123:7',status:'published'};
+ const business={key:'telegram:123',brandId:'2',accounts};
+ const env={VSP_TELEGRAM_CHANNEL_BINDINGS:JSON.stringify([{tenantId:'1',brandId:'2',businessKey:business.key,botId:'123',chatId:'-100123'}])};
+ const networkGrant=async()=>({platform:'telegram',accountId:'123',accessToken:'123:'+ 'a'.repeat(24)});
+ let calls=0;
+ const request=async(url,opts)=>{calls++;const method=url.split('/').pop();assert.ok(['getMe','getChat','getChatMember'].includes(method));const result=method==='getMe'?{id:123,is_bot:true}:method==='getChat'?{id:-100123,type:'channel',pinned_message:{chat:{id:-100123},message_id:7,caption:'Original'}}:{user:{id:123},status:'administrator'};return {ok:true,json:async()=>({ok:true,result})}};
+ const args={row,business,tenantId:'1',env,networkGrant,request};
+ const r=await publicationResults(args);assert.equal(r.status,'verified');assert.equal(r.text,'Original');assert.equal(r.receiptOnly,false);assert.deepEqual(r.metrics,{views:null,reactions:null});assert.equal(calls,3);
+ assert.equal((await publicationResults({...args,tenantId:'9'})).status,'unavailable');assert.equal(calls,3);
+ assert.equal((await publicationResults({...args,row:{...row,externalId:'-100124:7'}})).status,'unavailable');assert.equal(calls,3);
+ const unpinned=await publicationResults({...args,row:{...row,externalId:'-100123:8'}});assert.equal(unpinned.receiptOnly,true);assert.equal(unpinned.text,null);
 });

@@ -122,7 +122,7 @@ const {ensure}=publicationEngine;
 
 // VP: only query provider IDs recovered from the authenticated business's dispatch ledger.
 const metric=n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:typeof n==='string'&&/^\d{1,18}$/.test(n)?n:null;
-async function publicationResults({row,business,pool,unseal,config,tenantId,request=fetch,grantFor=facebookGrant,igGrantFor=instagramGrant,networkGrant=additional.storedGrant}){
+async function publicationResults({row,business,pool,unseal,config,tenantId,request=fetch,grantFor=facebookGrant,igGrantFor=instagramGrant,networkGrant=additional.storedGrant,env=process.env}){
  const [platform,accountId]=row.target.split(':');
  const unavailable={status:'unavailable',metrics:{}};
  if(row.status!=='published'||!row.externalId||!business.accounts.some(a=>a.platform===platform&&a.accountId===accountId&&a.validity==='identity_verified'))return unavailable;
@@ -158,6 +158,8 @@ async function publicationResults({row,business,pool,unseal,config,tenantId,requ
    const d=await get('https://open.tiktokapis.com/v2/video/query/?fields=id,title,video_description,view_count,like_count,comment_count,share_count',g.accessToken,{filters:{video_ids:[externalId]}});
    const v=d.data?.videos?.[0];if(d.error?.code!=='ok'||d.data?.videos?.length!==1||v.id!==externalId)return unavailable;
    text=v.video_description;title=v.title;videoId=v.id;metrics={views:metric(v.view_count),likes:metric(v.like_count),comments:metric(v.comment_count),shares:metric(v.share_count)};
+  }else if(platform==='telegram'){
+   return await additional.telegramPublicationRead({...args,externalId,env},{request,loadGrant:networkGrant});
   }else return unavailable;
   return {status:'verified',metrics,text:typeof text==='string'?text.slice(0,5000):null,title:typeof title==='string'?title.slice(0,500):null,videoId,checkedAt:new Date().toISOString()};
  }catch{return unavailable}
@@ -200,7 +202,7 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
    const pool=app.locals.vspQaPool;await ensure(pool);
    const q=await pool.query("SELECT target,status,external_id AS \"externalId\" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND media_id=$4 AND target=$5 AND external_id=$6 AND status='published' LIMIT 1",[...scope(req),b.mediaId,b.target,b.externalId]);
    if(!q.rows.length)return stageFail(res,404,'publication_results','PUBLICATION_NOT_FOUND');
-   const result=await publicationResults({row:q.rows[0],business,pool,unseal,config:config?.(),tenantId:req.cp16.tenantId,grantFor,igGrantFor});
+   const result=await publicationResults({row:q.rows[0],business,pool,unseal,config:config?.(),tenantId:req.cp16.tenantId,grantFor,igGrantFor,env});
    return res.set('Cache-Control','no-store').json({ok:true,...result});
   }catch{return stageFail(res,503,'publication_results','RESULTS_UNAVAILABLE')}
  });

@@ -55,6 +55,25 @@ async function telegramRead(token,method,body,request=fetch){
  if(!r.ok||d?.ok!==true||!d.result)throw error('TELEGRAM_CHANNEL_UNCONFIRMED');
  return d.result;
 }
+// VP08: read-only channel authority; a historical send receipt is not a live view count.
+async function telegramPublicationRead(args,{request=fetch,loadGrant=storedGrant}={}){
+ const {target,externalId,env=process.env}=args;
+ const m=/^(-[1-9]\d{0,19}):([1-9]\d{0,15})$/.exec(externalId||'');
+ if(!m||!Number.isSafeInteger(Number(m[2])))throw error('TELEGRAM_PUBLICATION_UNCONFIRMED');
+ const grant=await loadGrant(args);
+ const chatId=telegramDestination({...args,env,accountId:grant.accountId});
+ if(grant.platform!=='telegram'||target!=='telegram:'+grant.accountId||chatId!==m[1]||!Number.isSafeInteger(Number(grant.accountId)))throw error('TELEGRAM_CHANNEL_UNCONFIRMED');
+ const [bot,chat,member]=await Promise.all([
+  telegramRead(grant.accessToken,'getMe',{},request),
+  telegramRead(grant.accessToken,'getChat',{chat_id:chatId},request),
+  telegramRead(grant.accessToken,'getChatMember',{chat_id:chatId,user_id:Number(grant.accountId)},request)
+ ]);
+ if(bot.is_bot!==true||String(bot.id)!==grant.accountId||String(chat.id)!==chatId||chat.type!=='channel'||String(member.user?.id)!==grant.accountId||member.status!=='administrator')throw error('TELEGRAM_CHANNEL_UNCONFIRMED');
+ // Bot API can return the pinned message via getChat, but not arbitrary posts.
+ const p=chat.pinned_message;
+ const exact=p&&String(p.chat?.id)===chatId&&String(p.message_id)===m[2];
+ return {status:'verified',metrics:{views:null,reactions:null},text:exact?(typeof p.caption==='string'?p.caption:typeof p.text==='string'?p.text:null):null,receiptOnly:!exact,checkedAt:new Date().toISOString()};
+}
 async function preflight(args){
  const {b,item,target,env=process.env,request=fetch}=args;
  if(!supports(b,item,target,env))throw error('PROVIDER_OR_FORMAT_NOT_ENABLED');
@@ -161,4 +180,4 @@ async function sendWhatsapp({grant,item,request=fetch}){
 }
 
 const send=args=>args.grant.platform==='youtube'?sendYoutube(args):args.grant.platform==='telegram'?sendTelegram(args):Promise.resolve(uncertain('PROVIDER_OR_FORMAT_NOT_ENABLED'));
-module.exports={enabled,supports,bytes,storedGrant,preflight,send,sendYoutube,sendTelegram,telegramDestination,whatsappReadiness,whatsappGrant,whatsappBinding,whatsappPreflight,sendWhatsapp};
+module.exports={enabled,supports,bytes,storedGrant,preflight,send,sendYoutube,sendTelegram,telegramDestination,telegramPublicationRead,whatsappReadiness,whatsappGrant,whatsappBinding,whatsappPreflight,sendWhatsapp};
