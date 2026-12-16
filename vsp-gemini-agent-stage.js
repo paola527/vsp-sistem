@@ -68,30 +68,15 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     const selection=splitStyledIdea(idea);
     const originalIdea=selection.idea.trim();
     if(!originalIdea)throw Object.assign(new Error('INVALID_FLYER_INPUT'),{status:400});
-    // Visual direction is creative guidance; the user's idea is the authority.
-    const instructions={
-      'Fotografía hiperrealista':'Fotografía hiperrealista: calidad fotográfica profesional, microtexturas auténticas, detalle y realismo óptico.',
-      'Elegante y minimalista':'Diseño elegante y minimalista: espacio negativo, equilibrio y jerarquía visual refinada.',
-      'Publicitario moderno':'Diseño publicitario moderno: alto impacto, composición comercial y tipografía contemporánea.',
-      'Ilustración artística':'Ilustración artística: tratamiento gráfico expresivo, formas, líneas, color y textura.',
-      'Caricatura':'Caricatura: proporciones exageradas controladas, rasgos expresivos y estilo gráfico.',
-      'Lifestyle cinematográfico':'EV-01. Fotografía comercial cinematográfica: narrativa visual, iluminación expresiva y profundidad óptica.',
-      'Lifestyle natural HD':'EV-02. Commercial Lifestyle Photography: fotografía comercial natural, luz suave, colores reales y nitidez profesional.',
-      'Publicidad Vintage Retro':'EV-03. Vintage Advertising Poster: estética gráfica retro, ilustración comercial clásica y composición nostálgica.',
-      'Publicidad minimalista premium':'EV-04. Minimalist Commercial Design: producto protagonista, composición equilibrada, espacio negativo y acabado premium.'
-    };
-    const visualDirection=selection.visualStyle?selection.visualStyle+' — '+instructions[selection.visualStyle]:'Automático: interpreta la idea y elige la dirección artística apropiada.';
     const parts=[];
     for(const reference of [sourceImage,photo].filter(Boolean)){
       const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(reference);
       if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
-    parts.push({text:(sourceImage?'Edita el diseño de referencia conforme a la idea actual, conservando lo que el usuario no pide cambiar. ':'Interpreta creativamente la idea y desarrolla un diseño publicitario profesional. ')+
-      (photo?'La última imagen adjunta es una referencia del usuario. ':'')+
-      (identity.color||identity.style?'Preferencias de marca: '+JSON.stringify({paleta:identity.color||'automática',estilo:identity.style||'automático'})+'. ':'')+
-      (identity.logo?'El logotipo configurado se incorpora al diseño después de la generación. ':'')+
-      'Proporción: '+aspectRatio+'.\nDirección artística: '+visualDirection+'.\nIDEA DEL USUARIO:\n'+originalIdea+'\nRespeta la idea y el estilo seleccionado. Tienes libertad creativa para la composición, iluminación, escenarios y recursos visuales. No añadas textos no solicitados.'});
+    parts.push({text:(sourceImage?'Edita la imagen de referencia conservando lo que no se pide cambiar. ':'Desarrolla creativamente la idea como diseño publicitario profesional. ')+
+      'Idea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\n':'')+
+      'Proporción: '+aspectRatio+'. No añadas textos no solicitados.'});
     const classifier='original';
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
