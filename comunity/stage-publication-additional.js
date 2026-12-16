@@ -1,6 +1,6 @@
 'use strict';
 // PI-C05: reuse existing encrypted network grants. Explicit STAGE switches; no public send by default.
-const {randomBytes}=require('node:crypto');
+const {randomBytes,createHash}=require('node:crypto');
 const {bound,providers}=require('./stage-provider-connections');
 const uploadScope='https://www.googleapis.com/auth/youtube.upload';
 const error=code=>Object.assign(Error(code),{code});
@@ -14,6 +14,7 @@ function bytes(item,kind){
 }
 function supports(b,item,target,env=process.env){
  const p=target.split(':')[0];
+ if(p==='whatsapp')return enabled(p,env)&&b.privacy==='PRIVATE_MESSAGE'&&b.consent===true&&b.text===''&&['post','video'].includes(b.type)&&['image','video'].includes(item.type);
  if(!['youtube','telegram'].includes(p)||!enabled(p,env)||b.privacy!=='PUBLIC')return false;
  return p==='youtube'?item.type==='video'&&['post','video','reel'].includes(b.type):(['post','video'].includes(b.type)&&['image','video'].includes(item.type));
 }
@@ -77,6 +78,7 @@ async function telegramPublicationRead(args,{request=fetch,loadGrant=storedGrant
 async function preflight(args){
  const {b,item,target,env=process.env,request=fetch}=args;
  if(!supports(b,item,target,env))throw error('PROVIDER_OR_FORMAT_NOT_ENABLED');
+ if(target.startsWith('whatsapp:'))return whatsappPreflight(args);
  const grant=await storedGrant(args),p=grant.platform;
  if(p==='youtube'){
   bytes(item,'video');
@@ -135,6 +137,7 @@ async function sendTelegram({grant,item,text,request=fetch}){
 // CM06: only approved, media-header templates to an explicitly opted-in test recipient.
 // WABA ID is NOT the sender phone-number ID. Resolve and verify both before sending.
 const waRoot='https://graph.facebook.com/v27.0/';
+const businessKey=args=>[String(args.business.brandId),args.business.key];
 function whatsappBinding({env=process.env,tenantId,business,accountId,recipient}){
  if(!enabled('whatsapp',env)||typeof recipient!=='string'||!/^[1-9]\d{6,14}$/.test(recipient))throw error('WHATSAPP_RECIPIENT_CONSENT_REQUIRED');
  let rows;try{rows=JSON.parse(env.VSP_WHATSAPP_TEST_RECIPIENT_BINDINGS||'[]')}catch{throw error('WHATSAPP_RECIPIENT_CONSENT_REQUIRED')}
@@ -160,7 +163,7 @@ async function whatsappPreflight(args,deps={}){
  const parts=approved[0]?.components;
  // This first supported contract deliberately excludes dynamic text and buttons.
  if(approved.length!==1||!Array.isArray(parts)||parts.filter(x=>x.type==='HEADER'&&x.format===item.type.toUpperCase()).length!==1||parts.filter(x=>x.type==='BODY').length!==1||parts.some(x=>!['HEADER','BODY','FOOTER'].includes(x.type)||String(x.text||'').includes('{{')))throw error('WHATSAPP_TEMPLATE_REQUIRED');
- return {...grant,phoneId:binding.phoneId,recipient:binding.recipient,template:binding.template,language:binding.language,destination:'WhatsApp '+binding.recipient.slice(-4),confirmation:[binding.phoneId,binding.recipient,binding.template,binding.language].join('|')};
+ return {...grant,phoneId:binding.phoneId,recipient:binding.recipient,template:binding.template,language:binding.language,destination:'WhatsApp '+binding.recipient.slice(-4),confirmation:createHash('sha256').update(JSON.stringify([args.tenantId,businessKey(args),grant.accountId,binding.phoneId,binding.recipient,binding.template,binding.language,binding.consentReference,binding.expiresAt])).digest('hex')};
 }
 async function sendWhatsapp({grant,item,request=fetch}){
  const media=bytes(item,item.type),form=new FormData();
@@ -179,5 +182,5 @@ async function sendWhatsapp({grant,item,request=fetch}){
  }catch{return uncertain('PROVIDER_RESPONSE_UNCERTAIN')}
 }
 
-const send=args=>args.grant.platform==='youtube'?sendYoutube(args):args.grant.platform==='telegram'?sendTelegram(args):Promise.resolve(uncertain('PROVIDER_OR_FORMAT_NOT_ENABLED'));
+const send=args=>args.grant.platform==='youtube'?sendYoutube(args):args.grant.platform==='telegram'?sendTelegram(args):args.grant.platform==='whatsapp'?sendWhatsapp(args):Promise.resolve(uncertain('PROVIDER_OR_FORMAT_NOT_ENABLED'));
 module.exports={enabled,supports,bytes,storedGrant,preflight,send,sendYoutube,sendTelegram,telegramDestination,telegramPublicationRead,whatsappReadiness,whatsappGrant,whatsappBinding,whatsappPreflight,sendWhatsapp};

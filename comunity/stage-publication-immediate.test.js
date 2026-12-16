@@ -183,3 +183,27 @@ test('META-ORG C11 converts gallery image and only stores encrypted delivery aft
  const src=require('node:fs').readFileSync(require.resolve('../vsp-stage-unified-wiring'),'utf8');
  assert.match(src,/stage-publication-immediate'\)\.mount\(\{app,cp16,parse,call,stageFail,unseal,seal,config:/);
 });
+
+test('VP09 private WhatsApp dispatch requires a single verified destination and explicit template contract',()=>{
+ const {validate,supported}=require('./stage-publication-immediate');
+ const wa={accounts:[{platform:'whatsapp',accountId:'123',validity:'identity_verified'}]};
+ const b={...body,text:'',targets:['whatsapp:123'],privacy:'PRIVATE_MESSAGE',recipient:'5219991234567'};
+ const env={RENDER_SERVICE_ID:'srv-dc9a6qk9v7es739nugag',VSP_WHATSAPP_POSTING_MODE:'stage'};
+ assert.equal(validate(b,wa),null);
+ for(const x of [{privacy:'PUBLIC'},{recipient:'invalid'},{text:'Texto no admitido'}])assert.equal(validate({...b,...x},wa),'WHATSAPP_PRIVATE_TEMPLATE_REQUIRED');
+ assert.equal(supported(b,{type:'image'},b.targets[0],{}),false);
+ assert.equal(supported(b,{type:'image'},b.targets[0],env),true);
+});
+test('VP09 private message acceptance is persisted as submitted, not published, and cannot be replayed',async()=>{
+ const {dispatch}=require('./stage-publication-engine');
+ let stored=null,sends=0;
+ const pool={query:async(sql,args)=>{
+  if(sql.startsWith('INSERT')){if(stored)return {rows:[]};assert.equal(args[7],'456');stored={status:'sending'};return {rows:[stored]};}
+  if(sql.startsWith('SELECT'))return {rows:[stored]};
+  if(sql.startsWith('UPDATE')){stored={status:args[5],externalId:args[6],code:args[7]};return {rowCount:1,rows:[]};}
+  return {rows:[]};
+ }};
+ const arg={pool,scope:['1','2','whatsapp:123'],b:{mediaId:'7',text:'',type:'post',privacy:'PRIVATE_MESSAGE'},item:{url:'data:image/jpeg;base64,AAAA'},target:'whatsapp:123',grant:{platform:'whatsapp',accountId:'123',phoneId:'456',confirmation:'verified'},send:async()=>{sends++;return {status:'submitted',submissionId:'wamid.test'}}};
+ assert.equal((await dispatch(arg)).status,'submitted');assert.equal(stored.externalId,'wamid.test');
+ assert.equal((await dispatch(arg)).replayed,true);assert.equal(sends,1);
+});

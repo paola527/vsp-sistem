@@ -21,7 +21,7 @@ const option = (v,label,current) => `<option value="${esc(v)}"${String(v)===Stri
 const options = (pairs,current) => pairs.map(([v,l])=>option(v,l,current)).join('');
 const numbers = (start,count,value) => Array.from({length:count},(_,i)=>option(i+start,pad(i+start),value)).join('');
 const media = (s,p) => (s.items||[]).find(it=>String(it.id)===p.mediaId);
-const destinations = s => (s.accounts||[]).filter(a=>networks.includes(a.platform));
+const destinations = s => (s.accounts||[]).filter(a=>networks.includes(a.platform)||a.platform==='whatsapp'&&a.validity==='identity_verified');
 const destinationKey = a => a.platform+':'+a.accountId;
 const label = a => labels[a.platform]+' · '+a.name;
 const choice = (field,title,opts) => `<label>${title}<select data-pfield="${field}">${opts}</select></label>`;
@@ -50,7 +50,7 @@ function initialize(s) {
     const available=destinations(s);
     p.targets=s.intent==='publish'?[]:available.filter(a=>s.studio?.targets?.includes(a.platform) &&
       available.filter(x=>x.platform===a.platform).length===1).map(destinationKey);
-    if(s.intent==='publish'){p.immediateConsent=false;p.immediateResult=null;p.immediatePrivacy='';p.youtubeAudience='';p.text='';}
+    if(s.intent==='publish'){p.immediateConsent=false;p.immediateResult=null;p.immediatePrivacy='';p.youtubeAudience='';p.whatsappRecipient='';p.text='';}
     s.intent = null;
   }
   if (!media(s,p)) p.mediaId='';
@@ -203,7 +203,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
     const net=previewNetworks[v.platform];if(!net)return '';
     const result=results.get(key(v)),metrics=verifiedPreviewMetrics(result),providerText=result?.status==='verified'&&typeof result.text==='string';
     const picture=url?(currentItem.type==='video'?'<video controls playsinline preload="none" class="vp-media" src="'+esc(url)+'"></video>':'<img alt="Contenido de galería" class="vp-media" src="'+esc(url)+'">'):'<small>Contenido de galería no disponible.</small>';
-    return '<article class="box stack vp-slide"><div class="vp-platform vp-'+v.platform+'"><strong>'+esc(previewLabel(v.platform))+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small>'+((v.published||v.receipt)&&v.externalId?'<small>Identificador del proveedor: '+esc(v.externalId)+'</small>':'')+(verifiedProviderTitle(result)?'<strong>'+esc(verifiedProviderTitle(result))+'</strong>':'')+'<p class="vp-caption">'+esc(providerText?result.text:v.text||'')+'</p>'+(result?.receiptOnly===true?'<small>Registro de envío y canal verificados; contenido original no disponible.</small>':'')+''+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row vp-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(result?.messageStatus||(v.receipt?'Aceptado por Meta · entrega no confirmada':v.status))+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
+    return '<article class="box stack vp-slide"><div class="vp-platform vp-'+v.platform+'"><strong>'+esc(previewLabel(v.platform))+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small>'+((v.published||v.receipt)&&v.externalId?'<small>Identificador del proveedor: '+esc(v.externalId)+'</small>':'')+(verifiedProviderTitle(result)?'<strong>'+esc(verifiedProviderTitle(result))+'</strong>':'')+'<p class="vp-caption">'+esc(providerText?result.text:v.text||'')+'</p>'+(result?.receiptOnly===true?'<small>'+(v.platform==='whatsapp'?'Registro de mensaje privado; contenido original no disponible.':'Registro de envío y canal verificados; contenido original no disponible.')+'</small>':'')+''+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row vp-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(result?.messageStatus||(v.receipt?'Aceptado por Meta · entrega no confirmada':v.status))+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
    }).join('')+'</div>'+
    (!slides.length&&!loading?'<p>No hay registros o destinos autorizados para esta modalidad.</p>':'')+
    '<div class="row vp-between"><button type="button" data-preview-prev>‹ Anterior</button><span data-preview-count aria-live="polite">'+(slides.length?index+1:0)+' / '+slides.length+'</span><button type="button" data-preview-next>Siguiente ›</button></div>'+
@@ -274,14 +274,15 @@ function composer(s,p) {
 function immediateControls(s,p){
   const rows=p.immediateResult?.targets||[];
   return `<label><input type="checkbox" data-immediate-consent ${p.immediateConsent?'checked':''}> Confirmo el contenido y los destinos seleccionados para revisar sus permisos.</label>
-    ${choice('immediatePrivacy','Privacidad',options([['','Selecciona privacidad'],['PUBLIC','Pública'],['SELF_ONLY','Solo yo (TikTok Sandbox)']],p.immediatePrivacy||''))}
+    ${choice('immediatePrivacy','Privacidad',options([['','Selecciona privacidad'],['PUBLIC','Pública'],['SELF_ONLY','Solo yo (TikTok Sandbox)'],['PRIVATE_MESSAGE','Mensaje privado (WhatsApp)']],p.immediatePrivacy||''))}
+    ${p.targets.some(t=>t.startsWith('whatsapp:'))?field(p,'whatsappRecipient','Número autorizado (código de país, solo dígitos)','inputmode="numeric" autocomplete="off" maxlength="15"')+'<p class="muted">WhatsApp: selecciona únicamente este destino. Se utiliza una plantilla aprobada con imagen o video; deja vacío el texto de publicación. Se requiere consentimiento vigente del destinatario.</p>':''}
     ${p.targets.some(t=>t.startsWith('youtube:'))?choice('youtubeAudience','¿El video está creado para niños?',options([['','Selecciona público'],['yes','Sí'],['no','No']],p.youtubeAudience||'')):''}
     <button type="button" data-action="pa-check-immediate" ${s.active?.brandId&&!p.immediateChecking?'':'disabled'}>Revisar publicación inmediata</button>
     ${rows.some(r=>r.target.startsWith('facebook:')&&['META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED'].includes(r.code))?`<button type="button" data-action="pa-meta-permission" ${p.immediateChecking?'disabled':''}>Autorizar publicación en Facebook</button>`:''}
     ${p.targets.filter(t=>t.startsWith('instagram:')).map(t=>`<button type="button" data-action="pa-meta-permission-ig" data-account="${esc(t.slice(10))}" ${p.immediateChecking?'disabled':''}>Autorizar publicación en Instagram</button>`).join('')}
     <button class="primary" type="button" data-action="pa-send-immediate" ${p.immediateResult?.dispatchEnabled&&!p.immediateChecking?'':'disabled'}>Publicar ahora</button>
     <p class="muted" role="status">${p.immediateChecking?'Verificando contenido y destinos…':p.immediateResult?.dispatchEnabled?'Permiso comprobado. Confirma para enviar a las redes habilitadas.':'Consulta los permisos antes de enviar. Los destinos requieren autorización y formato compatible.'}</p>
-    ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)}${r.destination?' · '+esc(r.destination):''} · ${esc(r.externalId?'Publicado · '+r.externalId:({META_REAUTHORIZE:'Falta autorización de publicación en Facebook.',INSTAGRAM_REAUTHORIZE:'Falta autorización de publicación en Instagram.',INSTAGRAM_MEDIA_NOT_VERIFIED:'La imagen necesita una URL HTTPS compatible con Instagram.',INSTAGRAM_POSTING_DISABLED:'El envío a Instagram aún no está habilitado.'}[r.code]||r.code||r.status))}</li>`).join('')}</ul>`:''}`;
+    ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)}${r.destination?' · '+esc(r.destination):''} · ${esc(r.externalId?(r.status==='submitted'?'Aceptado por Meta · entrega no confirmada · ':'Publicado · ')+r.externalId:({META_REAUTHORIZE:'Falta autorización de publicación en Facebook.',INSTAGRAM_REAUTHORIZE:'Falta autorización de publicación en Instagram.',INSTAGRAM_MEDIA_NOT_VERIFIED:'La imagen necesita una URL HTTPS compatible con Instagram.',INSTAGRAM_POSTING_DISABLED:'El envío a Instagram aún no está habilitado.'}[r.code]||r.code||r.status))}</li>`).join('')}</ul>`:''}`;
 }
 function scheduleRecords(p){
  const rows=p.publicationRows||[];
@@ -404,7 +405,7 @@ export function bindPautar(root,s,ctx) {
       if(!r.ok||!d.ok)throw Error(d.code==='INVALID_SCHEDULE_TIME'?'Elige una fecha futura y válida.':d.code==='CHANNEL_REQUIRED'?'El destino ya no está autorizado.':d.code==='MEDIA_FORMAT_INVALID'?'El formato no es compatible.':d.code==='SCHEDULE_DUPLICATE'?'Ya existe una programación idéntica.':'No se confirmó la programación. Vuelve a intentar.');
       return d;
     };
-    const payloadImmediate=()=>({mediaId:p.mediaId,type:p.type,text:p.text.trim(),targets:[...p.targets],consent:p.immediateConsent===true,privacy:p.immediatePrivacy||'',...(p.targets.some(t=>t.startsWith('youtube:'))?{youtubeAudience:p.youtubeAudience||''}:{})});
+    const payloadImmediate=()=>({mediaId:p.mediaId,type:p.type,text:p.text.trim(),targets:[...p.targets],consent:p.immediateConsent===true,privacy:p.immediatePrivacy||'',...(p.targets.some(t=>t.startsWith('whatsapp:'))?{recipient:p.whatsappRecipient||''}:{}),...(p.targets.some(t=>t.startsWith('youtube:'))?{youtubeAudience:p.youtubeAudience||''}:{})});
     const immediateApi=async(suffix='',body)=>{
       const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-immediate'+suffix;
       const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-cp-business':business.key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(60000)});
@@ -436,7 +437,7 @@ export function bindPautar(root,s,ctx) {
       if(p.immediateChecking||!p.immediateConsent||!p.immediateResult?.dispatchEnabled)return;
       const payload=payloadImmediate();
       if(p.immediateSignature!==JSON.stringify(payload))return ctx.notice('Revisa nuevamente la publicación.');
-      if(!confirm('¿Publicar ahora en los destinos autorizados? La publicación será pública.'))return;
+      if(!confirm(payload.privacy==='PRIVATE_MESSAGE'?'¿Enviar el mensaje privado con la plantilla aprobada al número autorizado seleccionado?':'¿Publicar ahora en los destinos autorizados? La publicación será pública.'))return;
       p.immediateChecking=true;redraw();
       try{const result=await immediateApi('/send',{...payload,sendConsent:true,confirmedDestinations:Object.fromEntries((p.immediateResult?.targets||[]).filter(r=>r.destinationConfirmation).map(r=>[r.target,r.destinationConfirmation]))});
        if(alive()){p.immediateResult=result;p.immediateHistoryState=null;ctx.notice(result.published?'Publicación confirmada.':'Consulta el resultado individual de cada destino.');}}
@@ -515,7 +516,7 @@ export function bindPautar(root,s,ctx) {
     const key=input.dataset.pfield;
     input.oninput=()=>{
       if (key!=='date') p[key]=input.value;
-      if(p.view!=='schedule'&&['text','mediaId','immediatePrivacy','youtubeAudience'].includes(key)){p.immediateConsent=false;invalidateImmediate();if(consent)consent.checked=false;}
+      if(p.view!=='schedule'&&['text','mediaId','immediatePrivacy','youtubeAudience','whatsappRecipient'].includes(key)){p.immediateConsent=false;invalidateImmediate();if(consent)consent.checked=false;}
       if (key==='budget'||key==='days') el.querySelector('[data-ptotal]').textContent=estimate(p);
     };
     input.onchange=()=>{

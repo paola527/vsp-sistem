@@ -39,6 +39,7 @@ function validate(body,business){
  if(!body||typeof body.mediaId!=='string'||!id.test(body.mediaId)||typeof body.text!=='string'||body.text.length>2200||!['post','story','reel','video'].includes(body.type)||body.consent!==true||!Array.isArray(body.targets)||!body.targets.length||body.targets.length>12||new Set(body.targets).size!==body.targets.length)return 'INVALID_PUBLICATION';
  const authorized=(business.accounts||[]).filter(a=>a.validity==='identity_verified').map(a=>a.platform+':'+a.accountId);
  if(body.targets.some(t=>typeof t!=='string'||!authorized.includes(t)))return 'CHANNEL_REQUIRED';
+ if(body.targets.some(t=>t.startsWith('whatsapp:'))&&(body.targets.length!==1||body.privacy!=='PRIVATE_MESSAGE'||body.text.trim()!==''||!['post','video'].includes(body.type)||typeof body.recipient!=='string'||!/^[1-9]\d{6,14}$/.test(body.recipient)))return 'WHATSAPP_PRIVATE_TEMPLATE_REQUIRED';
  if(body.targets.some(t=>t.startsWith('tiktok:'))&&body.privacy!=='SELF_ONLY')return 'TIKTOK_SANDBOX_PRIVACY_REQUIRED';
  return null;
 }
@@ -174,7 +175,8 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
   const b=req.body,business=req.cp16.business;
   const invalid=validate(b,business);
   if(invalid)return fail(invalid==='CHANNEL_REQUIRED'?403:400,invalid);
-  if(write&&(b.sendConsent!==true||b.privacy!=='PUBLIC'))return fail(400,'SEND_CONSENT_REQUIRED');
+  if(b.privacy==='PRIVATE_MESSAGE'&&!b.targets.every(t=>t.startsWith('whatsapp:')))return fail(400,'WHATSAPP_PRIVATE_TEMPLATE_REQUIRED');
+  if(write&&(b.sendConsent!==true||!['PUBLIC','PRIVATE_MESSAGE'].includes(b.privacy)||b.privacy==='PRIVATE_MESSAGE'&&!b.targets.every(t=>t.startsWith('whatsapp:'))))return fail(400,'SEND_CONSENT_REQUIRED');
   try{
    const source=await call('comunity',{operation:'cp16_source',session:parse(req).session,tenantId:req.cp16.tenantId,brandId:business.brandId,businessKey:business.key,mediaId:b.mediaId});
    if(source.status!==200||source.data?.ok!==true)return fail([403,404].includes(source.status)?source.status:503,'MEDIA_UNAVAILABLE');
@@ -184,10 +186,10 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
    for(const target of b.targets){
     if(!supported(b,item,target,env)){targets.push({target,status:'blocked',code:target.startsWith('instagram:')&&b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'?'INSTAGRAM_POSTING_DISABLED':'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
     let grant,prepared;
-    const ig=target.startsWith('instagram:'),other=additional.supports(b,item,target,env);
-    try{if(other){grant=await additional.preflight({pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env});if(write&&target.startsWith('telegram:')&&b.confirmedDestinations?.[target]!==grant.chatId+'|'+grant.destination)throw code('TELEGRAM_DESTINATION_CHANGED');}else{if(!ig)image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});if(ig)prepared=await prepareInstagramMedia(item,env);}}
-    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED','NETWORK_REAUTHORIZE','CHANNEL_REQUIRED','YOUTUBE_UPLOAD_SCOPE_REQUIRED','YOUTUBE_AUDIENCE_REQUIRED','YOUTUBE_TITLE_INVALID','YOUTUBE_CHANNEL_UNCONFIRMED','TELEGRAM_CAPTION_TOO_LONG','TELEGRAM_CHANNEL_REQUIRED','TELEGRAM_CHANNEL_UNCONFIRMED','TELEGRAM_DESTINATION_CHANGED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
-    if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED',...(other?{destination:grant.destination,...(grant.chatId?{destinationConfirmation:grant.chatId+'|'+grant.destination}:{})}:{})});continue;}
+    const ig=target.startsWith('instagram:'),wa=target.startsWith('whatsapp:'),other=additional.supports(b,item,target,env);
+    try{if(other){grant=await additional.preflight({pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env});if(write&&wa&&b.confirmedDestinations?.[target]!==grant.confirmation)throw code('WHATSAPP_DESTINATION_CHANGED');if(write&&target.startsWith('telegram:')&&b.confirmedDestinations?.[target]!==grant.chatId+'|'+grant.destination)throw code('TELEGRAM_DESTINATION_CHANGED');}else{if(!ig)image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});if(ig)prepared=await prepareInstagramMedia(item,env);}}
+    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED','NETWORK_REAUTHORIZE','CHANNEL_REQUIRED','YOUTUBE_UPLOAD_SCOPE_REQUIRED','YOUTUBE_AUDIENCE_REQUIRED','YOUTUBE_TITLE_INVALID','YOUTUBE_CHANNEL_UNCONFIRMED','TELEGRAM_CAPTION_TOO_LONG','TELEGRAM_CHANNEL_REQUIRED','TELEGRAM_CHANNEL_UNCONFIRMED','TELEGRAM_DESTINATION_CHANGED','WHATSAPP_DESTINATION_CHANGED','WHATSAPP_RECIPIENT_CONSENT_REQUIRED','WHATSAPP_REAUTHORIZE','WHATSAPP_PHONE_UNCONFIRMED','WHATSAPP_TEMPLATE_REQUIRED','WHATSAPP_AUTHORITY_UNCONFIRMED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
+    if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED',...(other?{destination:grant.destination,...(wa?{destinationConfirmation:grant.confirmation}:grant.chatId?{destinationConfirmation:grant.chatId+'|'+grant.destination}:{})}:{})});continue;}
     try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:other?additional.send:ig?async args=>igSend({...args,item:await deliverInstagramMedia({prepared,item:args.item,pool,seal,env,store:storeMedia}),env}):send}));}
     catch{targets.push({target,status:'uncertain',code:'RECORD_UNCONFIRMED'});}
    }
