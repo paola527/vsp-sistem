@@ -124,7 +124,21 @@ function preservesPageScopes(previous,next,pageId,igId){
   const effective=(d,scope)=>Array.isArray(d?.scopes)&&d.scopes.includes(scope)&&
     !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(scope.startsWith('instagram_')&&igId?igId:pageId)));
   return Array.isArray(previous?.scopes)&&Array.isArray(next?.scopes)&&
-    previous.scopes.every(scope=>!effective(previous,scope)||effective(next,scope));
+    previous.scopes.every(scope=>{
+      // Facebook reauthorization need not query Instagram inventory. Without an
+      // authoritative Instagram ID, conservatively preserve every prior grant target.
+      if(scope.startsWith('instagram_')&&!igId){
+        if(!next.scopes.includes(scope))return false;
+        const targets=d=>(Array.isArray(d.granular_scopes)?d.granular_scopes:[])
+          .filter(s=>s.scope===scope&&Array.isArray(s.target_ids)).map(s=>s.target_ids);
+        const oldTargets=targets(previous),newTargets=targets(next);
+        if(!newTargets.length)return true;
+        if(!oldTargets.length)return false;
+        return oldTargets[0].filter(id=>oldTargets.every(ids=>ids.includes(id)))
+          .every(id=>newTargets.every(ids=>ids.includes(id)));
+      }
+      return !effective(previous,scope)||effective(next,scope);
+    });
 }
 // A bounded STAGE-only, read-only check. The log contains counts, never IDs, URLs, tokens or provider bodies.
 async function auditStored({pool,unseal,config}){
