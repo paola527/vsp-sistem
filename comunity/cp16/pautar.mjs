@@ -153,8 +153,10 @@ const previewNetworks={
  telegram:{color:'#229ED9',metrics:{views:'Visualizaciones',reactions:'Reacciones'},actions:'Reacciones · Compartir'},
  whatsapp:{color:'#128C7E',metrics:{sent:'Enviados',delivered:'Entregados',read:'Leídos'},actions:'Mensaje privado'}
 };
+const previewDestinations=s=>(s.accounts||[]).filter(a=>Object.hasOwn(previewNetworks,a.platform)&&(!a.validity||a.validity==='identity_verified'));
+const previewLabel=p=>p==='whatsapp'?'WhatsApp Business':labels[p]||p;
 export function previewSlides(s,p,row=null){
- const source=row||p, allowed=new Map(destinations(s).map(a=>[destinationKey(a),a]));
+ const source=row||p, allowed=new Map(previewDestinations(s).map(a=>[destinationKey(a),a]));
  return (source.targets||[]).filter(t=>allowed.has(t)).map(target=>{
   const a=allowed.get(target);
   return {target,platform:a.platform,name:a.name,text:source.text||'',type:source.type,
@@ -163,7 +165,7 @@ export function previewSlides(s,p,row=null){
  });
 }
 export function publishedPreviewSlides(s,rows,id){
- const allowed=new Map(destinations(s).map(a=>[destinationKey(a),a]));
+ const allowed=new Map(previewDestinations(s).map(a=>[destinationKey(a),a]));
  return (rows||[]).filter(r=>String(r.mediaId)===String(id)&&allowed.has(r.target)).map(r=>{
   const a=allowed.get(r.target);
   return {target:r.target,platform:a.platform,name:a.name,text:'',type:'',externalId:r.externalId,mediaId:String(r.mediaId),createdAt:r.createdAt,
@@ -174,34 +176,34 @@ export function publishedPreviewSlides(s,rows,id){
 function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResults,alive,loadItem,initialRow}){
  const d=document.createElement('dialog');d.setAttribute('aria-label','Vista previa y resultados');
  d.style.cssText='width:min(94vw,480px);max-height:90dvh;overflow:auto;border:0;border-radius:16px;padding:0;color:#202124;background:#fff;';
- let index=0,mode=initialMode,revision=0,closed=false,history=null,schedules=null,selected=initialRow||null,currentItem=item,slides=[],results=new Map(),loading=false;
+ let index=0,mode=initialMode,revision=0,closed=false,history=null,schedules=null,selected=initialRow?.id?initialRow:null,currentItem=item,slides=[],results=new Map(),loading=false;
  const usable=()=>!closed&&d.isConnected&&alive();
  const safeMedia=x=>x&&/^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(x.url||'')?x.url:'';
  const key=v=>JSON.stringify([v.target,v.externalId,v.createdAt]);
  const modes=[['now','Publicar ahora'],['scheduled','Programadas'],['published','Publicadas']];
- const entries=()=>mode==='scheduled'?(selected?[selected]:schedules||[]):[];
+ let loadError=false;
  function draw(){
   if(!usable())return;
   const url=safeMedia(currentItem);
   d.innerHTML='<div style="padding:14px;background:#1f4f3b;color:#fff;display:flex;justify-content:space-between;align-items:center"><div><strong>COMUNITY VSP®</strong><div>Vista previa y resultados</div></div><button type="button" data-preview-close aria-label="Cerrar">✕</button></div>'+
    '<div style="padding:12px;display:grid;gap:10px"><div role="group" aria-label="Modalidad" style="display:flex;flex-wrap:wrap;gap:5px">'+modes.map(([m,l])=>'<button type="button" data-preview-mode="'+m+'" aria-pressed="'+(m===mode)+'" style="flex:1;'+(m===mode?'background:#1f4f3b;color:white;':'')+'">'+l+'</button>').join('')+'</div>'+
-   (mode==='scheduled'&&schedules?.length?'<label>Programación<select data-preview-schedule>'+schedules.map(r=>option(r.id,r.title+' · '+r.localTime,selected?.id)).join('')+'</select></label>':'')+
-   (loading?'<small role="status">Consultando registros…</small>':'')+
+   (mode==='scheduled'&&schedules?.length?'<label>Programación<select data-preview-schedule>'+(p.view==='schedule'&&String(p.mediaId)===String(item.id)?option('','Borrador actual',selected?.id||''):'')+schedules.map(r=>option(r.id,r.title+' · '+r.localTime,selected?.id)).join('')+'</select></label>':'')+
+   (loading?'<small role="status">Consultando registros…</small>':loadError?'<small role="alert">No se pudieron consultar los registros. Actualiza para reintentar.</small>':'')+
    '<div data-preview-track style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;overscroll-behavior-inline:contain">'+slides.map(v=>{
     const net=previewNetworks[v.platform];if(!net)return '';
     const result=results.get(key(v)),metrics=result?.metrics||{},providerText=result?.status==='verified'&&typeof result.text==='string';
     const picture=url?(currentItem.type==='video'?'<video controls playsinline preload="none" style="width:100%;max-height:34vh;object-fit:contain" src="'+esc(url)+'"></video>':'<img alt="Contenido de galería" style="width:100%;max-height:34vh;object-fit:contain" src="'+esc(url)+'">'):'<small>Contenido de galería no disponible.</small>';
-    return '<article class="box stack" style="box-sizing:border-box;flex:0 0 100%;min-width:0;scroll-snap-align:start;overflow:hidden"><div style="background:'+net.color+';color:white;padding:10px;border-radius:8px"><strong>'+esc(labels[v.platform]||v.platform)+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(providerText?result.text:v.text||'')+'</p>'+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row" style="justify-content:space-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(v.status)+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
+    return '<article class="box stack" style="box-sizing:border-box;flex:0 0 100%;min-width:0;scroll-snap-align:start;overflow:hidden"><div style="background:'+net.color+';color:white;padding:10px;border-radius:8px"><strong>'+esc(previewLabel(v.platform))+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(providerText?result.text:v.text||'')+'</p>'+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row" style="justify-content:space-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(v.status)+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
    }).join('')+'</div>'+
    (!slides.length&&!loading?'<p>No hay registros o destinos autorizados para esta modalidad.</p>':'')+
    '<div class="row" style="justify-content:space-between"><button type="button" data-preview-prev>‹ Anterior</button><span data-preview-count aria-live="polite">'+(slides.length?index+1:0)+' / '+slides.length+'</span><button type="button" data-preview-next>Siguiente ›</button></div>'+
    '<button type="button" data-preview-refresh>Actualizar resultados</button><small>Sin salir de VSP. No se envía ni modifica ninguna publicación desde esta ventana.</small></div>';
   const track=d.querySelector('[data-preview-track]');
-  const sync=()=>{if(!track.clientWidth)return;index=Math.max(0,Math.min(slides.length-1,Math.round(track.scrollLeft/(track.clientWidth+10))));d.querySelector('[data-preview-count]').textContent=(slides.length?index+1:0)+' / '+slides.length;};
+  const sync=()=>{if(!track.isConnected||!track.clientWidth)return;index=Math.max(0,Math.min(slides.length-1,Math.round(track.scrollLeft/(track.clientWidth+10))));d.querySelector('[data-preview-count]').textContent=(slides.length?index+1:0)+' / '+slides.length;};
   track.addEventListener('scroll',sync,{passive:true});track.scrollLeft=index*(track.clientWidth+10);
  }
  async function refresh(){
-  const rev=++revision;loading=true;results=new Map();index=0;slides=[];draw();
+  const rev=++revision;loading=true;loadError=false;results=new Map();index=0;slides=[];draw();
   try{
    if(mode==='published'){
     history=await loadHistory();if(!usable()||rev!==revision)return;
@@ -209,8 +211,11 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
    }else if(mode==='scheduled'){
     schedules=(await loadSchedules()).filter(r=>String(r.mediaId)===String(item.id));
     if(!usable()||rev!==revision)return;
-    selected=schedules.find(r=>r.id===selected?.id)||schedules[0]||null;
-    slides=selected?previewSlides(s,p,selected):[];currentItem=item;
+    selected=schedules.find(r=>r.id===selected?.id)||null;
+    if(!selected&&String(p.mediaId)===String(item.id)&&p.view==='schedule'){
+     let scheduledAt=null;try{scheduledAt=scheduledInstant(p.date,p.hour,p.minute,p.period,p.zone).scheduledAt}catch{}
+     slides=previewSlides(s,p).map(v=>({...v,scheduledAt,status:'Borrador de programación · sin guardar'}));
+    }else{selected=selected||schedules[0]||null;slides=selected?previewSlides(s,p,selected):[];}currentItem=item;
    }else{currentItem=item;slides=String(p.mediaId)===String(item.id)?previewSlides(s,p):[];}
    if(!usable()||rev!==revision)return;
    loading=false;draw();
@@ -224,7 +229,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
      results.set(key(v),result);draw();
     }
    }
-  }catch{if(usable()&&rev===revision){loading=false;draw();}}
+  }catch{if(usable()&&rev===revision){loading=false;loadError=true;draw();}}
  }
  d.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.hasAttribute('data-preview-close'))d.close();
@@ -237,7 +242,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
  });
  d.addEventListener('change',e=>{if(e.target.matches('[data-preview-schedule]')){selected=schedules?.find(r=>r.id===e.target.value)||null;void refresh();}});
  d.addEventListener('close',()=>{closed=true;revision++;d.remove()},{once:true});
- el.append(d);d.showModal();void refresh();
+ if(el.querySelector('dialog[data-vsp-preview]'))return;d.dataset.vspPreview='true';el.append(d);d.showModal();void refresh();
 }
 
 function composer(s,p) {
