@@ -163,15 +163,16 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  const express=require('express');
  const app=express();app.use(express.json({limit:'15mb'}));
  const base='/api/comunity/landing-creative',origin=process.env.RENDER_EXTERNAL_URL||'https://vsp-sistem-bridge-stage.onrender.com';
- let generations=0,failNext=false,failClaimOnce=true,seenSource=false,seenIdentity;
+ let generations=0,failNext=false,failClaimOnce=true,seenSource=false,seenInput,useCanvas=false;
  const sharp=require('sharp');
  const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
  require('./stage-guest-flyers').mountGuestFlyers({
-  app,pool,geminiRouter:{generateFlyerImage:async ({sourceImage,identity})=>{
-   seenIdentity=identity;
+  app,pool,geminiRouter:{generateFlyerImage:async (input)=>{
+   seenInput=input;
+   const {sourceImage}=input;
    generations++;if(sourceImage)seenSource=sourceImage===imageUrl;
    if(failNext){failNext=false;throw Error('provider failure')}
-   return {mimeType:'image/png',base64:identity?.logo?canvas.toString('base64'):imageUrl.split(',')[1]};
+   return {mimeType:'image/png',base64:useCanvas?canvas.toString('base64'):imageUrl.split(',')[1]};
   }},
   authenticate:(req,res,next)=>{
    if(req.get('x-test-auth')!=='owner')return res.sendStatus(401);
@@ -201,7 +202,9 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  const a=make();assert.equal((await req(cookie,'/generate',a)).body.remaining,2);
  assert.equal((await req(cookie,'/generate',a)).body.remaining,2);
  assert.equal(generations,2);
- assert.deepEqual(seenIdentity,{color:'#234c46',style:'Minimalista',logo:false});
+ assert.equal(seenInput.idea,a.idea);
+ assert.equal(seenInput.aspectRatio,a.aspectRatio);
+ assert.equal(Object.hasOwn(seenInput,'identity'),false);
  assert.equal((await req(other,'/generate',make(a.requestId))).status,404);
  const b=make(a.requestId);assert.equal((await req(cookie,'/generate',b)).body.remaining,1);
  assert.equal(seenSource,true);
@@ -211,8 +214,10 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  assert.equal(identity.status,200);assert.match(identity.body.kit.logo,/^data:image\/webp;base64,/);
  assert.deepEqual((await req(cookie)).body.kit,identity.body.kit);
  assert.deepEqual((await req(other)).body.kit,{});
- const c=make();const generated=await req(cookie,'/generate',c);assert.equal(generated.body.remaining,0);
- assert.deepEqual(seenIdentity,{color:'#123456',style:'Editorial',logo:true});
+ useCanvas=true;
+ const c={...make(),idea:'Oferta de prueba\nEstilo visual solicitado: Minimalista'};const generated=await req(cookie,'/generate',c);assert.equal(generated.body.remaining,0);
+ assert.equal(seenInput.idea,c.idea);
+ assert.equal(Object.hasOwn(seenInput,'identity'),false);
  const output=generated.body.pieces.find(p=>p.id===c.requestId).imageUrl;
  assert.deepEqual([...await sharp(Buffer.from(output.split(',')[1],'base64')).extract({left:517,top:542,width:1,height:1}).removeAlpha().raw().toBuffer()],[233,27,35]);
  assert.equal((await req(cookie,'/generate',make())).status,429);
