@@ -10,6 +10,9 @@ const messages={
   META_OAUTH_NOT_CONFIGURED:'La autorización de Meta no está habilitada.',
   PLAN_PAGE_LIMIT:'Tu selección excede los negocios del plan.',
   PAGE_LIMIT_NOT_CONFIGURED:'Tu cuenta aún no tiene un cupo confirmado.',
+  ACCOUNT_LINK_INVALID:'Pega el enlace completo de una cuenta de esta red, no una publicación ni un enlace abreviado.',
+  ACCOUNT_LINK_MISMATCH:'La cuenta autorizada no corresponde al enlace solicitado. No se guardó ninguna vinculación nueva.',
+  ACCOUNT_LINK_SCOPE_REQUIRED:'El proveedor todavía no ha autorizado el permiso para verificar el enlace del perfil.',
   PROVIDER_NOT_CONFIGURED:'La autorización del proveedor está pendiente.',
   AUTHORIZED_BRAND_REQUIRED:'Guarda primero la marca de tu negocio.'
  };

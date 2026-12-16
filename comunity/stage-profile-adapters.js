@@ -21,11 +21,11 @@ function createAdapter(platform){
   }
   return clientId&&clientSecret?{clientId,clientSecret}:null;
  }
- function begin(c){
+ function begin(c,target){
   if(!c)throw error('NOT_CONFIGURED');
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url');
   const url=new URL(d.auth);
-  url.search=new URLSearchParams({[d.idKey||'client_id']:c.clientId,redirect_uri:callback,response_type:'code',scope,state,...(platform==='tiktok'?{disable_auto_auth:'1'}:{}),...(d.pkce?{code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}:{})}).toString();
+  url.search=new URLSearchParams({[d.idKey||'client_id']:c.clientId,redirect_uri:callback,response_type:'code',scope:platform==='tiktok'&&target?scope+',user.info.profile':scope,state,...(platform==='tiktok'?{disable_auto_auth:'1'}:{}),...(d.pkce?{code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}:{})}).toString();
   return {url:url.toString(),state,verifier};
  }
  async function token(c,params,request=fetch){
@@ -63,6 +63,15 @@ function createAdapter(platform){
   if(typeof accountId!=='string'||!accountId||accountId.length>256||typeof name!=='string'||!name.trim()||(['x','pinterest'].includes(platform)&&!/^\d+$/.test(accountId)))throw error('INVALID_ACCOUNT');
   return [{accountId,name}];
  }
- return Object.freeze({configuration,begin,exchange,refresh,discover,scope,callback});
+ async function discoverTarget(accessToken,request=fetch){
+  if(platform!=='tiktok')throw error('INVALID_ACCOUNT');
+  const r=await request(d.profile+',username',{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal:AbortSignal.timeout(10000)});
+  const b=await r.json();
+  if(!r.ok||b.error?.code!=='ok')throw Error('ACCOUNT_LINK_SCOPE_REQUIRED');
+  const [accountId,name]=d.extract(b),handle=b.data?.user?.username;
+  if(typeof accountId!=='string'||!accountId||typeof name!=='string'||!name.trim()||typeof handle!=='string'||!handle.trim())throw Error('ACCOUNT_LINK_SCOPE_REQUIRED');
+  return [{accountId,name,handle}];
+ }
+ return Object.freeze({configuration,begin,exchange,refresh,discover,discoverTarget,scope,callback});
 }
 module.exports=Object.freeze(Object.fromEntries(Object.keys(definitions).map(p=>[p,createAdapter(p)])));

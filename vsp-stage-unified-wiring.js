@@ -684,6 +684,12 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const brandId=String(req.body?.brandId||'');
     const brand=tenant.brands.find(b=>String(b.id)===brandId);
     if(!brand)return stageFail(res,403,'meta_oauth','BRAND_NOT_AUTHORIZED');
+    let target=null;
+    if(req.body?.interface==='cp16'||req.body?.accountUrl!==undefined){
+      if(!['facebook','instagram'].includes(req.body?.platform))return stageFail(res,400,'meta_oauth','ACCOUNT_LINK_INVALID');
+      try{target=require('./comunity/stage-account-target').parseTarget(req.body.platform,req.body.accountUrl)}catch{return stageFail(res,400,'meta_oauth','ACCOUNT_LINK_INVALID')}
+      if(req.body?.presenceConsent===true)return stageFail(res,400,'meta_oauth','ACCOUNT_LINK_INVALID');
+    }
     const raw=crypto.randomBytes(32).toString('hex');
     const stateHash=crypto.createHash('sha256').update(raw).digest('hex');
     const creatorOptIn=req.body?.presenceConsent===true;
@@ -691,7 +697,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const creatorBrowser=creatorOptIn?crypto.randomBytes(32).toString('hex'):'';
     const ctx={session:parse(req).session,source:'comunity',tenantId:String(tenant.id),
       browserHash:creatorOptIn?presence.sessionKey(creatorBrowser):undefined,
-      brandId:String(brand.id),issued:Date.now(),cp16:req.body?.interface==='cp16',presenceConsent:req.body?.presenceConsent===true};
+      brandId:String(brand.id),issued:Date.now(),cp16:req.body?.interface==='cp16',presenceConsent:req.body?.presenceConsent===true,...(target?{target}:{})};
     try{
       const pool=await stateStore();
       if(creatorOptIn){
@@ -775,7 +781,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       if(!firstLogin&&context.presenceConsent===true)creatorToken=token;
       if(firstLogin&&typeof profile.email==='string')metaEmail=profile.email;
       // The creator asks only for the two Page permissions. Full network sync keeps its Instagram discovery.
-      const fields=creatorToken?'id,name,access_token':'id,name,access_token,instagram_business_account{id,username}';
+      const fields=creatorToken?'id,name,access_token':'id,name,access_token,instagram_business_account{id,username}'+(context.target?.platform==='facebook'&&context.target.kind==='handle'?',link':'');
       let next='https://graph.facebook.com/'+version+'/me/accounts?fields='+fields+'&limit=100';
       const collected=new Map();
       for(let n=0;next&&n<10;n++){
@@ -790,7 +796,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         for(const entry of json.data){
           const id=String(entry.id||''),name=String(entry.name||'').trim();
           if(!/^\d{1,32}$/.test(id)||!name||name.length>160)throw Error('INVALID_META_PAGE');
-          collected.set(id,{id,name});
+          collected.set(id,{id,name,...(context.target?.platform==='facebook'&&typeof entry.link==='string'?{link:entry.link}:{})});
           if(typeof entry.access_token==='string'&&entry.access_token.length>0)pageCredentials.set(id,entry.access_token);
           const ig=entry.instagram_business_account;
           if(ig&&typeof ig==='object'&&ig.id){
@@ -821,9 +827,18 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       context.tenantId=destination.tenantId;
       context.brandId=destination.brandId;
     }
+    if(context.target){
+      try{
+        const selected=require('./comunity/stage-account-target').selectMeta(context.target,pages,[...instagram.values()]);
+        pages=selected.pages;instagram.clear();
+        for(const ig of selected.instagram)instagram.set(ig.id,ig);
+        for(const id of pageCredentials.keys())if(!pages.some(p=>p.id===id))pageCredentials.delete(id);
+        if(!pages.every(p=>pageCredentials.has(p.id)))return stageFail(res,409,'meta_oauth','ACCOUNT_LINK_MISMATCH');
+      }catch{return stageFail(res,409,'meta_oauth','ACCOUNT_LINK_MISMATCH')}
+    }
     // Only data received directly over the validated Meta Graph API can be imported.
     const synced=await call('comunity',{operation:'meta_import',session:context.session,
-      tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()],metaOwner,facebookOnly:Boolean(creatorToken)});
+      tenantId:context.tenantId,brandId:context.brandId,pages,instagram:[...instagram.values()],metaOwner,facebookOnly:Boolean(creatorToken)||context.target?.platform==='facebook'});
     if(synced.status!==200||synced.data?.ok!==true){
       if(context.cp16===true&&synced.status===409&&synced.data?.code==='META_PAGE_LINKED_ELSEWHERE'){
         // Never move pages or credentials between businesses. Offer only a destination

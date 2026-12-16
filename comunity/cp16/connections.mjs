@@ -69,6 +69,17 @@ import {stopVoice,singleBrand} from './design.mjs';
   try{sessionStorage.setItem('cp16-active:'+s.tenant.id,choice.key)}catch{}
   go('ads');
  }
+ const linkExamples={facebook:'https://www.facebook.com/TuPagina',instagram:'https://www.instagram.com/tu_cuenta/',tiktok:'https://www.tiktok.com/@tu_cuenta',youtube:'https://www.youtube.com/@TuCanal',telegram:'https://t.me/TuBot'};
+ export function accountLinkForm(platform){
+  return '<form class="stack" method="dialog"><h2>Enlazar '+esc(labels[platform])+'</h2><label>Introduce el enlace de tu cuenta<input type="url" name="accountLink" inputmode="url" autocomplete="off" maxlength="1000" required placeholder="'+esc(linkExamples[platform])+'"></label><small>Pega el enlace completo del perfil, página, canal o bot que deseas vincular. Después te pediremos la autorización oficial.</small><button value="ok" class="primary">Continuar</button><button formnovalidate value="cancel">Cancelar</button></form>';
+ }
+ function accountLink(platform){
+  const box=document.createElement('dialog');box.innerHTML=accountLinkForm(platform);document.body.append(box);
+  return new Promise(resolve=>{
+   box.onclose=()=>{const value=box.querySelector('input').value.trim();box.remove();resolve(box.returnValue==='ok'?value:null)};
+   box.showModal();
+  });
+ }
  function telegram(){
   const box=document.createElement('dialog');
   box.innerHTML='<form class="stack" method="dialog"><h2>Enlazar Telegram</h2><label>Token de tu bot<input type="password" autocomplete="off" required maxlength="150"></label><small>Usa el token emitido por BotFather. No lo compartas en el chat.</small><button value="ok" class="primary">Enlazar</button><button formnovalidate value="">Cancelar</button></form>';
@@ -93,11 +104,12 @@ import {stopVoice,singleBrand} from './design.mjs';
    await refresh(s,render);
    notice(connected?'Se volvió a consultar la autorización.':'Cuenta desenlazada localmente.');return;
   }
+  const accountUrl=await accountLink(platform);if(!accountUrl)return;
   if(platform==='telegram'){
    const botToken=await telegram();if(!botToken)return;
-   await request(path+'networks/telegram/connect','POST',{botToken});return refresh(s,render,true);
+   await request(path+'networks/telegram/connect','POST',{botToken,accountUrl,interface:'cp16'});return refresh(s,render,true);
   }
-  const result=await request(path+(meta?'meta/connect':'networks/'+platform+'/connect'),'POST',{brandId:s.brand,interface:'cp16'});
+  const result=await request(path+(meta?'meta/connect':'networks/'+platform+'/connect'),'POST',{brandId:s.brand,interface:'cp16',platform,accountUrl});
   const url=new URL(result.authUrl);
   const valid=meta?url.hostname==='www.facebook.com'&&/^\/v\d+\.\d+\/dialog\/oauth$/.test(url.pathname):
    platform==='youtube'?url.hostname==='accounts.google.com'&&url.pathname==='/o/oauth2/v2/auth':

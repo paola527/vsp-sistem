@@ -1,5 +1,6 @@
 'use strict';
 const crypto=require('node:crypto');
+const {parseTarget,matchTarget}=require('./stage-account-target');
 const providers=Object.freeze({youtube:require('./stage-youtube-adapter'),google:require('./stage-google-business-adapter'),...require('./stage-profile-adapters'),threads:require('./stage-threads-adapter'),telegram:require('./stage-telegram-adapter'),whatsapp:require('./stage-whatsapp-adapter')});
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 // Bind TikTok authorization to the same configuration without storing raw credentials.
@@ -122,6 +123,10 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
   if(!validProvider(p))return fail(res,404,'PROVIDER_NOT_SUPPORTED');
   if(req.vspSession.source!=='comunity'||!session)return fail(res,403,'QA_FORBIDDEN');
   if(!req.is('application/json')||(req.get('origin')&&req.get('origin')!==origin))return fail(res,403,'ORIGIN_INVALID');
+  let target=null;
+  if(req.body?.interface==='cp16'||req.body?.accountUrl!==undefined){
+   try{target=parseTarget(p,req.body?.accountUrl)}catch{return fail(res,400,'ACCOUNT_LINK_INVALID')}
+  }
   const config=providers[p].configuration();
   if(!enabled()||!config)return fail(res,503,'PROVIDER_NOT_CONFIGURED');
   if(p==='whatsapp'&&req.get('origin')!==origin)return fail(res,403,'ORIGIN_INVALID');
@@ -143,16 +148,17 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
    if(req.get('origin')!==origin)return fail(res,403,'ORIGIN_INVALID');
    if(!providers.telegram.tokenValid(req.body?.botToken))return fail(res,400,'INVALID_BOT_TOKEN');
    try{
-    const result=await providers.telegram.authorize(req.body.botToken);
+    const result=await providers.telegram.authorize(req.body.botToken,undefined,Boolean(target));
+    const matched=matchTarget(target,result.accounts);
     const pool=await stateStore();await ensure(pool);
-    await save(pool,seal,req.vspSession.tenantId,p,result.token,result.accounts);
+    await save(pool,seal,req.vspSession.tenantId,p,result.token,matched);
     return res.set('Cache-Control','no-store').json({ok:true,connected:true});
-   }catch{return fail(res,502,'AUTHORIZATION_OR_DISCOVERY_FAILED')}
+   }catch(e){return fail(res,e?.message==='ACCOUNT_LINK_MISMATCH'?409:502,e?.message==='ACCOUNT_LINK_MISMATCH'?e.message:'AUTHORIZATION_OR_DISCOVERY_FAILED')}
   }
   try{
    const pool=await stateStore();await ensure(pool);
-   const start=providers[p].begin(config);
-   await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier,...(req.body?.interface==='cp16'?{cp16:true}:{}),...(p==='tiktok'?{configBinding:tiktokConfigBinding(config)}:{})})]);
+   const start=providers[p].begin(config,target);
+   await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash(start.state),seal({kind:'network-state-v1',platform:p,tenantId:req.vspSession.tenantId,sessionHash:hash(session.session),verifier:start.verifier,...(target?{target}:{}),...(req.body?.interface==='cp16'?{cp16:true}:{}),...(p==='tiktok'?{configBinding:tiktokConfigBinding(config)}:{})})]);
    return res.set('Cache-Control','no-store').json(p==='whatsapp'?{ok:true,state:start.state,embedded:start.embedded}:{ok:true,authUrl:start.url});
   }catch{return fail(res,503,'STATE_STORAGE_UNAVAILABLE')}
  });
@@ -179,10 +185,19 @@ function mount({app,base,authenticate,access,parse,stageFail,stateStore,seal,uns
     if(p==='tiktok')console.info(JSON.stringify({event:'vsp_tiktok_configuration_match'}));
     const t=await a.exchange(config,code,ctx.verifier);
     phase='profile_discovery';
-    const accounts=normalize(await a.discover(t.accessToken));
+    let found;
+    if(ctx.target&&p==='tiktok'){
+     if(!t.permissions?.includes('user.info.profile'))throw Error('ACCOUNT_LINK_SCOPE_REQUIRED');
+     found=matchTarget(ctx.target,await a.discoverTarget(t.accessToken));
+    }else if(ctx.target&&p==='youtube'){
+     found=await a.discoverTarget(t.accessToken,ctx.target);
+     if(found.length!==1)throw Error('ACCOUNT_LINK_MISMATCH');
+    }else found=await a.discover(t.accessToken);
+    const accounts=normalize(found);
     phase='account_storage';
     await ensure(pool);await save(pool,seal,ctx.tenantId,p,t,accounts);
    } catch(e) {
+    if(['ACCOUNT_LINK_MISMATCH','ACCOUNT_LINK_SCOPE_REQUIRED'].includes(e?.message))return fail(res,409,e.message);
     if(p==='youtube'){
      const known=['YOUTUBE_CLIENT_REJECTED','YOUTUBE_GRANT_INVALID','YOUTUBE_API_DISABLED','YOUTUBE_QUOTA_EXCEEDED','YOUTUBE_SCOPE_MISSING','YOUTUBE_PERMISSION_OR_QUOTA','YOUTUBE_TOKEN_INVALID','YOUTUBE_INVALID_DISCOVERY','NO_AUTHORIZED_ACCOUNTS'];
      const reason=known.includes(e?.message)?e.message:'YOUTUBE_'+phase.toUpperCase()+'_FAILED';

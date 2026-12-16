@@ -52,4 +52,15 @@ async function discover(accessToken,request=fetch){
   }
   throw Error('YOUTUBE_PAGINATION_LIMIT');
 }
-module.exports={configuration,begin,exchange,refresh,discover,scope,callback};
+async function discoverTarget(accessToken,target,request=fetch){
+ const accounts=await discover(accessToken,request);
+ if(target.kind==='id')return accounts.filter(a=>a.accountId===target.value);
+ const u=new URL('https://youtube.googleapis.com/youtube/v3/channels');
+ u.search=new URLSearchParams({part:'id',[target.kind==='legacy'?'forUsername':'forHandle']:target.value}).toString();
+ const r=await request(u.toString(),{headers:{Authorization:'Bearer '+accessToken},redirect:'error',signal:AbortSignal.timeout(10000)});
+ if(!r.ok)throw Error('ACCOUNT_LINK_MISMATCH');
+ const b=await r.json();
+ if(!Array.isArray(b.items)||b.items.length!==1)throw Error('ACCOUNT_LINK_MISMATCH');
+ return accounts.filter(a=>a.accountId===b.items[0].id);
+}
+module.exports={configuration,begin,exchange,refresh,discover,discoverTarget,scope,callback};
