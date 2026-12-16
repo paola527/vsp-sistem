@@ -46,10 +46,10 @@ export function studioClient(tenant,brandId,business){
   list:()=>send('flyer/drafts'+query),
   recover:id=>piece(send('flyer/'+encodeURIComponent(id)+query)),
   saveStyle:({logo,color,style})=>send('flyer/style',{logo,color,style}),
-  async generate(idea,aspectRatio,parentId,photo){
-   const signature=JSON.stringify([idea,aspectRatio,parentId,photo]);
+  async generate(idea,aspectRatio,parentId,photo,regenerate=false){
+   const signature=JSON.stringify([idea,aspectRatio,parentId,photo,regenerate]);
    if(attempt?.signature!==signature)attempt={signature,requestId:crypto.randomUUID()};
-   const data=await piece(send('flyer',{idea,aspectRatio,parentId,photo,requestId:attempt.requestId}));
+   const data=await piece(send('flyer',{idea,aspectRatio,parentId,photo,regenerate,requestId:attempt.requestId}));
    attempt=null;
    return {idea,aspectRatio,...data};
   },
@@ -175,12 +175,12 @@ export function guestStudioClient(onSave,transport=fetch){
   async list(){return absorb(await send())},
   async recover(id){const d=await send(),data=absorb(d);return piece(items.find(x=>x.id===id),data)},
   saveStyle:kit=>send('/style',kit),
-  async generate(idea,aspectRatio,parentId,photo){
-   const signature=JSON.stringify([idea,aspectRatio,parentId,photo]);
+  async generate(idea,aspectRatio,parentId,photo,regenerate=false){
+   const signature=JSON.stringify([idea,aspectRatio,parentId,photo,regenerate]);
    if(attempt?.signature!==signature)attempt={signature,requestId:crypto.randomUUID()};
    const id=attempt.requestId;
    try{
-    const d=await send('/generate',{idea,aspectRatio,parentId,photo,requestId:id}),data=absorb(d);
+    const d=await send('/generate',{idea,aspectRatio,parentId,photo,regenerate,requestId:id}),data=absorb(d);
     const item=await piece(items.find(x=>x.id===id),data);attempt=null;return item;
    }catch(e){if(['RETRY_NEW_REQUEST','IMAGE_GENERATION_FAILED'].includes(e.code))attempt=null;throw e}
   },
