@@ -71,3 +71,29 @@ test('PI distinguishes granted scopes from Page-specific grants',()=>{
  assert.match(src,/GRANT_DOWNGRADE_DENIED/);
  assert.match(src,/WHERE tenant_id=\$1 AND fb_page_id=\$2 AND credential_encrypted=\$4 RETURNING fb_page_id/);
  });
+
+test('PI shared engine reserves before concurrent network calls and does not resend an uncertain outcome',async()=>{
+ const {dispatch}=require('./stage-publication-engine');
+ let stored=null,calls=0,release,started;
+ const entered=new Promise(r=>{started=r}),gate=new Promise(r=>{release=r});
+ const pool={query:async(sql,args)=>{
+   if(sql.startsWith('INSERT')){if(stored)return {rows:[]};stored={status:'sending'};return {rows:[stored]};}
+   if(sql.startsWith('SELECT'))return {rows:[stored]};
+   if(sql.startsWith('UPDATE')){stored={status:args[5],externalId:args[6],code:args[7]};return {rowCount:1,rows:[]};}
+   return {rows:[]};
+ }};
+ const arg={pool,scope:['1','2','facebook:3'],b:{mediaId:'7',text:'Oferta',type:'post',privacy:'PUBLIC'},item:{url:'data:image/jpeg;base64,AAAA'},target:'facebook:3',send:async()=>{calls++;started();await gate;return {status:'submitted',externalId:'job-123'};}};
+ const first=dispatch(arg);await entered;
+ const concurrent=await dispatch(arg);assert.equal(concurrent.status,'sending');assert.equal(concurrent.replayed,true);
+ release();const result=await first;assert.equal(result.status,'uncertain');assert.equal(result.externalId,undefined);
+ assert.equal((await dispatch(arg)).status,'uncertain');assert.equal(calls,1);
+});
+test('PI shared engine never certifies a malformed provider ID or records a nonpublished ID',async()=>{
+ const {dispatch}=require('./stage-publication-engine');
+ for(const providerResult of [{status:'published',externalId:123},{status:'published',externalId:'  '},{status:'rejected',externalId:'invalid',code:'META_PROVIDER_REJECTED'},null]){
+  let saved;
+  const pool={query:async(sql,args)=>{if(sql.startsWith('INSERT'))return {rows:[{status:'sending'}]};if(sql.startsWith('UPDATE')){saved=args;return {rowCount:1,rows:[]}}return {rows:[]}}};
+  const result=await dispatch({pool,scope:['1','2','facebook:3'],b:{mediaId:'7',text:'Oferta',type:'post',privacy:'PUBLIC'},item:{url:'data:image/jpeg;base64,AAAA'},target:'facebook:3',send:async()=>providerResult});
+  assert.notEqual(result.status,'published');assert.equal(saved[6],null);
+ }
+});

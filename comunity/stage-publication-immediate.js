@@ -1,8 +1,8 @@
 'use strict';
-// PI: readiness only. Existing gallery and CP16 authorization are authoritative.
-// Identity verification is not authorization to send; no provider is called here.
+// PI: existing gallery and CP16 authorization are authoritative.
+// Identity verification alone is not authorization to send.
 const {mediaCompatible}=require('./stage-publication-schedules');
-const {createHash}=require('node:crypto');
+const publicationEngine=require('./stage-publication-engine');
 const {pageAccess,pagePublicationPermissions}=require('./stage-meta-checks');
 const id=/^[1-9]\d{0,18}$/;
 function validate(body,business){
@@ -12,7 +12,6 @@ function validate(body,business){
  if(body.targets.some(t=>t.startsWith('tiktok:'))&&body.privacy!=='SELF_ONLY')return 'TIKTOK_SANDBOX_PRIVACY_REQUIRED';
  return null;
 }
-const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const code=(c)=>Object.assign(Error(c),{code:c});
 const supported=(b,item,target)=>target.startsWith('facebook:')&&b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC';
 function image(item){
@@ -44,31 +43,9 @@ async function sendFacebook({config,grant,item,text,request=fetch}){
   return {status:'published',externalId:d.post_id};
  }catch{return {status:'uncertain',code:'PROVIDER_RESPONSE_UNCERTAIN'}}
 }
-const ready=new WeakMap();
-function ensure(pool){
- if(!ready.has(pool))ready.set(pool,pool.query(`CREATE TABLE IF NOT EXISTS vsp_cp16_immediate_publications(
- tenant_id text NOT NULL,brand_id text NOT NULL,business_key text NOT NULL,target text NOT NULL,
- fingerprint text NOT NULL,media_id text NOT NULL,title text NOT NULL,status text NOT NULL,
- external_id text,code text,created_at timestamptz NOT NULL DEFAULT now(),
- PRIMARY KEY(tenant_id,brand_id,business_key,target,fingerprint))`).catch(e=>{ready.delete(pool);throw e}));
- return ready.get(pool);
-}
-async function dispatch({pool,scope,b,item,target,grant,config,send=sendFacebook}){
- await ensure(pool);
- const fingerprint=digest([b.mediaId,digest(item.url),b.type,b.text,b.privacy]);
- const key=[...scope,target,fingerprint];
- const where='tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND target=$4 AND fingerprint=$5';
- const insert=await pool.query("INSERT INTO vsp_cp16_immediate_publications(tenant_id,brand_id,business_key,target,fingerprint,media_id,title,status) VALUES($1,$2,$3,$4,$5,$6,$7,'sending') ON CONFLICT DO NOTHING RETURNING status",[...key,b.mediaId,String(item.name||'Publicación').slice(0,140)]);
- if(!insert.rows.length){
-  const r=await pool.query('SELECT status,external_id AS "externalId",code FROM vsp_cp16_immediate_publications WHERE '+where,key);
-  return {target,...r.rows[0],replayed:true};
- }
- let result;
- try{result=await send({config,grant,item,text:b.text});}catch{result={status:'uncertain',code:'PROVIDER_RESPONSE_UNCERTAIN'}}
- if(result.status==='published'&&!result.externalId)result={status:'uncertain',code:'PROVIDER_ID_UNCONFIRMED'};
- await pool.query('UPDATE vsp_cp16_immediate_publications SET status=$6,external_id=$7,code=$8 WHERE '+where,[...key,result.status,result.externalId||null,result.code||null]);
- return {target,...result};
-}
+// Retain the existing immediate API while sharing the durable dispatch primitive.
+const dispatch=args=>publicationEngine.dispatch({...args,send:args.send||sendFacebook});
+const {ensure}=publicationEngine;
 function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGrant,send=sendFacebook}){
  const path=cp16.route+'/publication-immediate';
  const scope=req=>[req.cp16.tenantId,String(req.cp16.business.brandId),req.cp16.business.key];
