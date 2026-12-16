@@ -1,7 +1,7 @@
 name: Comunity VSP — pruebas aisladas
 on:
   push:
-    branches: [comunity-vsp-integration, vsp-copia-mejorada]
+    branches: [comunity-vsp-integration, vsp-copia-mejorada, meta-org-20261216]
     paths:
       - 'comunity/**'
       - 'floot-comunity/helpers/comunityFlyers.tsx'
