@@ -153,7 +153,15 @@ const previewNetworks={
  telegram:{color:'#229ED9',metrics:{views:'Visualizaciones',reactions:'Reacciones'},actions:'Reacciones · Compartir'},
  whatsapp:{color:'#128C7E',metrics:{sent:'Enviados',delivered:'Entregados',read:'Leídos'},actions:'Mensaje privado'}
 };
-const previewDestinations=s=>(s.accounts||[]).filter(a=>Object.hasOwn(previewNetworks,a.platform)&&(!a.validity||a.validity==='identity_verified'));
+const previewDestinations=s=>(s.accounts||[]).filter(a=>Object.hasOwn(previewNetworks,a.platform)&&a.validity==='identity_verified');
+export function verifiedPreviewMetrics(result){
+ const metrics={};
+ if(result?.status!=='verified'||!result.metrics||typeof result.metrics!=='object')return metrics;
+ for(const [k,v] of Object.entries(result.metrics)){
+  if((typeof v==='number'&&Number.isSafeInteger(v)&&v>=0)||(typeof v==='string'&&/^\d{1,18}$/.test(v)))metrics[k]=v;
+ }
+ return metrics;
+}
 const previewLabel=p=>p==='whatsapp'?'WhatsApp Business':labels[p]||p;
 export function previewSlides(s,p,row=null){
  const source=row||p, allowed=new Map(previewDestinations(s).map(a=>[destinationKey(a),a]));
@@ -181,7 +189,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
  const safeMedia=x=>x&&/^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(x.url||'')?x.url:'';
  const key=v=>JSON.stringify([v.target,v.externalId,v.createdAt]);
  const modes=[['now','Publicar ahora'],['scheduled','Programadas'],['published','Publicadas']];
- let loadError=false;
+ let loadError=false,inFlight=null;
  function draw(){
   if(!usable())return;
   const url=safeMedia(currentItem);
@@ -191,7 +199,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
    (loading?'<small role="status">Consultando registros…</small>':loadError?'<small role="alert">No se pudieron consultar los registros. Actualiza para reintentar.</small>':'')+
    '<div data-preview-track style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;overscroll-behavior-inline:contain">'+slides.map(v=>{
     const net=previewNetworks[v.platform];if(!net)return '';
-    const result=results.get(key(v)),metrics=result?.metrics||{},providerText=result?.status==='verified'&&typeof result.text==='string';
+    const result=results.get(key(v)),metrics=verifiedPreviewMetrics(result),providerText=result?.status==='verified'&&typeof result.text==='string';
     const picture=url?(currentItem.type==='video'?'<video controls playsinline preload="none" style="width:100%;max-height:34vh;object-fit:contain" src="'+esc(url)+'"></video>':'<img alt="Contenido de galería" style="width:100%;max-height:34vh;object-fit:contain" src="'+esc(url)+'">'):'<small>Contenido de galería no disponible.</small>';
     return '<article class="box stack" style="box-sizing:border-box;flex:0 0 100%;min-width:0;scroll-snap-align:start;overflow:hidden"><div style="background:'+net.color+';color:white;padding:10px;border-radius:8px"><strong>'+esc(previewLabel(v.platform))+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(providerText?result.text:v.text||'')+'</p>'+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row" style="justify-content:space-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(v.status)+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
    }).join('')+'</div>'+
@@ -199,11 +207,25 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
    '<div class="row" style="justify-content:space-between"><button type="button" data-preview-prev>‹ Anterior</button><span data-preview-count aria-live="polite">'+(slides.length?index+1:0)+' / '+slides.length+'</span><button type="button" data-preview-next>Siguiente ›</button></div>'+
    '<button type="button" data-preview-refresh>Actualizar resultados</button><small>Sin salir de VSP. No se envía ni modifica ninguna publicación desde esta ventana.</small></div>';
   const track=d.querySelector('[data-preview-track]');
-  const sync=()=>{if(!track.isConnected||!track.clientWidth)return;index=Math.max(0,Math.min(slides.length-1,Math.round(track.scrollLeft/(track.clientWidth+10))));d.querySelector('[data-preview-count]').textContent=(slides.length?index+1:0)+' / '+slides.length;};
+  const sync=()=>{if(!track.isConnected||!track.clientWidth)return;index=Math.max(0,Math.min(slides.length-1,Math.round(track.scrollLeft/(track.clientWidth+10))));d.querySelector('[data-preview-count]').textContent=(slides.length?index+1:0)+' / '+slides.length;void fetchVisibleResult();};
   track.addEventListener('scroll',sync,{passive:true});track.scrollLeft=index*(track.clientWidth+10);
  }
+ // Only query the visible confirmed publication. Swipes and button navigation
+ // also work beyond the first page; never queue a burst of provider requests.
+ async function fetchVisibleResult(){
+  if(!usable()||mode!=='published'||loading||inFlight)return;
+  const v=slides[index];if(!v?.published||results.has(key(v)))return;
+  const rev=revision,token={};inFlight=token;
+  let result;
+  try{result=await loadResults({mediaId:v.mediaId,target:v.target,externalId:v.externalId})}
+  catch{result={status:'unavailable'}}
+  if(inFlight!==token)return;
+  inFlight=null;
+  if(!usable()||rev!==revision)return;
+  results.set(key(v),result);draw();void fetchVisibleResult();
+ }
  async function refresh(){
-  const rev=++revision;loading=true;loadError=false;results=new Map();index=0;slides=[];draw();
+  const rev=++revision;loading=true;loadError=false;inFlight=null;results=new Map();index=0;slides=[];draw();
   try{
    if(mode==='published'){
     history=await loadHistory();if(!usable()||rev!==revision)return;
@@ -219,16 +241,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
    }else{currentItem=item;slides=String(p.mediaId)===String(item.id)?previewSlides(s,p):[];}
    if(!usable()||rev!==revision)return;
    loading=false;draw();
-   if(mode==='published'){
-    // Sequential reads bound the provider load; only the visible piece is queried.
-    for(const v of slides.slice(0,12)){
-     if(!usable()||rev!==revision)return;
-     if(!v.published)continue;
-     let result;try{result=await loadResults({mediaId:v.mediaId,target:v.target,externalId:v.externalId})}catch{result={status:'unavailable'}}
-     if(!usable()||rev!==revision)return;
-     results.set(key(v),result);draw();
-    }
-   }
+   void fetchVisibleResult();
   }catch{if(usable()&&rev===revision){loading=false;loadError=true;draw();}}
  }
  d.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
@@ -237,7 +250,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
   else if(b.hasAttribute('data-preview-refresh'))void refresh();
   else if(b.hasAttribute('data-preview-prev')||b.hasAttribute('data-preview-next')){
    const track=d.querySelector('[data-preview-track]');if(!slides.length)return;
-   index=Math.max(0,Math.min(slides.length-1,index+(b.hasAttribute('data-preview-next')?1:-1)));track.scrollTo({left:index*(track.clientWidth+10),behavior:'smooth'});
+   index=Math.max(0,Math.min(slides.length-1,index+(b.hasAttribute('data-preview-next')?1:-1)));track.scrollTo({left:index*(track.clientWidth+10),behavior:'smooth'});void fetchVisibleResult();
   }
  });
  d.addEventListener('change',e=>{if(e.target.matches('[data-preview-schedule]')){selected=schedules?.find(r=>r.id===e.target.value)||null;void refresh();}});
