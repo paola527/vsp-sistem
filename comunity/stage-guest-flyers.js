@@ -50,7 +50,7 @@ function mountGuestFlyers({app,pool,geminiRouter,authenticate,parse,call}){
    const v=(await c.query('SELECT tenant_id,kit FROM vsp_landing_visitors WHERE id=$1 FOR UPDATE',[id])).rows[0];
    if(!v)return {status:401,code:'VISITOR_REQUIRED'};
    const kit=v.kit||{};
-   const input=hash(JSON.stringify([idea,b.aspectRatio,b.parentId||null,photo||null,...(Object.keys(kit).length?[kit]:[]),...(b.regenerate===true?['regenerate']:[])]));
+   const input=hash(JSON.stringify([idea,b.aspectRatio,b.parentId||null,photo||null,...(Object.keys(kit).length?[kit]:[]),...(b.regenerate===true?['regenerate']:[]),...(b.mode?[b.mode]:[])]));
    if(v.tenant_id)return {status:409,code:'ALREADY_CLAIMED'};
    await c.query("UPDATE vsp_landing_flyers SET state='failed' WHERE visitor_id=$1 AND state='pending' AND created_at<=now()-interval '3 minutes'",[id]);
    const prior=(await c.query('SELECT input_hash,state FROM vsp_landing_flyers WHERE visitor_id=$1 AND request_id=$2',[id,b.requestId])).rows[0];
@@ -69,7 +69,7 @@ function mountGuestFlyers({app,pool,geminiRouter,authenticate,parse,call}){
   if(reserve.status)return fail(res,reserve.status,reserve.code);
   if(reserve.replay)return res.json(await view(id));
   try{
-   let img=await geminiRouter.generateFlyerImage({idea,aspectRatio:b.aspectRatio,sourceImage:b.regenerate===true?undefined:reserve.sourceImage,photo});
+   let img=await geminiRouter.generateFlyerImage({idea,aspectRatio:b.aspectRatio,sourceImage:b.regenerate===true||b.mode==='style_transform'?undefined:reserve.sourceImage,photo,mode:b.mode});
    img=await stamp(img,reserve.kit.logo);
    const url='data:'+img.mimeType+';base64,'+img.base64;
    if(!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(url)||url.length>12000100)throw Error('INVALID_IMAGE');
