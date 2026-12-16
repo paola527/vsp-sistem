@@ -45,3 +45,29 @@ test('VP frozen preview uses CSP-compatible stylesheet and retains all six color
  assert.match(css,/\.vp-header\s*\{[^}]*background:#1f4f3b/);
  for(const network of names)assert.ok(css.includes('.vp-'+network+' {background:'));
 });
+
+test('VP04/05 read-only metrics require identity and read scope, not publishing permission',async()=>{
+ const {facebookGrant,instagramGrant}=require('./stage-publication-immediate');
+ const tenantId='1',pageId='123',igId='456',g={tenantId,pageId,pageToken:'mock'};
+ const pool={query:async()=>({rows:[{credential_encrypted:'mock'}]})};
+ const business={pageId,accounts:[{platform:'instagram',accountId:igId,validity:'identity_verified'}]};
+ const config={version:'v25.0',appId:'42',appSecret:'mock',request:async u=>{
+   const path=new URL(u).pathname;
+   const data=path.endsWith('/debug_token')?{data:{is_valid:true,type:'PAGE',app_id:'42',profile_id:pageId,scopes:['pages_read_engagement','instagram_basic']}}:path.endsWith('/me')?{id:pageId}:{instagram_business_account:{id:igId}};
+   return {ok:true,json:async()=>data};
+ }};
+ const args={pool,unseal:()=>g,config,tenantId,business};
+ await assert.rejects(facebookGrant({...args,target:'facebook:'+pageId}),/META_REAUTHORIZE/);
+ await assert.rejects(instagramGrant({...args,target:'instagram:'+igId}),/INSTAGRAM_REAUTHORIZE/);
+ assert.equal((await facebookGrant({...args,target:'facebook:'+pageId,readOnly:true})).pageId,pageId);
+ assert.equal((await instagramGrant({...args,target:'instagram:'+igId,readOnly:true})).igId,igId);
+});
+test('VP04/05 provider lookup explicitly uses read-only grant',async()=>{
+ for(const platform of ['facebook','instagram']){
+  let readOnly=false;
+  const externalId=platform==='facebook'?'123_1':'456';
+  const grant=async args=>{readOnly=args.readOnly;return {pageToken:'mock'}};
+  const r=await publicationResults({row:{target:platform+':123',externalId,status:'published'},business:{accounts},config:{version:'v25.0'},grantFor:grant,igGrantFor:grant,request:async()=>({ok:true,json:async()=>({id:externalId,owner:{id:'123'},like_count:0,reactions:{summary:{total_count:0}}})})});
+  assert.equal(readOnly,true);assert.equal(r.status,'verified');
+ }
+});

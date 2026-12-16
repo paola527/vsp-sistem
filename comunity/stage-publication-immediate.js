@@ -58,7 +58,7 @@ function image(item){
  if(!v||v[2].length>12000000)throw code('MEDIA_FORMAT_INVALID');
  return {mime:'image/'+v[1],bytes:Buffer.from(v[2],'base64')};
 }
-async function facebookGrant({pool,unseal,config,tenantId,target}){
+async function facebookGrant({pool,unseal,config,tenantId,target,readOnly=false}){
  const pageId=target.split(':')[1];
  if(!/^[1-9]\d{0,31}$/.test(pageId)||!config?.appId||!config?.appSecret)throw code('META_REAUTHORIZE');
  const r=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_page_credentials WHERE tenant_id=$1 AND fb_page_id=$2',[tenantId,pageId]);
@@ -67,7 +67,7 @@ async function facebookGrant({pool,unseal,config,tenantId,target}){
  if(g.tenantId!==tenantId||g.pageId!==pageId||!g.pageToken)throw code('META_REAUTHORIZE');
  const d=await pageAccess(config,g);
  const permissions=pagePublicationPermissions(d,pageId);
- if(!permissions.managePosts||!permissions.readEngagement)throw code('META_REAUTHORIZE');
+ if(!permissions.readEngagement||(!readOnly&&!permissions.managePosts))throw code('META_REAUTHORIZE');
  return g;
 }
 async function sendFacebook({config,grant,item,text,request=fetch}){
@@ -82,7 +82,7 @@ async function sendFacebook({config,grant,item,text,request=fetch}){
   return {status:'published',externalId:d.post_id};
  }catch{return {status:'uncertain',code:'PROVIDER_RESPONSE_UNCERTAIN'}}
 }
-async function instagramGrant({pool,unseal,config,tenantId,target,business}){
+async function instagramGrant({pool,unseal,config,tenantId,target,business,readOnly=false}){
  const igId=target.split(':')[1],pageId=business?.pageId;
  if(!/^[1-9]\d{0,31}$/.test(igId||'')||!/^[1-9]\d{0,31}$/.test(pageId||'')||!business.accounts.some(a=>a.platform==='instagram'&&a.accountId===igId&&a.validity==='identity_verified')||!config?.appId||!config?.appSecret)throw code('INSTAGRAM_REAUTHORIZE');
  const r=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_page_credentials WHERE tenant_id=$1 AND fb_page_id=$2',[tenantId,pageId]);
@@ -91,7 +91,7 @@ async function instagramGrant({pool,unseal,config,tenantId,target,business}){
  if(g.tenantId!==tenantId||g.pageId!==pageId||!g.pageToken)throw code('INSTAGRAM_REAUTHORIZE');
  const d=await pageAccess(config,g);
  const permissions=instagramPublicationPermissions(d,pageId,igId);
- if(!permissions.basic||!permissions.publish||!permissions.readEngagement)throw code('INSTAGRAM_REAUTHORIZE');
+ if(!permissions.basic||!permissions.readEngagement||(!readOnly&&!permissions.publish))throw code('INSTAGRAM_REAUTHORIZE');
  const link=await readGraph(config,pageId,g.pageToken,{fields:'instagram_business_account{id}'});
  if(link?.instagram_business_account?.id!==igId)throw code('INSTAGRAM_IDENTITY_UNCONFIRMED');
  return {...g,igId};
@@ -136,13 +136,13 @@ async function publicationResults({row,business,pool,unseal,config,tenantId,requ
   let text,metrics,videoId;
   if(platform==='facebook'){
    if(!/^\d+_\d+$/.test(externalId)||!externalId.startsWith(accountId+'_'))return unavailable;
-   const g=await grantFor(args);
+   const g=await grantFor({...args,readOnly:true});
    const d=await get('https://graph.facebook.com/'+config.version+'/'+externalId+'?fields=id,message,reactions.limit(0).summary(true),comments.limit(0).summary(true),shares',g.pageToken);
    if(d.id!==externalId)return unavailable;
    text=d.message;metrics={reactions:metric(d.reactions?.summary?.total_count),comments:metric(d.comments?.summary?.total_count),shares:metric(d.shares?.count)};
   }else if(platform==='instagram'){
    if(!/^\d{1,32}$/.test(externalId))return unavailable;
-   const g=await igGrantFor(args);
+   const g=await igGrantFor({...args,readOnly:true});
    const d=await get('https://graph.facebook.com/'+config.version+'/'+externalId+'?fields=id,owner,caption,like_count,comments_count',g.pageToken);
    if(d.id!==externalId||String(d.owner?.id)!==accountId)return unavailable;
    text=d.caption;metrics={likes:metric(d.like_count),comments:metric(d.comments_count)};
