@@ -4,7 +4,7 @@
 const {mediaCompatible}=require('./stage-publication-schedules');
 const publicationEngine=require('./stage-publication-engine');
 const additional=require('./stage-publication-additional');
-const {pageAccess,pagePublicationPermissions,readGraph,preservesPageScopes}=require('./stage-meta-checks');
+const {pageAccess,pagePublicationPermissions,readGraph,instagramPublicationPermissions}=require('./stage-meta-checks');
 const id=/^[1-9]\d{0,18}$/;
 function validate(body,business){
  if(!body||typeof body.mediaId!=='string'||!id.test(body.mediaId)||typeof body.text!=='string'||body.text.length>2200||!['post','story','reel','video'].includes(body.type)||body.consent!==true||!Array.isArray(body.targets)||!body.targets.length||body.targets.length>12||new Set(body.targets).size!==body.targets.length)return 'INVALID_PUBLICATION';
@@ -61,9 +61,8 @@ async function instagramGrant({pool,unseal,config,tenantId,target,business}){
  const g=unseal(r.rows[0].credential_encrypted);
  if(g.tenantId!==tenantId||g.pageId!==pageId||!g.pageToken)throw code('INSTAGRAM_REAUTHORIZE');
  const d=await pageAccess(config,g);
- const scopes=['instagram_basic','instagram_content_publish','pages_read_engagement'];
- if(!scopes.every(s=>d.scopes?.includes(s))||!pagePublicationPermissions(d,pageId).readEngagement||
-   !preservesPageScopes({scopes:['instagram_basic','instagram_content_publish']},d,igId))throw code('INSTAGRAM_REAUTHORIZE');
+ const permissions=instagramPublicationPermissions(d,pageId,igId);
+ if(!permissions.basic||!permissions.publish||!permissions.readEngagement)throw code('INSTAGRAM_REAUTHORIZE');
  const link=await readGraph(config,pageId,g.pageToken,{fields:'instagram_business_account{id}'});
  if(link?.instagram_business_account?.id!==igId)throw code('INSTAGRAM_IDENTITY_UNCONFIRMED');
  return {...g,igId};
