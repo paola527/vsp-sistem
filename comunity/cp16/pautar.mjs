@@ -144,38 +144,100 @@ function timing(p) {
     </div>${choice('frequency','Frecuencia',options(freq,p.frequency))}`;
 }
 
-// Shared preview: local representation, never a claim of provider delivery.
+// VP01–VP12: one dialog, three modes. Provider counters are never inferred.
+const previewNetworks={
+ facebook:{color:'#1877F2',metrics:{reactions:'Reacciones',comments:'Comentarios',shares:'Compartidos',reach:'Alcance'},actions:'Me gusta · Comentar · Compartir'},
+ instagram:{color:'#C13584',metrics:{likes:'Me gusta',comments:'Comentarios',reach:'Alcance',saved:'Guardados'},actions:'Me gusta · Comentar · Compartir · Guardar'},
+ tiktok:{color:'#161616',metrics:{views:'Reproducciones',likes:'Me gusta',comments:'Comentarios',shares:'Compartidos'},actions:'Me gusta · Comentar · Compartir'},
+ youtube:{color:'#CC0000',metrics:{views:'Visualizaciones',likes:'Me gusta',comments:'Comentarios'},actions:'Me gusta · Comentar · Compartir'},
+ telegram:{color:'#229ED9',metrics:{views:'Visualizaciones',reactions:'Reacciones'},actions:'Reacciones · Compartir'},
+ whatsapp:{color:'#128C7E',metrics:{sent:'Enviados',delivered:'Entregados',read:'Leídos'},actions:'Mensaje privado'}
+};
 export function previewSlides(s,p,row=null){
  const source=row||p, allowed=new Map(destinations(s).map(a=>[destinationKey(a),a]));
  return (source.targets||[]).filter(t=>allowed.has(t)).map(target=>{
-  const a=allowed.get(target), result=row?null:p.immediateResult?.targets?.find(x=>x.target===target);
+  const a=allowed.get(target);
   return {target,platform:a.platform,name:a.name,text:source.text||'',type:source.type,
-   status:row?(row.status==='cancelled'?'Cancelada':'Programación registrada · '+(row.status||'sin confirmar')):result?.status==='published'&&result.externalId?'Publicación confirmada · '+result.externalId:result?.status==='ready'?'Permiso verificado · sin publicar':result?.status==='submitted'?'Envío aceptado · pendiente de confirmación':result?'Estado: '+result.status:'Sin enviar · vista previa',
+   status:row?(row.status==='cancelled'?'Cancelada':'Programación registrada · '+(row.status||'sin confirmar')):'Sin enviar · vista previa',
    scheduledAt:row?.scheduledAt||null};
  });
 }
-function openPreview(el,s,p,item,slides,scheduled){
- if(!slides.length)return;
- const d=document.createElement('dialog');d.setAttribute('aria-label','Vista previa');d.style.cssText='width:min(92vw,480px);max-height:90dvh;overflow:auto;border:1px solid #bbb;border-radius:16px;padding:16px;color:inherit;background:var(--surface,#fff);';
- let index=0;
- const safeUrl=item&&/^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(item.url||'')?item.url:'';
- const draw=()=>{
-  const v=slides[index], platform=labels[v.platform]||v.platform;
-  d.innerHTML=`<div class="stack"><div class="row" style="justify-content:space-between"><strong>Vista previa</strong><button type="button" data-preview-close aria-label="Cerrar vista previa">✕</button></div>
-   <small>${scheduled?'Publicación programada':'Publicar ahora'} · ${index+1} de ${slides.length}</small>
-   <article class="box stack" style="overflow:hidden"><strong>${esc(platform)} · ${esc(v.name)}</strong>
-   <small>${esc(v.type||'Publicación')}</small>
-   ${safeUrl?(item.type==='video'?'<video controls playsinline preload="metadata" style="width:100%;max-height:44vh;object-fit:contain" src="'+esc(safeUrl)+'"></video>':'<img alt="Contenido de la publicación" style="width:100%;max-height:44vh;object-fit:contain" src="'+esc(safeUrl)+'">'):'<p>Contenido no disponible para vista previa.</p>'}
-   <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(v.text)}</p>
-   ${v.scheduledAt?'<small>'+esc(v.scheduledAt)+'</small>':''}
-   <small role="status">${esc(v.status)}</small></article>
-   <div class="row" style="justify-content:space-between"><button type="button" data-preview-prev ${index===0?'disabled':''}>‹ Anterior</button><span aria-live="polite">${index+1} / ${slides.length}</span><button type="button" data-preview-next ${index===slides.length-1?'disabled':''}>Siguiente ›</button></div>
-   <small>Representación dentro de VSP; no es una captura ni prueba de publicación en la red.</small></div>`;
- };
- d.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-preview-close'))d.close();else if(b.hasAttribute('data-preview-prev')&&index>0){index--;draw()}else if(b.hasAttribute('data-preview-next')&&index<slides.length-1){index++;draw()}});
- d.addEventListener('keydown',e=>{if(e.target.closest('video'))return;if(e.key==='ArrowRight'&&index<slides.length-1){e.preventDefault();index++;draw()}else if(e.key==='ArrowLeft'&&index>0){e.preventDefault();index--;draw()}});
- d.addEventListener('close',()=>d.remove(),{once:true});
- el.append(d);draw();d.showModal();
+export function publishedPreviewSlides(s,rows,id){
+ const allowed=new Map(destinations(s).map(a=>[destinationKey(a),a]));
+ return (rows||[]).filter(r=>String(r.mediaId)===String(id)&&allowed.has(r.target)).map(r=>{
+  const a=allowed.get(r.target);
+  return {target:r.target,platform:a.platform,name:a.name,text:'',type:'',externalId:r.externalId,mediaId:String(r.mediaId),createdAt:r.createdAt,
+   status:r.status==='published'&&r.externalId?'Publicación registrada por el proveedor':r.status==='uncertain'||r.status==='sending'?'Pendiente de conciliación':r.code||r.status,
+   published:r.status==='published'&&!!r.externalId};
+ });
+}
+function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResults,alive,loadItem,initialRow}){
+ const d=document.createElement('dialog');d.setAttribute('aria-label','Vista previa y resultados');
+ d.style.cssText='width:min(94vw,480px);max-height:90dvh;overflow:auto;border:0;border-radius:16px;padding:0;color:#202124;background:#fff;';
+ let index=0,mode=initialMode,revision=0,closed=false,history=null,schedules=null,selected=initialRow||null,currentItem=item,slides=[],results=new Map(),loading=false;
+ const usable=()=>!closed&&d.isConnected&&alive();
+ const safeMedia=x=>x&&/^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(x.url||'')?x.url:'';
+ const key=v=>JSON.stringify([v.target,v.externalId,v.createdAt]);
+ const modes=[['now','Publicar ahora'],['scheduled','Programadas'],['published','Publicadas']];
+ const entries=()=>mode==='scheduled'?(selected?[selected]:schedules||[]):[];
+ function draw(){
+  if(!usable())return;
+  const url=safeMedia(currentItem);
+  d.innerHTML='<div style="padding:14px;background:#1f4f3b;color:#fff;display:flex;justify-content:space-between;align-items:center"><div><strong>COMUNITY VSP®</strong><div>Vista previa y resultados</div></div><button type="button" data-preview-close aria-label="Cerrar">✕</button></div>'+
+   '<div style="padding:12px;display:grid;gap:10px"><div role="group" aria-label="Modalidad" style="display:flex;flex-wrap:wrap;gap:5px">'+modes.map(([m,l])=>'<button type="button" data-preview-mode="'+m+'" aria-pressed="'+(m===mode)+'" style="flex:1;'+(m===mode?'background:#1f4f3b;color:white;':'')+'">'+l+'</button>').join('')+'</div>'+
+   (mode==='scheduled'&&schedules?.length?'<label>Programación<select data-preview-schedule>'+schedules.map(r=>option(r.id,r.title+' · '+r.localTime,selected?.id)).join('')+'</select></label>':'')+
+   (loading?'<small role="status">Consultando registros…</small>':'')+
+   '<div data-preview-track style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;overscroll-behavior-inline:contain">'+slides.map(v=>{
+    const net=previewNetworks[v.platform];if(!net)return '';
+    const result=results.get(key(v)),metrics=result?.metrics||{},providerText=result?.status==='verified'&&typeof result.text==='string';
+    const picture=url?(currentItem.type==='video'?'<video controls playsinline preload="none" style="width:100%;max-height:34vh;object-fit:contain" src="'+esc(url)+'"></video>':'<img alt="Contenido de galería" style="width:100%;max-height:34vh;object-fit:contain" src="'+esc(url)+'">'):'<small>Contenido de galería no disponible.</small>';
+    return '<article class="box stack" style="box-sizing:border-box;flex:0 0 100%;min-width:0;scroll-snap-align:start;overflow:hidden"><div style="background:'+net.color+';color:white;padding:10px;border-radius:8px"><strong>'+esc(labels[v.platform]||v.platform)+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(providerText?result.text:v.text||'')+'</p>'+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row" style="justify-content:space-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(v.status)+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
+   }).join('')+'</div>'+
+   (!slides.length&&!loading?'<p>No hay registros o destinos autorizados para esta modalidad.</p>':'')+
+   '<div class="row" style="justify-content:space-between"><button type="button" data-preview-prev>‹ Anterior</button><span data-preview-count aria-live="polite">'+(slides.length?index+1:0)+' / '+slides.length+'</span><button type="button" data-preview-next>Siguiente ›</button></div>'+
+   '<button type="button" data-preview-refresh>Actualizar resultados</button><small>Sin salir de VSP. No se envía ni modifica ninguna publicación desde esta ventana.</small></div>';
+  const track=d.querySelector('[data-preview-track]');
+  const sync=()=>{if(!track.clientWidth)return;index=Math.max(0,Math.min(slides.length-1,Math.round(track.scrollLeft/(track.clientWidth+10))));d.querySelector('[data-preview-count]').textContent=(slides.length?index+1:0)+' / '+slides.length;};
+  track.addEventListener('scroll',sync,{passive:true});track.scrollLeft=index*(track.clientWidth+10);
+ }
+ async function refresh(){
+  const rev=++revision;loading=true;results=new Map();index=0;slides=[];draw();
+  try{
+   if(mode==='published'){
+    history=await loadHistory();if(!usable()||rev!==revision)return;
+    slides=publishedPreviewSlides(s,history,String(item.id));currentItem=item;
+   }else if(mode==='scheduled'){
+    schedules=(await loadSchedules()).filter(r=>String(r.mediaId)===String(item.id));
+    if(!usable()||rev!==revision)return;
+    selected=schedules.find(r=>r.id===selected?.id)||schedules[0]||null;
+    slides=selected?previewSlides(s,p,selected):[];currentItem=item;
+   }else{currentItem=item;slides=String(p.mediaId)===String(item.id)?previewSlides(s,p):[];}
+   if(!usable()||rev!==revision)return;
+   loading=false;draw();
+   if(mode==='published'){
+    // Sequential reads bound the provider load; only the visible piece is queried.
+    for(const v of slides.slice(0,12)){
+     if(!usable()||rev!==revision)return;
+     if(!v.published)continue;
+     let result;try{result=await loadResults({mediaId:v.mediaId,target:v.target,externalId:v.externalId})}catch{result={status:'unavailable'}}
+     if(!usable()||rev!==revision)return;
+     results.set(key(v),result);draw();
+    }
+   }
+  }catch{if(usable()&&rev===revision){loading=false;draw();}}
+ }
+ d.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.hasAttribute('data-preview-close'))d.close();
+  else if(b.dataset.previewMode){mode=b.dataset.previewMode;void refresh();}
+  else if(b.hasAttribute('data-preview-refresh'))void refresh();
+  else if(b.hasAttribute('data-preview-prev')||b.hasAttribute('data-preview-next')){
+   const track=d.querySelector('[data-preview-track]');if(!slides.length)return;
+   index=Math.max(0,Math.min(slides.length-1,index+(b.hasAttribute('data-preview-next')?1:-1)));track.scrollTo({left:index*(track.clientWidth+10),behavior:'smooth'});
+  }
+ });
+ d.addEventListener('change',e=>{if(e.target.matches('[data-preview-schedule]')){selected=schedules?.find(r=>r.id===e.target.value)||null;void refresh();}});
+ d.addEventListener('close',()=>{closed=true;revision++;d.remove()},{once:true});
+ el.append(d);d.showModal();void refresh();
 }
 
 function composer(s,p) {
@@ -282,7 +344,7 @@ function records(s,p){
       p.galleryState==='error'?'<p role="status">No fue posible consultar los registros. Vuelve a intentar.</p>':
       p.galleryState==='ready'?(list.length?`<ul>${list.map(item=>`<li>${esc(item.name)} · ${item.type==='video'?'Video':'Imagen'}</li>`).join('')}</ul>`:'<p>No hay registros de este tipo en la galería del negocio.</p>'):'<p role="status">Consulta pendiente.</p>'}
     <small>${draft?'Solo piezas guardadas con estado de borrador.':'Estado registrado localmente. La entrega al proveedor no está verificada en esta vista.'}</small>
-    ${draft?'':`<h3>Confirmaciones de redes</h3><p role="status">${p.immediateHistoryState==='error'?'No se pudo consultar la evidencia.':p.immediateHistoryState==='ready'?'Resultados del envío inmediato.':'Consultando evidencia…'}</p><ul>${(p.immediateHistory||[]).map(r=>`<li>${esc(r.title)} · ${esc(r.target)} · ${esc(r.status==='published'&&r.externalId?'Publicado · '+r.externalId:r.status==='sending'||r.status==='uncertain'?'Pendiente de conciliación; no reenviar':r.code||r.status)}</li>`).join('')}</ul>`}</section>`;
+    ${draft?'':`<h3>Confirmaciones de redes</h3><p role="status">${p.immediateHistoryState==='error'?'No se pudo consultar la evidencia.':p.immediateHistoryState==='ready'?'Resultados del envío inmediato.':'Consultando evidencia…'}</p><ul>${(p.immediateHistory||[]).map(r=>`<li>${esc(r.title)} · ${esc(r.target)} · ${esc(r.status==='published'&&r.externalId?'Publicado · '+r.externalId:r.status==='sending'||r.status==='uncertain'?'Pendiente de conciliación; no reenviar':r.code||r.status)} <button type="button" data-preview-published="${esc(r.mediaId)}">Vista previa y resultados</button></li>`).join('')}</ul>`}</section>`;
 }
 export function pautar(s) {
   const p = initialize(s);
@@ -303,16 +365,16 @@ export function bindPautar(root,s,ctx) {
     const api=studioClient(String(tenant.id),String(business.brandId),business.key);
     const alive=()=>ctx.sameSession()&&s.pauta===p&&s.active?.key===business.key&&String(s.active?.brandId)===String(business.brandId);
     const redraw=()=>{if(alive()&&ctx.live())ctx.render()};
-    preview=async(row=null)=>{
-      const slides=previewSlides(s,p,row);
-      if(!slides.length)return ctx.notice('Selecciona al menos un destino autorizado.');
+    preview=async(row=null,mode=null)=>{
       const id=String((row||p).mediaId||'');
       if(!id)return ctx.notice('Selecciona contenido de la galería.');
       try{
         const result=await api.source(id);
         if(!alive()||!ctx.live()||!el.isConnected)return;
         if(String(result.item?.id)!==id)throw Error('Contenido no disponible.');
-        openPreview(el,s,p,result.item,slides,Boolean(row)||p.view==='schedule');
+        openPreview(el,s,p,result.item,mode||(row||p.view==='schedule'?'scheduled':'now'),{alive:()=>alive()&&ctx.live(),initialRow:row,
+          loadHistory:async()=>(await immediateApi()).rows||[],loadSchedules:async()=>(await scheduleApi()).rows||[],
+          loadResults:body=>immediateApi('/results',body)});
       }catch(e){if(alive())ctx.notice('No se pudo recuperar la vista previa.');}
     };
     const scheduleApi=async(suffix='',body)=>{
@@ -453,6 +515,7 @@ export function bindPautar(root,s,ctx) {
     if (!button || button.disabled) return;
     const {action='',pmonth,pday,premove,pedit,pcancel} = button.dataset;
     if(action==='pa-preview'){void preview?.();return;}
+    if(button.dataset.previewPublished){void preview?.({mediaId:button.dataset.previewPublished},'published');return;}
     if(button.dataset.previewRow){const row=p.publicationRows?.find(r=>r.id===button.dataset.previewRow);if(row)void preview?.(row);return;}
     if(action==='pa-meta-permission'){void authorizePublication?.();return;}
     if(action==='pa-meta-permission-ig'){void authorizePublication?.('instagram',button.dataset.account);return;}
