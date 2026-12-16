@@ -667,11 +667,15 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const {tenantId,business}=req.cp16,pageId=business.pageId;
     if(req.body?.consent!==true||!checks.ID.test(pageId||'')||!business.accounts.some(a=>a.platform==='facebook'&&a.accountId===pageId&&a.validity==='identity_verified'))
       return stageFail(res,403,'publication_meta','PAGE_CONSENT_REQUIRED');
+    const platform=req.body?.platform??'facebook',igId=req.body?.instagramId;
+    if(!['facebook','instagram'].includes(platform))return stageFail(res,400,'publication_meta','INVALID_PUBLICATION_PLATFORM');
+    if(platform==='instagram'&&(!checks.ID.test(igId||'')||!business.accounts.some(a=>a.platform==='instagram'&&a.accountId===igId&&a.validity==='identity_verified')))
+      return stageFail(res,403,'publication_meta','INSTAGRAM_IDENTITY_UNCONFIRMED');
     if(!metaReady())return stageFail(res,503,'publication_meta','META_OAUTH_NOT_CONFIGURED');
     const raw=crypto.randomBytes(32).toString('hex'),browser=crypto.randomBytes(32).toString('hex');
     const hash=crypto.createHash('sha256').update(raw).digest('hex');
     const ctx={source:'comunity',session:parse(req).session,tenantId,brandId:String(business.brandId),cp16:true,
-      publicationPageId:pageId,browserHash:presence.sessionKey(browser),issued:Date.now()};
+      publicationPageId:pageId,...(platform==='instagram'?{publicationInstagramId:igId}:{}),browserHash:presence.sessionKey(browser),issued:Date.now()};
     try{
       const pool=await stateStore();
       await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash,seal(ctx)]);
@@ -680,7 +684,8 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const url=new URL('https://www.facebook.com/'+metaVersion()+'/dialog/oauth');
     url.searchParams.set('client_id',process.env.META_APP_ID);
     url.searchParams.set('redirect_uri',metaRedirect);
-    url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages,pages_manage_posts');
+    if(platform==='instagram')url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages,instagram_content_publish');
+    else url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages,pages_manage_posts');
     url.searchParams.set('auth_type','rerequest');
     url.searchParams.set('response_type','code');
     url.searchParams.set('state',raw);
@@ -877,7 +882,14 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         if(!pageToken)return stageFail(res,403,'publication_meta','PAGE_NOT_GRANTED');
         const cfg=creatorConfig(),next=await checks.pageAccess(cfg,{pageId,pageToken});
         const permissions=checks.pagePublicationPermissions(next,pageId);
-        if(!permissions.managePosts||!permissions.readEngagement)return stageFail(res,403,'publication_meta','META_REAUTHORIZE');
+        const requestedInstagram=context.publicationInstagramId;
+        const linkedInstagram=[...instagram.values()].find(i=>i.fbPageId===pageId)?.id;
+        if(requestedInstagram){
+          if(requestedInstagram!==linkedInstagram||!checks.preservesPageScopes({scopes:['instagram_basic','instagram_content_publish']},next,requestedInstagram)||!permissions.readEngagement)
+            return stageFail(res,403,'publication_meta','INSTAGRAM_REAUTHORIZE');
+          const linked=await checks.readGraph(cfg,pageId,pageToken,{fields:'instagram_business_account{id}'});
+          if(linked?.instagram_business_account?.id!==requestedInstagram)return stageFail(res,403,'publication_meta','INSTAGRAM_IDENTITY_UNCONFIRMED');
+        }else if(!permissions.managePosts||!permissions.readEngagement)return stageFail(res,403,'publication_meta','META_REAUTHORIZE');
         const pool=await presenceStore();
         const old=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_page_credentials WHERE tenant_id=$1 AND fb_page_id=$2',[tenantId,pageId]);
         if(old.rows.length!==1)return stageFail(res,409,'publication_meta','PAGE_CREDENTIAL_MISSING');
@@ -885,7 +897,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         if(prior.tenantId!==tenantId||prior.pageId!==pageId)return stageFail(res,403,'publication_meta','BINDING_INVALID');
         let previous;
         try{previous=await checks.pageAccess(cfg,prior)}catch(e){if(e.status!==403)throw e}
-        if(previous&&!checks.preservesPageScopes(previous,next,pageId))return stageFail(res,409,'publication_meta','GRANT_DOWNGRADE_DENIED');
+        if(previous&&(!checks.preservesPageScopes(previous,next,pageId)||(linkedInstagram&&!checks.preservesPageScopes(previous,next,linkedInstagram))))return stageFail(res,409,'publication_meta','GRANT_DOWNGRADE_DENIED');
         const updated=await pool.query('UPDATE vsp_stage_meta_page_credentials SET credential_encrypted=$3,updated_at=now() WHERE tenant_id=$1 AND fb_page_id=$2 AND credential_encrypted=$4 RETURNING fb_page_id',[tenantId,pageId,seal({tenantId,pageId,pageToken}),old.rows[0].credential_encrypted]);
         if(updated.rows.length!==1)return stageFail(res,409,'publication_meta','GRANT_CHANGED');
         trace('publication_meta',200,'PUBLICATION_PERMISSION_VERIFIED');
