@@ -114,10 +114,15 @@ function pagePublicationPermissions(d,pageId){
     !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(pageId)));
   return {managePosts:hasScope('pages_manage_posts'),readEngagement:hasScope('pages_read_engagement')};
 }
-// Reauthorization must never downgrade any previously effective Page grant.
-function preservesPageScopes(previous,next,pageId){
+function instagramPublicationPermissions(d,pageId,igId){
+  const effective=scope=>Array.isArray(d?.scopes)&&d.scopes.includes(scope)&&
+    !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(igId)));
+  return {basic:effective('instagram_basic'),publish:effective('instagram_content_publish'),readEngagement:pagePublicationPermissions(d,pageId).readEngagement};
+}
+// Reauthorization must never downgrade any previously effective Page or associated Instagram grant.
+function preservesPageScopes(previous,next,pageId,igId){
   const effective=(d,scope)=>Array.isArray(d?.scopes)&&d.scopes.includes(scope)&&
-    !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(pageId)));
+    !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(scope.startsWith('instagram_')&&igId?igId:pageId)));
   return Array.isArray(previous?.scopes)&&Array.isArray(next?.scopes)&&
     previous.scopes.every(scope=>!effective(previous,scope)||effective(next,scope));
 }
@@ -160,4 +165,4 @@ async function auditStored({pool,unseal,config}){
   }
   return out;
 }
-module.exports={Problem,check,ID,unavailable,readGraph,accounts,inspectCreator,categories,specialAccess,pageAccess,pagePublicationPermissions,preservesPageScopes,auditStored};
+module.exports={Problem,check,ID,unavailable,readGraph,accounts,inspectCreator,categories,specialAccess,pageAccess,pagePublicationPermissions,instagramPublicationPermissions,preservesPageScopes,auditStored};
