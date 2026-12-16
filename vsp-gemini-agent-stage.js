@@ -68,46 +68,31 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     const selection=splitStyledIdea(idea);
     const originalIdea=selection.idea.trim();
     if(!originalIdea)throw Object.assign(new Error('INVALID_FLYER_INPUT'),{status:400});
-    // Only these existing selector values control visual direction. Keep private instructions server-side.
+    // Visual direction is creative guidance; the user's idea is the authority.
     const instructions={
-      'Fotografía hiperrealista':'Fotografía del sujeto solicitado como captura de cámara real sin filtro: balance de blancos neutro, exposición natural, sombras físicamente coherentes, microtexturas auténticas, variaciones orgánicas e imperfecciones naturales. Sin iluminación naranja uniforme, sepia, HDR exagerado, acabado plástico, suavizado artificial, brillo sintético ni estilización cinematográfica, salvo petición explícita. No agregues personas, bebidas, ambientes, objetos ni accesorios ajenos al encargo. Si hay personas solicitadas, conserva anatomía y manos naturales.',
-      'Elegante y minimalista':'Composición elegante y minimalista: pocos elementos esenciales, espacio negativo, jerarquía limpia, paleta contenida, equilibrio y acabados premium.',
-      'Publicitario moderno':'Diseño publicitario moderno: composición comercial de alto impacto, foco claro, contraste, jerarquía visual y tipografía contemporánea únicamente para textos solicitados.',
-      'Ilustración artística':'Ilustración artística intencional: tratamiento gráfico expresivo, formas, líneas, color y textura coherentes con el concepto; no convertirlo en fotografía.',
-      'Caricatura':'Caricatura intencional: rasgos estilizados y expresivos, proporciones exageradas controladas, trazos y colores coherentes; no convertirla en fotografía.',
-      'Lifestyle cinematográfico':'EV-01. Fotografía comercial cinematográfica: luz cálida ámbar, sombras suaves profundas, gradación de color nostálgica, profundidad óptica y narrativa emocional solo cuando la idea la solicita. No agregar personas ni escenas sociales por el estilo.',
-      'Lifestyle natural HD':'EV-02. Commercial Lifestyle Photography: luz natural de día o luz suave neutra, colores vivos y reales, piel natural, nitidez profesional, profundidad de campo óptica, expresiones espontáneas si hay personas solicitadas. Sin sepia, filtros cinematográficos oscuros, plástico ni saturación artificial. No agregar sujetos ni utilería.',
-      'Publicidad Vintage Retro':'EV-03. Vintage Advertising Poster de los años 40, 50 y 60: ilustración comercial clásica pintada a mano, paleta crema, rojo quemado, turquesa y oliva, textura de papel impreso envejecido, tipografía retro solo para textos solicitados y composición nostálgica. No inventar marcas, frases, personas ni accesorios.',
-      'Publicidad minimalista premium':'EV-04. Minimalist Commercial Design: fotografía de producto nítida, luz natural limpia, fondo neutro, espacio negativo, composición equilibrada, colores reales, textura auténtica, tipografía moderna legible para textos solicitados. Producto protagonista; jerarquía de marca, producto, mensaje y precio únicamente si se solicitan.'
+      'Fotografía hiperrealista':'Fotografía hiperrealista: calidad fotográfica profesional, microtexturas auténticas, detalle y realismo óptico.',
+      'Elegante y minimalista':'Diseño elegante y minimalista: espacio negativo, equilibrio y jerarquía visual refinada.',
+      'Publicitario moderno':'Diseño publicitario moderno: alto impacto, composición comercial y tipografía contemporánea.',
+      'Ilustración artística':'Ilustración artística: tratamiento gráfico expresivo, formas, líneas, color y textura.',
+      'Caricatura':'Caricatura: proporciones exageradas controladas, rasgos expresivos y estilo gráfico.',
+      'Lifestyle cinematográfico':'EV-01. Fotografía comercial cinematográfica: narrativa visual, iluminación expresiva y profundidad óptica.',
+      'Lifestyle natural HD':'EV-02. Commercial Lifestyle Photography: fotografía comercial natural, luz suave, colores reales y nitidez profesional.',
+      'Publicidad Vintage Retro':'EV-03. Vintage Advertising Poster: estética gráfica retro, ilustración comercial clásica y composición nostálgica.',
+      'Publicidad minimalista premium':'EV-04. Minimalist Commercial Design: producto protagonista, composición equilibrada, espacio negativo y acabado premium.'
     };
-    const visualDirection=selection.visualStyle?instructions[selection.visualStyle]:'Automático: interpreta la idea y su estilo explícito; si no pide otro, utiliza fotografía fotorrealista natural sin estética publicitaria impuesta.';
-    const styleRule='Dirección visual obligatoria para la selección actual: '+visualDirection+' La idea original gobierna sujetos, cantidades, escenario, textos, colores e iluminación explícitos. El estilo solo modifica el tratamiento visual, no el contenido; no imprimas estas instrucciones. La selección explícita prevalece sobre estilos habituales, referencias y sugerencias creativas contradictorias.';
-    // Single authority: the literal user idea. Classification stays local; Gemini receives the original idea directly.
-    const normalized=originalIdea.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-    // Explicit negative requests are not evidence of a requested scene.
-    const positive=normalized.replace(/\b(?:sin|no incluyas?|no agregues?|no pongas?)\s+[^,.;\n]+/g,'');
-    const food=/\b(pizzas?|hamburguesas?|tacos?|platillos?|comida|alimentos?|ceviches?|camarones|pescado|pasteles?|ensaladas?|sandwich(?:es)?|cafes?|cafe|sopas?|fajitas?|filetes?|postres?|helados?|pan|pollo|pasta|sushi|steaks?|burger|food|dish|cake)\b/;
-    const scene=/\b(escena|paisaje|comedor|restaurante|fiesta|multitud|amigos|familia|pareja|personas|clientes|gente|scene|restaurant|party|friends|crowd)\b/;
-    const person=/\b(retrato|persona|mujer|hombre|nina|nino|modelo humano|portrait|woman|man|child)\b/;
-    const product=/\b(producto|envase|botella|frasco|perfume|zapatos?|bolso|reloj|telefono|celular|laptop|product|bottle|shoes|watch)\b/;
-    const object=/\b(objeto|silla|mesa|lampara|taza|vaso|libro|florero|escultura|chair|lamp|cup|book|object)\b/;
-    const category=scene.test(positive)?'escena':person.test(positive)?'persona':food.test(normalized)?'platillo':product.test(normalized)?'producto':object.test(normalized)?'objeto':'indeterminado';
-    const classifier='original';
-    const isolated=['objeto','producto','platillo'].includes(category);
-    const fidelity='CONTRATO DE FIDELIDAD (obligatorio para todas las imágenes): la idea literal del usuario es la única autoridad sobre sujetos, cantidades, elementos, entorno, iluminación y textos. La clasificación es orientativa y nunca anula lo explícito, incluidas negaciones. No conviertas un objeto o platillo en una escena publicitaria, editorial o emocional. No inventes contenido. Si solo se pide un sujeto, muestra únicamente ese sujeto; encuadre cercano, fondo neutro o mínimo, sin personas, manos, bebidas, latas, restaurante, comedor, mesa social, utilería, iluminación cinematográfica ni lifestyle, excepto elementos expresamente solicitados. Si se pide fotografía o hiperrealismo, usa colores reales, balance neutro, luz natural y microtexturas físicas por defecto; evita acabado plástico, filtros cálidos y brillo artificial, salvo tratamiento cromático explícitamente elegido y compatible con la idea. El estilo cinematográfico o vintage explícitamente elegido autoriza su tratamiento visual, no sujetos ni escenarios adicionales. Si se solicita un estilo no fotográfico, respétalo. Si se solicita explícitamente una escena, persona, accesorios, fondo o luz distinta, consérvalos. No conviertas restricciones en contenido visible.';
-    const foodRule=' Para fotografía de alimentos, conserva colores naturales y texturas orgánicas de ingredientes, queso y masa cuando correspondan; nada de plástico ni saturación falsa. Luz neutra por defecto; respeta la iluminación explícita compatible con la idea. No añadas ingredientes ni acompañamientos no solicitados.';
-    const subjectRule=' Tipo de sujeto detectado: '+category+'. '+fidelity+(category==='platillo'?foodRule:'');
+    const visualDirection=selection.visualStyle?selection.visualStyle+' — '+instructions[selection.visualStyle]:'Automático: interpreta la idea y elige la dirección artística apropiada.';
     const parts=[];
     for(const reference of [sourceImage,photo].filter(Boolean)){
       const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(reference);
       if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
-    parts.push({text:(sourceImage?'Revisa la imagen adjunta según la idea actual. Conserva únicamente los elementos compatibles con ella; elimina los ajenos al sujeto solicitado. Si la idea es una edición parcial, conserva lo demás salvo contradicción explícita. ':'Genera únicamente la imagen solicitada, sin reinventar la escena ni añadir dirección artística no solicitada. Por defecto utiliza fotografía fotorrealista natural, no caricatura ni ilustración, salvo que el usuario solicite otro estilo. No agregues textos, nombres, marcas, teléfonos, sitios web ni precios no solicitados. Si solicita solo una escena, entrega solo esa escena. ')+
-      (photo?'La última foto es una referencia del cliente: conserva el sujeto solicitado, no su entorno ni otros elementos salvo petición explícita. ':'')+
-      (!isolated&&(identity.color||identity.style)?'Preferencias de marca solo para elementos gráficos explícitamente solicitados; jamás para el contenido, luz, colores naturales ni entorno del sujeto: '+JSON.stringify({paleta:identity.color||'automática',estilo:identity.style||'según el mensaje'})+'. ':'')+
-      (identity.logo?'El logotipo configurado se aplica por separado; no inventes ni dibujes ningún logo. ':'')+
-      'Proporción '+aspectRatio+'.\nIDEA LITERAL DEL USUARIO:\n'+originalIdea+'\n'+styleRule+'\n'+subjectRule});
+    parts.push({text:(sourceImage?'Edita el diseño de referencia conforme a la idea actual, conservando lo que el usuario no pide cambiar. ':'Interpreta creativamente la idea y desarrolla un diseño publicitario profesional. ')+
+      (photo?'La última imagen adjunta es una referencia del usuario. ':'')+
+      (identity.color||identity.style?'Preferencias de marca: '+JSON.stringify({paleta:identity.color||'automática',estilo:identity.style||'automático'})+'. ':'')+
+      (identity.logo?'El logotipo configurado se incorpora al diseño después de la generación. ':'')+
+      'Proporción: '+aspectRatio+'.\nDirección artística: '+visualDirection+'.\nIDEA DEL USUARIO:\n'+originalIdea+'\nRespeta la idea y el estilo seleccionado. Tienes libertad creativa para la composición, iluminación, escenarios y recursos visuales. No añadas textos no solicitados.'});
+    const classifier='original';
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
