@@ -385,17 +385,23 @@ export function bindEstudio(root,s,ctx) {
         case 'schedule': case 'campaign': case 'publish': s.intent=id;return ctx.go('pautar');
         case 'agent': return ctx.go('agent');
         case 'generate': case 'regenerate':{
-          if(!d.prompt.trim())return ctx.notice('Describe tu flyer antes de generarlo.');
+          if(!d.prompt.trim()&&!d.editingPrompt)return ctx.notice('Describe tu flyer antes de generarlo.');
           const prior=d.preview;
+          const original=splitStyledIdea(prior?.idea||'');
+          const editing=!!prior&&d.editingPrompt;
+          const changedText=editing&&d.prompt.trim()!==original.idea.trim()&&!!d.prompt.trim();
+          const changedStyle=editing&&(d.visualStyle||'')!==original.visualStyle;
+          const fresh=id==='regenerate'||(editing&&!changedText&&!changedStyle&&!d.photo);
           if(prior&&!d.editingPrompt&&!confirmRevision())return;
           const channels=d.channels.length?d.channels:s.active?s.accounts.map(a=>a.platform):[];
           const ratio=formatFor(d.prompt,channels,d.ratio);
           const text=s.guest&&id==='regenerate'?splitStyledIdea(prior.idea).idea:s.guest?[d.prompt.trim(),d.cta&&'CTA: '+d.cta,d.background&&'Color: '+d.background,d.tone&&'Tono: '+d.tone].filter(Boolean).join('\n'):d.prompt.trim();
+          const effectiveText=editing&&!changedText?original.idea:text;
           return task('Creando tu imagen…',async()=>{
-            const styled=styledIdea(text,d.visualStyle);
-            const item=await api.generate(styled,ratio,prior?.id,d.photo,id==='regenerate');
+            const styled=styledIdea(effectiveText,d.visualStyle);
+            const item=await api.generate(styled,ratio,prior?.id,d.photo,fresh);
             if(!same())return;
-            d.drafts=s.guest?item.drafts:[{id:item.id,name:text.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
+            d.drafts=s.guest?item.drafts:[{id:item.id,name:effectiveText.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
             display(item);
           });
         }
