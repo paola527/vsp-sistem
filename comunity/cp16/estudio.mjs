@@ -393,7 +393,7 @@ export function bindEstudio(root,s,ctx) {
           const text=s.guest&&id==='regenerate'?splitStyledIdea(prior.idea).idea:s.guest?[d.prompt.trim(),d.cta&&'CTA: '+d.cta,d.background&&'Color: '+d.background,d.tone&&'Tono: '+d.tone].filter(Boolean).join('\n'):d.prompt.trim();
           return task('Creando tu imagen…',async()=>{
             const styled=styledIdea(text,d.visualStyle);
-            const item=await api.generate(styled,ratio,prior?.id,d.photo);
+            const item=await api.generate(styled,ratio,prior?.id,d.photo,id==='regenerate');
             if(!same())return;
             d.drafts=s.guest?item.drafts:[{id:item.id,name:text.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
             display(item);
