@@ -60,6 +60,7 @@ async function isolate(t){
   await pool.query(file('page-reservations.sql'));await pool.query(file('page-reservations.sql'));
   await pool.query(file('cp16-businesses.sql'));await pool.query(file('cp16-businesses.sql'));
   await pool.query(file('cp16-subscriptions.sql'));await pool.query(file('cp16-subscriptions.sql'));
+  await pool.query(file('er09-page-protection.sql'));await pool.query(file('er09-page-protection.sql'));
   const catalog=file('helpers/comunityCp16Prices.tsx').replace('export const plans','const plans');
   const billing=stripTypeScriptTypes(file('helpers/comunitySubscription.tsx'))
     .replace(/^import .*;$/gm,'').replaceAll('export function ','function ')
@@ -385,4 +386,19 @@ test('CP16 Stripe TEST prices, order replay, server-only payment, cancellation a
   assert.equal((await run('status',null)).source,'stripe');
   assert.equal((await pool.query('SELECT max_pages FROM comunity_cp16_page_limits WHERE tenant_id=$1',[tenantId])).rows[0].max_pages,n);
  }
+});
+
+test('ER09 permanent page identities survive attempted substitution, deletion and plan expansion',async t=>{
+ const {pool,managePages}=await isolate(t);
+ const a={tenantId:'1',userId:'11',mode:'meta_select'};
+ await pool.query("INSERT INTO comunity_discovered_pages VALUES (1,9,'1','A',NULL,NULL),(1,9,'2','B',NULL,NULL),(1,9,'3','C',NULL,NULL)");
+ assert.equal((await managePages({...a,ids:['1']})).added,1);
+ for(const q of ["DELETE FROM comunity_pages WHERE tenant_id=1","UPDATE comunity_pages SET fb_page_id='2' WHERE tenant_id=1","UPDATE comunity_pages SET brand_id=8 WHERE tenant_id=1","UPDATE comunity_pages SET tenant_id=2 WHERE tenant_id=1","TRUNCATE comunity_pages"])
+  await assert.rejects(pool.query(q),e=>e.code==='23514'&&e.message.includes('DEFINITIVE_PAGE_BINDING'));
+ await pool.query("UPDATE comunity_pages SET page_name='A renamed' WHERE tenant_id=1");
+ assert.equal((await managePages({...a,ids:['2']})).error,'PLAN_PAGE_LIMIT');
+ await pool.query("UPDATE comunity_tenant_page_limits SET max_pages=3 WHERE tenant_id=1");
+ assert.equal((await managePages({...a,ids:['2','3']})).added,2);
+ assert.deepEqual((await pool.query("SELECT fb_page_id FROM comunity_pages WHERE tenant_id=1 ORDER BY fb_page_id")).rows.map(x=>x.fb_page_id),['1','2','3']);
+ assert.equal((await managePages({...a,ids:['1']})).added,0);
 });
