@@ -6,6 +6,35 @@ const publicationEngine=require('./stage-publication-engine');
 const additional=require('./stage-publication-additional');
 const {pageAccess,pagePublicationPermissions,readGraph,instagramPublicationPermissions}=require('./stage-meta-checks');
 const id=/^[1-9]\d{0,18}$/;
+const stageOrigin='https://vsp-sistem-bridge-stage.onrender.com';
+const stageMediaPrefix=stageOrigin+'/api/meta/presence-media/';
+async function prepareInstagramMedia(item,env=process.env){
+ if(!instagramEnabled(env))throw code('INSTAGRAM_POSTING_DISABLED');
+ if(!String(item.url||'').startsWith('data:'))return {url:instagramMediaUrl(item,env)};
+ // Reuse the existing encrypted, expiring media delivery; never persist a public gallery original.
+ if(env.VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX!==stageMediaPrefix)throw code('INSTAGRAM_MEDIA_NOT_VERIFIED');
+ try{
+  const input=image(item);
+  const sharp=require('sharp');
+  const img=sharp(input.bytes,{limitInputPixels:16000000,failOn:'error'});
+  const m=await img.metadata();
+  if(!['png','jpeg','webp'].includes(m.format)||(m.pages||1)!==1)throw Error('format');
+  for(const quality of [85,70,55,40]){
+   const {data,info}=await img.clone().rotate().flatten({background:'#ffffff'}).resize({width:1440,height:1800,fit:'inside',withoutEnlargement:true}).jpeg({quality}).toBuffer({resolveWithObject:true});
+   if(info.width<320||info.width/info.height<0.8||info.width/info.height>1.91)throw Error('dimensions');
+   if(data.length<=1572864)return {data:'data:image/jpeg;base64,'+data.toString('base64')};
+  }
+ }catch{}
+ throw code('INSTAGRAM_MEDIA_NOT_VERIFIED');
+}
+async function deliverInstagramMedia({prepared,item,pool,seal,env,store}){
+ if(prepared.url)return {...item,url:prepared.url};
+ if(!prepared.data||typeof seal!=='function'||env.VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX!==stageMediaPrefix)throw code('INSTAGRAM_MEDIA_NOT_VERIFIED');
+ const url=await store(pool,seal,stageOrigin,prepared.data);
+ const delivered={...item,url:url+'.jpg'};
+ instagramMediaUrl(delivered,env);
+ return delivered;
+}
 function validate(body,business){
  if(!body||typeof body.mediaId!=='string'||!id.test(body.mediaId)||typeof body.text!=='string'||body.text.length>2200||!['post','story','reel','video'].includes(body.type)||body.consent!==true||!Array.isArray(body.targets)||!body.targets.length||body.targets.length>12||new Set(body.targets).size!==body.targets.length)return 'INVALID_PUBLICATION';
  const authorized=(business.accounts||[]).filter(a=>a.validity==='identity_verified').map(a=>a.platform+':'+a.accountId);
@@ -90,7 +119,7 @@ async function sendInstagram({config,grant,item,text,env=process.env,request=fet
 // Retain the existing immediate API while sharing the durable dispatch primitive.
 const dispatch=args=>publicationEngine.dispatch({...args,send:args.send||sendFacebook});
 const {ensure}=publicationEngine;
-function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGrant,send=sendFacebook,igGrantFor=instagramGrant,igSend=sendInstagram,env=process.env}){
+function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=require('./stage-page-creator').addMedia,grantFor=facebookGrant,send=sendFacebook,igGrantFor=instagramGrant,igSend=sendInstagram,env=process.env}){
  const path=cp16.route+'/publication-immediate';
  const scope=req=>[req.cp16.tenantId,String(req.cp16.business.brandId),req.cp16.business.key];
  async function run(req,res,write){
@@ -106,13 +135,13 @@ function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGra
    if(!mediaCompatible(item,b))return fail(400,'MEDIA_FORMAT_INVALID');
    const pool=app.locals?.vspQaPool,cfg=config?.(),targets=[];
    for(const target of b.targets){
-    if(!supported(b,item,target,env)){targets.push({target,status:'blocked',code:'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
-    let grant;
+    if(!supported(b,item,target,env)){targets.push({target,status:'blocked',code:target.startsWith('instagram:')&&b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'?'INSTAGRAM_POSTING_DISABLED':'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
+    let grant,prepared;
     const ig=target.startsWith('instagram:'),other=additional.supports(b,item,target,env);
-    try{if(other){grant=await additional.preflight({pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env});if(write&&target.startsWith('telegram:')&&b.confirmedDestinations?.[target]!==grant.chatId+'|'+grant.destination)throw code('TELEGRAM_DESTINATION_CHANGED');}else{if(ig)instagramMediaUrl(item,env);else image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});}}
+    try{if(other){grant=await additional.preflight({pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env});if(write&&target.startsWith('telegram:')&&b.confirmedDestinations?.[target]!==grant.chatId+'|'+grant.destination)throw code('TELEGRAM_DESTINATION_CHANGED');}else{if(!ig)image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});if(ig)prepared=await prepareInstagramMedia(item,env);}}
     catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED','NETWORK_REAUTHORIZE','CHANNEL_REQUIRED','YOUTUBE_UPLOAD_SCOPE_REQUIRED','YOUTUBE_AUDIENCE_REQUIRED','YOUTUBE_TITLE_INVALID','YOUTUBE_CHANNEL_UNCONFIRMED','TELEGRAM_CAPTION_TOO_LONG','TELEGRAM_CHANNEL_REQUIRED','TELEGRAM_CHANNEL_UNCONFIRMED','TELEGRAM_DESTINATION_CHANGED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
     if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED',...(other?{destination:grant.destination,...(grant.chatId?{destinationConfirmation:grant.chatId+'|'+grant.destination}:{})}:{})});continue;}
-    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:other?additional.send:ig?args=>igSend({...args,env}):send}));}
+    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:other?additional.send:ig?async args=>igSend({...args,item:await deliverInstagramMedia({prepared,item:args.item,pool,seal,env,store:storeMedia}),env}):send}));}
     catch{targets.push({target,status:'uncertain',code:'RECORD_UNCONFIRMED'});}
    }
    return res.set('Cache-Control','no-store').json({ok:true,mediaId:b.mediaId,dispatchEnabled:!write&&targets.some(r=>r.status==='ready'),published:write&&targets.every(r=>r.status==='published'),targets});
@@ -127,4 +156,4 @@ function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGra
   }catch{return stageFail(res,503,'publication_immediate','STORAGE_UNAVAILABLE')}
  });
 }
-module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch,instagramEnabled,instagramMediaUrl,instagramGrant,sendInstagram};
+module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch,instagramEnabled,instagramMediaUrl,instagramGrant,sendInstagram,prepareInstagramMedia,deliverInstagramMedia};
