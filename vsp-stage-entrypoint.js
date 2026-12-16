@@ -41,6 +41,9 @@ function createStageApp() {
   // TikTok URL-prefix verification: expose only the supplied public signature.
   app.get('/tiktok1OSAu6MVOd4cOBApIRwA9dUfSkLjnCKj.txt', (_req,res) => res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).type('text/plain').send('tiktok-developers-site-verification=1OSAu6MVOd4cOBApIRwA9dUfSkLjnCKj'));
 
+  // TikTok Sandbox URL-prefix verification; keep Production signature intact.
+  app.get('/tiktokmHTiJPai0h0rBdTs3Spfv4pFSudm8Xb9.txt', (_req,res) => res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).type('text/plain').send('tiktok-developers-site-verification=mHTiJPai0h0rBdTs3Spfv4pFSudm8Xb9'));
+
   // Independent commercial landing. Only its own assets; reuse public CP16 globe and identity.
   const landingRoot=path.join(__dirname,'comunity','landing');
   app.get(['/landing','/landing/:file'],(req,res)=>{
