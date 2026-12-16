@@ -59,6 +59,12 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  assert.equal(body.contents[0].parts[0].inlineData.data,imageUrl.split(',')[1]);
  assert.equal(body.generationConfig.imageConfig.aspectRatio,'4:5');
  steps.length=0;
+ assert.equal((await request({...post,requestId:randomUUID(),regenerate:true})).status,200);
+ assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+ assert.equal(input.parentId,'7');
+ assert.equal(body.contents[0].parts.length,1);
+ assert.match(body.contents[0].parts[0].text,/Desarrolla creativamente/);
+ steps.length=0;
  assert.equal((await request({...post,photo:'https://invalid.example/picture.png'})).status,400);
  assert.deepEqual(steps,[]);
  const style={brandId:'10',color:'#123456',style:'Cálido',logo,tenantId:'22',businessKey:'facebook:88'};
@@ -72,27 +78,16 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
  assert.equal(input.photo,undefined);assert.match(input.photoHash,/^[a-f0-9]{64}$/);
  assert.equal(body.contents[0].parts[0].inlineData.mimeType,'image/jpeg');
- assert.match(body.contents[0].parts.at(-1).text,/#176563.*Cálido/);
+ assert.doesNotMatch(body.contents[0].parts.at(-1).text,/#176563|Cálido|Preferencias de marca/);
  assert.doesNotMatch(body.contents[0].parts.at(-1).text,/Tienda/);
- assert.match(body.contents[0].parts.at(-1).text,/libertad creativa/);
+ assert.match(body.contents[0].parts.at(-1).text,/Desarrolla creativamente/);
  assert.match(body.contents[0].parts.at(-1).text,/No añadas textos no solicitados/);
  assert.equal(created.imageUrl,input.imageUrl);
  const pixels=sharp(Buffer.from(created.imageUrl.split(',')[1],'base64'));
  const at=async(left,top)=>[...await pixels.clone().extract({left,top,width:1,height:1}).removeAlpha().raw().toBuffer()];
  assert.deepEqual(await at(517,542),[233,27,35]);
  assert.deepEqual(await at(40,40),[152,178,221]);
- for(const [style,expected] of [
-  ['Fotografía hiperrealista','microtexturas auténticas'],
-  ['Elegante y minimalista','espacio negativo'],
-  ['Publicitario moderno','alto impacto'],
-  ['Ilustración artística','tratamiento gráfico expresivo'],
-  ['Caricatura','proporciones exageradas controladas'],
-  ['Lifestyle cinematográfico','EV-01'],
-  ['Lifestyle natural HD','EV-02'],
-  ['Publicidad Vintage Retro','EV-03'],
-  ['Publicidad minimalista premium','EV-04'],
-  ['','Automático: interpreta la idea']
- ]){
+ for(const style of ['Fotografía hiperrealista','Elegante y minimalista','Publicitario moderno','Ilustración artística','Caricatura','Lifestyle cinematográfico','Lifestyle natural HD','Publicidad Vintage Retro','Publicidad minimalista premium','']){
   steps.length=0;mode='';
   const idea='Dos cafés';
   const stored=idea+(style?'\nEstilo visual solicitado: '+style:'');
@@ -100,7 +95,7 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
   assert.equal(response.status,200);
   assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
-  assert.ok(prompt.includes(expected));assert.ok(prompt.includes(idea));
+  if(style)assert.ok(prompt.includes('Estilo: '+style));else assert.doesNotMatch(prompt,/Estilo:/);assert.ok(prompt.includes(idea));
   assert.match(prompt,/No añadas textos no solicitados/);
   assert.doesNotMatch(prompt,/Tipo de sujeto detectado|CONTRATO DE FIDELIDAD/);
   assert.doesNotMatch(prompt,/Usa luz de tarde/);
@@ -114,9 +109,9 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
   const prompt=body.contents[0].parts.at(-1).text;
   assert.ok(prompt.includes(idea));
   assert.match(prompt,/No añadas textos no solicitados/);
-  assert.match(prompt,/libertad creativa/);
+  assert.match(prompt,/Desarrolla creativamente/);
   assert.doesNotMatch(prompt,/Usa luz de tarde|Tipo de sujeto detectado|CONTRATO DE FIDELIDAD|sin personas, manos/);
-  assert.match(prompt,/#176563.*Cálido/);
+  assert.doesNotMatch(prompt,/#176563|Cálido|Preferencias de marca/);
  }
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_release']);
