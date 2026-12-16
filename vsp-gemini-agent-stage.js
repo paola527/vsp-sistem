@@ -58,7 +58,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
   });
 
   // Internal provider, not a public route: credit authority must settle each request.
-  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage, photo, identity={}}) => {
+  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage, photo, identity={}, mode}) => {
     if (typeof idea !== 'string' || !idea.trim() || idea.length > 2000 || !['1:1','4:5','9:16','16:9'].includes(aspectRatio))
       throw Object.assign(new Error('INVALID_FLYER_INPUT'), {status:400});
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -74,9 +74,22 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
       if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
-    parts.push({text:(sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior. Si se solicita un estilo, aplícalo a toda la pieza, incluidos fondo, composición, iluminación y tipografía según corresponda. Conserva del diseño previo solamente lo que el usuario pida conservar; mantén el contenido publicitario vigente que no contradiga la edición. ':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente. ')+
-      'Idea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\n':'')+
+    const styleGuide={
+      'Fotografía hiperrealista':'Fotografía de apariencia real, detalle óptico y texturas físicas.',
+      'Elegante y minimalista':'Composición depurada, espacio negativo y elegancia visual.',
+      'Publicitario moderno':'Diseño comercial contemporáneo, jerarquía visual y alto impacto.',
+      'Ilustración artística':'Lenguaje pictórico o gráfico expresivo, no mera aplicación de un filtro.',
+      'Caricatura':'Ilustración con rasgos exagerados y expresividad gráfica.',
+      'Lifestyle cinematográfico':'Fotografía comercial con narrativa visual, profundidad e iluminación cinematográfica.',
+      'Lifestyle natural HD':'Commercial Lifestyle Photography: escena auténtica, luz natural y detalle fotográfico.',
+      'Publicidad Vintage Retro':'Cartel publicitario retro con lenguaje gráfico y tipografía de época.',
+      'Publicidad minimalista premium':'Minimalist Commercial Design: sofisticación, claridad, producto protagonista y composición depurada.'
+    };
+    const operation=mode==='style_transform'?'style_transform':sourceImage?'content_edit':mode==='fresh_regeneration'?'fresh_regeneration':'create';
+    const direction=operation==='style_transform'?'Crea un diseño totalmente nuevo en el estilo elegido. Mantén la información comercial vigente de la idea, no la estética anterior.':sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior; conserva solamente lo que corresponda a la edición.':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente.';
+    parts.push({text:direction+'\nIdea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\nDirección visual: '+styleGuide[selection.visualStyle]+'\n':'')+
       'Proporción: '+aspectRatio+'. No añadas textos no solicitados.'});
+    console.info('[GF-CREATIVE]',JSON.stringify({operation,style:selection.visualStyle||'auto',sourceImage:!!sourceImage,photo:!!photo,aspectRatio,model}));
     const classifier='original';
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
