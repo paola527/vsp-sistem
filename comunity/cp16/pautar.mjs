@@ -169,7 +169,7 @@ export function previewSlides(s,p,row=null){
  return (source.targets||[]).filter(t=>allowed.has(t)).map(target=>{
   const a=allowed.get(target);
   return {target,platform:a.platform,name:a.name,text:source.text||'',type:source.type,
-   status:row?(row.status==='cancelled'?'Cancelada':'Programación registrada · '+(row.status||'sin confirmar')):'Sin enviar · vista previa',
+   status:row?(row.status==='cancelled'?'Cancelada':row.status==='blocked_provider'||row.automaticDispatch===false?'Programada · envío automático no habilitado':'Programación registrada · '+(row.status||'sin confirmar')):'Sin enviar · vista previa',
    scheduledAt:row?.scheduledAt||null};
  });
 }
@@ -178,7 +178,7 @@ export function publishedPreviewSlides(s,rows,id){
  return (rows||[]).filter(r=>String(r.mediaId)===String(id)&&allowed.has(r.target)).map(r=>{
   const a=allowed.get(r.target);
   return {target:r.target,platform:a.platform,name:a.name,text:'',type:'',externalId:r.externalId,mediaId:String(r.mediaId),createdAt:r.createdAt,
-   status:r.status==='published'&&r.externalId?'Publicación registrada por el proveedor':r.status==='uncertain'||r.status==='sending'?'Pendiente de conciliación':r.code||r.status,
+   status:r.target.startsWith('whatsapp:')&&r.status==='submitted'&&r.externalId?'Aceptado por Meta · entrega no confirmada':r.status==='published'&&r.externalId?'Publicación registrada por el proveedor':r.status==='uncertain'||r.status==='sending'?'Pendiente de conciliación':r.code||r.status,
    receipt:a.platform==='whatsapp'&&r.status==='submitted'&&!!r.externalId,
    published:r.status==='published'&&!!r.externalId};
  });
@@ -365,7 +365,7 @@ function records(s,p){
       p.galleryState==='error'?'<p role="status">No fue posible consultar los registros. Vuelve a intentar.</p>':
       p.galleryState==='ready'?(list.length?`<ul>${list.map(item=>`<li>${esc(item.name)} · ${item.type==='video'?'Video':'Imagen'}</li>`).join('')}</ul>`:'<p>No hay registros de este tipo en la galería del negocio.</p>'):'<p role="status">Consulta pendiente.</p>'}
     <small>${draft?'Solo piezas guardadas con estado de borrador.':'Estado registrado localmente. La entrega al proveedor no está verificada en esta vista.'}</small>
-    ${draft?'':`<h3>Confirmaciones de redes</h3><p role="status">${p.immediateHistoryState==='error'?'No se pudo consultar la evidencia.':p.immediateHistoryState==='ready'?'Resultados del envío inmediato.':'Consultando evidencia…'}</p><ul>${(p.immediateHistory||[]).map(r=>`<li>${esc(r.title)} · ${esc(r.target)} · ${esc(r.status==='published'&&r.externalId?'Publicado · '+r.externalId:r.status==='sending'||r.status==='uncertain'?'Pendiente de conciliación; no reenviar':r.code||r.status)} <button type="button" data-preview-published="${esc(r.mediaId)}">Vista previa y resultados</button></li>`).join('')}</ul>`}</section>`;
+    ${draft?'':`<h3>Confirmaciones de redes</h3><p role="status">${p.immediateHistoryState==='error'?'No se pudo consultar la evidencia.':p.immediateHistoryState==='ready'?'Resultados del envío inmediato.':'Consultando evidencia…'}</p><ul>${(p.immediateHistory||[]).map(r=>`<li>${esc(r.title)} · ${esc(r.target)} · ${esc(r.target.startsWith('whatsapp:')&&r.status==='submitted'&&r.externalId?'Aceptado por Meta · entrega no confirmada':r.status==='published'&&r.externalId?'Publicado · '+r.externalId:r.status==='sending'||r.status==='uncertain'?'Pendiente de conciliación; no reenviar':r.code||r.status)} <button type="button" data-preview-published="${esc(r.mediaId)}">Vista previa y resultados</button></li>`).join('')}</ul>`}</section>`;
 }
 export function pautar(s) {
   const p = initialize(s);

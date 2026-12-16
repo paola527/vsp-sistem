@@ -123,3 +123,11 @@ test('VP09 status persistence matches WABA, phone and message and rejects ambigu
  const q=calls.find(x=>x.sql.startsWith('WITH matched'));
  assert.deepEqual(q.params.slice(0,3),['whatsapp:123','456','wamid.test']);assert.match(q.sql,/count\(\*\) FROM matched\)=1/);assert.match(q.sql,/wa_delivered_at=LEAST/);assert.match(q.sql,/p.tenant_id,p.brand_id,p.business_key/);
 });
+
+test('VP03/09: blocked schedules and accepted WhatsApp messages never imply dispatch or delivery',async()=>{
+ const {previewSlides,publishedPreviewSlides}=await import('./cp16/pautar.mjs');
+ const s={accounts};const row={targets:['facebook:123'],status:'blocked_provider',automaticDispatch:false};
+ assert.equal(previewSlides(s,{},row)[0].status,'Programada · envío automático no habilitado');
+ const accepted=publishedPreviewSlides(s,[{target:'whatsapp:123',mediaId:'1',externalId:'wamid.test',status:'submitted'}],'1')[0];
+ assert.equal(accepted.status,'Aceptado por Meta · entrega no confirmada');assert.equal(accepted.published,false);assert.equal(accepted.receipt,true);
+});
