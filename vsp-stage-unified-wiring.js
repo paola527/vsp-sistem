@@ -881,12 +881,13 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         const cfg=creatorConfig(),next=await checks.pageAccess(cfg,{pageId,pageToken});
         const platform=context.publicationPlatform||'facebook';
         if(!['facebook','instagram'].includes(platform))return stageFail(res,403,'publication_meta','PAGE_AUTHORITY_REVOKED');
-        const currentIg=await call('comunity',{operation:'instagram_list',session:context.session,tenantId});
-        if(currentIg.status!==200||currentIg.data?.ok!==true)return stageFail(res,503,'publication_meta','INSTAGRAM_AUTHORITY_UNCONFIRMED');
-        const linked=require('./comunity/stage-network-registry').authorizedInstagram(inventory.data,currentIg.data.instagram).filter(x=>x.fb_page_id===pageId);
-        if(linked.length>1)return stageFail(res,409,'publication_meta','INSTAGRAM_IDENTITY_UNCONFIRMED');
-        const igId=linked[0]?.ig_user_id;
+        let igId;
         if(platform==='instagram'){
+          const currentIg=await call('comunity',{operation:'instagram_list',session:context.session,tenantId});
+          if(currentIg.status!==200||currentIg.data?.ok!==true)return stageFail(res,503,'publication_meta','INSTAGRAM_AUTHORITY_UNCONFIRMED');
+          const linked=require('./comunity/stage-network-registry').authorizedInstagram(inventory.data,currentIg.data.instagram).filter(x=>x.fb_page_id===pageId);
+          if(linked.length!==1)return stageFail(res,409,'publication_meta','INSTAGRAM_IDENTITY_UNCONFIRMED');
+          igId=linked[0]?.ig_user_id;
           if(igId!==context.publicationAccountId||instagram.get(igId)?.fbPageId!==pageId)return stageFail(res,403,'publication_meta','INSTAGRAM_AUTHORITY_REVOKED');
           const permissions=checks.instagramPublicationPermissions(next,pageId,igId);
           if(!permissions.basic||!permissions.publish||!permissions.readEngagement)return stageFail(res,403,'publication_meta','INSTAGRAM_REAUTHORIZE');
