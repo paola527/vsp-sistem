@@ -49,3 +49,24 @@
   .pa input[type=date] { display:block; inline-size:100%; -webkit-appearance:none; }
   .pa input[type=date]::-webkit-date-and-time-value { text-align:left; min-width:0; }
 }
+
+/* VP: existing approved preview design in CSP-compatible stylesheet. */
+dialog.vp-dialog {width:min(94vw,480px);max-height:90dvh;overflow:auto;border:0;border-radius:16px;padding:0;color:#202124;background:#fff;box-sizing:border-box;}
+.vp-dialog .vp-header {padding:14px;background:#1f4f3b;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px;}
+.vp-dialog .vp-header button {min-width:44px;min-height:44px;}
+.vp-dialog .vp-body {padding:12px;display:grid;gap:10px;min-width:0;}
+.vp-dialog .vp-modes {display:flex;flex-wrap:wrap;gap:5px;}
+.vp-dialog .vp-modes button {flex:1;min-height:44px;}
+.vp-dialog .vp-modes button[aria-pressed=true] {background:#1f4f3b;color:white;}
+.vp-dialog .vp-track {display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;overscroll-behavior-inline:contain;min-width:0;}
+.vp-dialog .vp-slide {box-sizing:border-box;flex:0 0 100%;min-width:0;scroll-snap-align:start;overflow:hidden;}
+.vp-dialog .vp-media {width:100%;max-height:34vh;object-fit:contain;}
+.vp-dialog .vp-platform {color:white;padding:10px;border-radius:8px;}
+.vp-dialog .vp-facebook {background:#1877F2;}
+.vp-dialog .vp-instagram {background:#C13584;}
+.vp-dialog .vp-tiktok {background:#161616;}
+.vp-dialog .vp-youtube {background:#CC0000;}
+.vp-dialog .vp-telegram {background:#229ED9;}
+.vp-dialog .vp-whatsapp {background:#128C7E;}
+.vp-dialog .vp-caption {white-space:pre-wrap;overflow-wrap:anywhere;}
+.vp-dialog .vp-between {display:flex;justify-content:space-between;gap:6px;}

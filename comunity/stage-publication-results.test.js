@@ -33,3 +33,15 @@ test('VP results: YouTube owner and video ID must match; preserves real zero cou
  const result=await publicationResults({...args,request:request('123')});
  assert.equal(result.status,'verified');assert.equal(result.metrics.views,'0');assert.equal(result.metrics.comments,null);
 });
+
+test('VP frozen preview uses CSP-compatible stylesheet and retains all six colors and touch scrolling',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const read=x=>fs.readFileSync(path.join(__dirname,'cp16',x),'utf8');
+ const js=read('pautar.mjs'),css=read('pautar.css'),html=read('index.html');
+ const dialog=js.slice(js.indexOf('function openPreview'),js.indexOf('function composer'));
+ assert.doesNotMatch(dialog,/style="|\.style\./);
+ assert.match(html,/href="\/cp-ui-16\/pautar.css"/);
+ assert.match(css,/\.vp-track\s*\{[^}]*overflow-x:auto;[^}]*scroll-snap-type:x mandatory/);
+ assert.match(css,/\.vp-header\s*\{[^}]*background:#1f4f3b/);
+ for(const network of names)assert.ok(css.includes('.vp-'+network+' {background:'));
+});
