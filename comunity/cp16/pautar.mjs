@@ -143,6 +143,41 @@ function timing(p) {
     ${choice('period','AM/PM',options([['AM','AM'],['PM','PM']],p.period))}
     </div>${choice('frequency','Frecuencia',options(freq,p.frequency))}`;
 }
+
+// Shared preview: local representation, never a claim of provider delivery.
+export function previewSlides(s,p,row=null){
+ const source=row||p, allowed=new Map(destinations(s).map(a=>[destinationKey(a),a]));
+ return (source.targets||[]).filter(t=>allowed.has(t)).map(target=>{
+  const a=allowed.get(target), result=row?null:p.immediateResult?.targets?.find(x=>x.target===target);
+  return {target,platform:a.platform,name:a.name,text:source.text||'',type:source.type,
+   status:row?(row.status==='cancelled'?'Cancelada':'Programación registrada · '+(row.status||'sin confirmar')):result?.status==='published'&&result.externalId?'Publicación confirmada · '+result.externalId:result?.status==='ready'?'Permiso verificado · sin publicar':result?.status==='submitted'?'Envío aceptado · pendiente de confirmación':result?'Estado: '+result.status:'Sin enviar · vista previa',
+   scheduledAt:row?.scheduledAt||null};
+ });
+}
+function openPreview(el,s,p,item,slides,scheduled){
+ if(!slides.length)return;
+ const d=document.createElement('dialog');d.setAttribute('aria-label','Vista previa');d.style.cssText='width:min(92vw,480px);max-height:90dvh;overflow:auto;border:1px solid #bbb;border-radius:16px;padding:16px;color:inherit;background:var(--surface,#fff);';
+ let index=0;
+ const safeUrl=item&&/^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(item.url||'')?item.url:'';
+ const draw=()=>{
+  const v=slides[index], platform=labels[v.platform]||v.platform;
+  d.innerHTML=`<div class="stack"><div class="row" style="justify-content:space-between"><strong>Vista previa</strong><button type="button" data-preview-close aria-label="Cerrar vista previa">✕</button></div>
+   <small>${scheduled?'Publicación programada':'Publicar ahora'} · ${index+1} de ${slides.length}</small>
+   <article class="box stack" style="overflow:hidden"><strong>${esc(platform)} · ${esc(v.name)}</strong>
+   <small>${esc(v.type||'Publicación')}</small>
+   ${safeUrl?(item.type==='video'?'<video controls playsinline preload="metadata" style="width:100%;max-height:44vh;object-fit:contain" src="'+esc(safeUrl)+'"></video>':'<img alt="Contenido de la publicación" style="width:100%;max-height:44vh;object-fit:contain" src="'+esc(safeUrl)+'">'):'<p>Contenido no disponible para vista previa.</p>'}
+   <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(v.text)}</p>
+   ${v.scheduledAt?'<small>'+esc(v.scheduledAt)+'</small>':''}
+   <small role="status">${esc(v.status)}</small></article>
+   <div class="row" style="justify-content:space-between"><button type="button" data-preview-prev ${index===0?'disabled':''}>‹ Anterior</button><span aria-live="polite">${index+1} / ${slides.length}</span><button type="button" data-preview-next ${index===slides.length-1?'disabled':''}>Siguiente ›</button></div>
+   <small>Representación dentro de VSP; no es una captura ni prueba de publicación en la red.</small></div>`;
+ };
+ d.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-preview-close'))d.close();else if(b.hasAttribute('data-preview-prev')&&index>0){index--;draw()}else if(b.hasAttribute('data-preview-next')&&index<slides.length-1){index++;draw()}});
+ d.addEventListener('keydown',e=>{if(e.target.closest('video'))return;if(e.key==='ArrowRight'&&index<slides.length-1){e.preventDefault();index++;draw()}else if(e.key==='ArrowLeft'&&index>0){e.preventDefault();index--;draw()}});
+ d.addEventListener('close',()=>d.remove(),{once:true});
+ el.append(d);draw();d.showModal();
+}
+
 function composer(s,p) {
   const schedule = p.view==='schedule';
   const incompatible = ['video','reel'].includes(p.type) && media(s,p)?.type==='image';
@@ -151,6 +186,7 @@ function composer(s,p) {
     ${schedule?choice('type','Tipo de publicación',options(views.slice(0,4),p.type)):''}
     ${incompatible?'<p class="notice">Este formato requiere un video.</p>':''}
     ${targets(s,p)}${caption(p)}${schedule?timing(p):''}
+    <button type="button" data-action="pa-preview">Vista previa</button>
     ${schedule?`<button class="primary" type="button" data-action="pa-save-schedule" ${s.active?.brandId&&!p.saving?'':'disabled'}>${p.editId?'Actualizar programación':'Guardar programación'}</button><span class="muted">Guarda la programación en el calendario. El envío automático aún no está autorizado.</span>`+scheduleRecords(p):immediateControls(s,p)}</div>`;
 }
 function immediateControls(s,p){
@@ -168,7 +204,7 @@ function immediateControls(s,p){
 function scheduleRecords(p){
  const rows=p.publicationRows||[];
  return '<div class="stack"><h3>Programaciones guardadas</h3>'+ (p.publicationState==='error'?'<small>No se pudieron consultar las programaciones.</small>':p.publicationState==='loading'?'<small>Recuperando programaciones…</small>':'')+
- rows.map(r=>'<div class="box stack"><strong>'+esc(r.title)+'</strong><small>'+esc(r.localTime.replace('T',' ')+' · '+r.zone+' · '+(r.status==='cancelled'?'Cancelada':'Envío bloqueado'))+'</small>'+
+ rows.map(r=>'<div class="box stack"><strong>'+esc(r.title)+'</strong><small>'+esc(r.localTime.replace('T',' ')+' · '+r.zone+' · '+(r.status==='cancelled'?'Cancelada':'Envío bloqueado'))+'</small><button type="button" data-preview-row="'+esc(r.id)+'">Vista previa</button>'+
  (r.status==='blocked_provider'?'<div class="row"><button type="button" data-pedit="'+esc(r.id)+'">Editar</button><button type="button" data-pcancel="'+esc(r.id)+'">Cancelar</button></div>':'')+'</div>').join('')+'</div>';
 }
 export function scheduledInstant(date,hour,minute,period,zone){
@@ -262,11 +298,23 @@ export function bindPautar(root,s,ctx) {
   if (!el) return;
   const p = s.pauta;
   const business=s.active, tenant=s.tenant;
-  let saveSchedule, cancelSchedule, checkImmediate, sendImmediate, authorizePublication;
+  let saveSchedule, cancelSchedule, checkImmediate, sendImmediate, authorizePublication, preview;
   if(business?.brandId&&tenant?.id){
     const api=studioClient(String(tenant.id),String(business.brandId),business.key);
     const alive=()=>ctx.sameSession()&&s.pauta===p&&s.active?.key===business.key&&String(s.active?.brandId)===String(business.brandId);
     const redraw=()=>{if(alive()&&ctx.live())ctx.render()};
+    preview=async(row=null)=>{
+      const slides=previewSlides(s,p,row);
+      if(!slides.length)return ctx.notice('Selecciona al menos un destino autorizado.');
+      const id=String((row||p).mediaId||'');
+      if(!id)return ctx.notice('Selecciona contenido de la galería.');
+      try{
+        const result=await api.source(id);
+        if(!alive()||!ctx.live()||!el.isConnected)return;
+        if(String(result.item?.id)!==id)throw Error('Contenido no disponible.');
+        openPreview(el,s,p,result.item,slides,Boolean(row)||p.view==='schedule');
+      }catch(e){if(alive())ctx.notice('No se pudo recuperar la vista previa.');}
+    };
     const scheduleApi=async(suffix='',body)=>{
       const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-schedules'+suffix;
       const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-cp-business':business.key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});
@@ -404,6 +452,8 @@ export function bindPautar(root,s,ctx) {
     const button=e.target.closest('button');
     if (!button || button.disabled) return;
     const {action='',pmonth,pday,premove,pedit,pcancel} = button.dataset;
+    if(action==='pa-preview'){void preview?.();return;}
+    if(button.dataset.previewRow){const row=p.publicationRows?.find(r=>r.id===button.dataset.previewRow);if(row)void preview?.(row);return;}
     if(action==='pa-meta-permission'){void authorizePublication?.();return;}
     if(action==='pa-meta-permission-ig'){void authorizePublication?.('instagram',button.dataset.account);return;}
     if(action==='pa-send-immediate'){void sendImmediate?.();return;}
