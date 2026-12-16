@@ -1,4 +1,4 @@
-import {stopVoice,singleBrand} from './design.mjs';
+import {stopVoice} from './design.mjs';
 import {plans as tiers} from './prices.mjs';
 import {wordmark,icon,esc,btn} from './ui.mjs';
  import {welcome,access,menu,tabs,enabled,panel,settingsView,homeView,networkView,businessView,agentView,planView} from './views.mjs';
@@ -6,7 +6,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
  import {estudio,bindEstudio} from './estudio.mjs';
  import {pautar,bindPautar} from './pautar.mjs';
  import {request,submitAccess} from './session.mjs';
- import {scope,refresh,choose,resumeBusiness,networkAction,profile} from './connections.mjs';
+ import {scope,refresh,choose,networkAction,profile} from './connections.mjs';
  const app=document.querySelector('#app'),dialog=document.querySelector('#menu'),toast=document.querySelector('#notice');
  const initial=()=>({screen:'welcome',signed:false,tenants:[],accounts:[],choices:[],options:[],items:[],item:null,active:null});
  let s=initial(),timer;
@@ -99,12 +99,8 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   const tenant=s.tenants.find(t=>String(t.id)===id)||s.tenants[0];
   s={...initial(),signed:true,tenants:s.tenants,viewer:s.viewer,tenant,brand:tenant?.brands?.[0]?.id};
   go('net');
-  await refresh(s,render,true);
-  if(location.hash!=='#redes'&&(resumeBusiness(s)||singleBrand(s))){go('ads');return}
-  if(location.hash!=='#redes'&&s.tenant?.brands?.length&&['admin','owner'].includes(s.tenant.role)&&(!s.limit||!s.options.length)){
-   go('home');return
-  }
-  if(!s.limit&&s.tenant?.role==='owner'){const data=await request(scope(s)+'cp16/plan-request');s.requestedCapacity=data.requestedCapacity;go('choose-plan');}
+  await refresh(s,render);
+  go('net');
  }
  async function open(){
   const data=await request('tenants');
