@@ -74,8 +74,8 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  assert.equal(body.contents[0].parts[0].inlineData.mimeType,'image/jpeg');
  assert.match(body.contents[0].parts.at(-1).text,/#176563.*Cálido/);
  assert.doesNotMatch(body.contents[0].parts.at(-1).text,/Tienda/);
- assert.match(body.contents[0].parts.at(-1).text,/fotorrealista/);
- assert.match(body.contents[0].parts.at(-1).text,/No agregues textos, nombres, marcas, teléfonos/);
+ assert.match(body.contents[0].parts.at(-1).text,/libertad creativa/);
+ assert.match(body.contents[0].parts.at(-1).text,/No añadas textos no solicitados/);
  assert.equal(created.imageUrl,input.imageUrl);
  const pixels=sharp(Buffer.from(created.imageUrl.split(',')[1],'base64'));
  const at=async(left,top)=>[...await pixels.clone().extract({left,top,width:1,height:1}).removeAlpha().raw().toBuffer()];
@@ -101,8 +101,8 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
   assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
   assert.ok(prompt.includes(expected));assert.ok(prompt.includes(idea));
-  assert.match(prompt,/Tipo de sujeto detectado: platillo/);
-  assert.match(prompt,/CONTRATO DE FIDELIDAD/);
+  assert.match(prompt,/No añadas textos no solicitados/);
+  assert.doesNotMatch(prompt,/Tipo de sujeto detectado|CONTRATO DE FIDELIDAD/);
   assert.doesNotMatch(prompt,/Usa luz de tarde/);
   assert.doesNotMatch(prompt,/Estilo visual solicitado:/);
   assert.equal(input.idea,stored);
@@ -112,13 +112,11 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
   assert.equal((await request({...post,idea,parentId:undefined,requestId:randomUUID()})).status,200);
   assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
-  assert.ok(prompt.includes(idea));assert.ok(prompt.includes('Tipo de sujeto detectado: '+category));
-  assert.doesNotMatch(prompt,/Usa luz de tarde/);
-  if(['platillo','producto','objeto'].includes(category)){
-   assert.doesNotMatch(prompt,/#176563|Cálido/);
-   assert.match(prompt,/sin personas, manos, bebidas, latas, restaurante/);
-  }
-  if(category==='platillo')assert.match(prompt,/ingredientes, queso y masa/);
+  assert.ok(prompt.includes(idea));
+  assert.match(prompt,/No añadas textos no solicitados/);
+  assert.match(prompt,/libertad creativa/);
+  assert.doesNotMatch(prompt,/Usa luz de tarde|Tipo de sujeto detectado|CONTRATO DE FIDELIDAD|sin personas, manos/);
+  assert.match(prompt,/#176563.*Cálido/);
  }
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_release']);
