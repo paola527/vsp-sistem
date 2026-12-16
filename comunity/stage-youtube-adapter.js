@@ -1,15 +1,16 @@
 'use strict';
 const {randomBytes,createHash}=require('node:crypto');
 const scope='https://www.googleapis.com/auth/youtube.readonly';
+const uploadScope='https://www.googleapis.com/auth/youtube.upload';
 const callback='https://vsp-sistem-bridge-stage.onrender.com/api/comunity/networks/youtube/callback';
 function configuration(env=process.env){
-  return env.VSP_YOUTUBE_CLIENT_ID&&env.VSP_YOUTUBE_CLIENT_SECRET?{clientId:env.VSP_YOUTUBE_CLIENT_ID,clientSecret:env.VSP_YOUTUBE_CLIENT_SECRET}:null;
+  return env.VSP_YOUTUBE_CLIENT_ID&&env.VSP_YOUTUBE_CLIENT_SECRET?{clientId:env.VSP_YOUTUBE_CLIENT_ID,clientSecret:env.VSP_YOUTUBE_CLIENT_SECRET,...(env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&env.VSP_YOUTUBE_POSTING_MODE==='stage'?{requestUpload:true}:{})}:null;
 }
 function begin(config){
   if(!config)throw Error('YOUTUBE_NOT_CONFIGURED');
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url');
   const u=new URL('https://accounts.google.com/o/oauth2/v2/auth');
-  u.search=new URLSearchParams({client_id:config.clientId,redirect_uri:callback,response_type:'code',scope,access_type:'offline',prompt:'consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
+  u.search=new URLSearchParams({client_id:config.clientId,redirect_uri:callback,response_type:'code',scope:config.requestUpload?scope+' '+uploadScope:scope,access_type:'offline',prompt:'consent',state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}).toString();
   return {url:u.toString(),state,verifier};
 }
 async function tokenRequest(config,params,request=fetch){

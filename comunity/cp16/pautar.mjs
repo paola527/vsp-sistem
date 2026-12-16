@@ -50,7 +50,7 @@ function initialize(s) {
     const available=destinations(s);
     p.targets=s.intent==='publish'?[]:available.filter(a=>s.studio?.targets?.includes(a.platform) &&
       available.filter(x=>x.platform===a.platform).length===1).map(destinationKey);
-    if(s.intent==='publish'){p.immediateConsent=false;p.immediateResult=null;p.immediatePrivacy='';p.text='';}
+    if(s.intent==='publish'){p.immediateConsent=false;p.immediateResult=null;p.immediatePrivacy='';p.youtubeAudience='';p.text='';}
     s.intent = null;
   }
   if (!media(s,p)) p.mediaId='';
@@ -156,12 +156,13 @@ function composer(s,p) {
 function immediateControls(s,p){
   const rows=p.immediateResult?.targets||[];
   return `<label><input type="checkbox" data-immediate-consent ${p.immediateConsent?'checked':''}> Confirmo el contenido y los destinos seleccionados para revisar sus permisos.</label>
-    ${choice('immediatePrivacy','Privacidad',options([['','Selecciona privacidad'],['PUBLIC','Pública (Facebook / Instagram)'],['SELF_ONLY','Solo yo (TikTok Sandbox)']],p.immediatePrivacy||''))}
+    ${choice('immediatePrivacy','Privacidad',options([['','Selecciona privacidad'],['PUBLIC','Pública'],['SELF_ONLY','Solo yo (TikTok Sandbox)']],p.immediatePrivacy||''))}
+    ${p.targets.some(t=>t.startsWith('youtube:'))?choice('youtubeAudience','¿El video está creado para niños?',options([['','Selecciona público'],['yes','Sí'],['no','No']],p.youtubeAudience||'')):''}
     <button type="button" data-action="pa-check-immediate" ${s.active?.brandId&&!p.immediateChecking?'':'disabled'}>Revisar publicación inmediata</button>
     ${rows.some(r=>r.target.startsWith('facebook:')&&['META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED'].includes(r.code))?`<button type="button" data-action="pa-meta-permission" ${p.immediateChecking?'disabled':''}>Autorizar publicación en Facebook</button>`:''}
     <button class="primary" type="button" data-action="pa-send-immediate" ${p.immediateResult?.dispatchEnabled&&!p.immediateChecking?'':'disabled'}>Publicar ahora</button>
-    <p class="muted" role="status">${p.immediateChecking?'Verificando contenido y destinos…':p.immediateResult?.dispatchEnabled?'Permiso comprobado. Confirma para enviar a las redes habilitadas.':'Consulta los permisos antes de enviar. Solo Facebook imagen está implementado; otros destinos permanecen bloqueados.'}</p>
-    ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)} · ${esc(r.externalId?'Publicado · '+r.externalId:r.code||r.status)}</li>`).join('')}</ul>`:''}`;
+    <p class="muted" role="status">${p.immediateChecking?'Verificando contenido y destinos…':p.immediateResult?.dispatchEnabled?'Permiso comprobado. Confirma para enviar a las redes habilitadas.':'Consulta los permisos antes de enviar. Los destinos requieren autorización y formato compatible.'}</p>
+    ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)}${r.destination?' · '+esc(r.destination):''} · ${esc(r.externalId?'Publicado · '+r.externalId:r.code||r.status)}</li>`).join('')}</ul>`:''}`;
 }
 function scheduleRecords(p){
  const rows=p.publicationRows||[];
@@ -272,7 +273,7 @@ export function bindPautar(root,s,ctx) {
       if(!r.ok||!d.ok)throw Error(d.code==='INVALID_SCHEDULE_TIME'?'Elige una fecha futura y válida.':d.code==='CHANNEL_REQUIRED'?'El destino ya no está autorizado.':d.code==='MEDIA_FORMAT_INVALID'?'El formato no es compatible.':d.code==='SCHEDULE_DUPLICATE'?'Ya existe una programación idéntica.':'No se confirmó la programación. Vuelve a intentar.');
       return d;
     };
-    const payloadImmediate=()=>({mediaId:p.mediaId,type:p.type,text:p.text.trim(),targets:[...p.targets],consent:p.immediateConsent===true,privacy:p.immediatePrivacy||''});
+    const payloadImmediate=()=>({mediaId:p.mediaId,type:p.type,text:p.text.trim(),targets:[...p.targets],consent:p.immediateConsent===true,privacy:p.immediatePrivacy||'',...(p.targets.some(t=>t.startsWith('youtube:'))?{youtubeAudience:p.youtubeAudience||''}:{})});
     const immediateApi=async(suffix='',body)=>{
       const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-immediate'+suffix;
       const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-cp-business':business.key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(60000)});
@@ -306,7 +307,7 @@ export function bindPautar(root,s,ctx) {
       if(p.immediateSignature!==JSON.stringify(payload))return ctx.notice('Revisa nuevamente la publicación.');
       if(!confirm('¿Publicar ahora en los destinos autorizados? La publicación será pública.'))return;
       p.immediateChecking=true;redraw();
-      try{const result=await immediateApi('/send',{...payload,sendConsent:true});
+      try{const result=await immediateApi('/send',{...payload,sendConsent:true,confirmedDestinations:Object.fromEntries((p.immediateResult?.targets||[]).filter(r=>r.destinationConfirmation).map(r=>[r.target,r.destinationConfirmation]))});
        if(alive()){p.immediateResult=result;p.immediateHistoryState=null;ctx.notice(result.published?'Publicación confirmada.':'Consulta el resultado individual de cada destino.');}}
       catch(e){if(alive()){p.immediateResult=null;ctx.notice(e.message);}}
       finally{if(alive()){p.immediateChecking=false;redraw();}}
@@ -383,7 +384,7 @@ export function bindPautar(root,s,ctx) {
     const key=input.dataset.pfield;
     input.oninput=()=>{
       if (key!=='date') p[key]=input.value;
-      if(p.view!=='schedule'&&['text','mediaId','immediatePrivacy'].includes(key)){p.immediateConsent=false;invalidateImmediate();if(consent)consent.checked=false;}
+      if(p.view!=='schedule'&&['text','mediaId','immediatePrivacy','youtubeAudience'].includes(key)){p.immediateConsent=false;invalidateImmediate();if(consent)consent.checked=false;}
       if (key==='budget'||key==='days') el.querySelector('[data-ptotal]').textContent=estimate(p);
     };
     input.onchange=()=>{

@@ -3,6 +3,7 @@
 // Identity verification alone is not authorization to send.
 const {mediaCompatible}=require('./stage-publication-schedules');
 const publicationEngine=require('./stage-publication-engine');
+const additional=require('./stage-publication-additional');
 const {pageAccess,pagePublicationPermissions,readGraph,preservesPageScopes}=require('./stage-meta-checks');
 const id=/^[1-9]\d{0,18}$/;
 function validate(body,business){
@@ -22,7 +23,7 @@ function instagramMediaUrl(item,env=process.env){
  if(p.protocol!=='https:'||p.username||p.password||p.search||p.hash||!p.pathname.endsWith('/')||u.origin!==p.origin||u.username||u.password||u.search||u.hash||!u.pathname.startsWith(p.pathname)||!/^[/a-zA-Z0-9_-]+[.](jpg|jpeg)$/.test(u.pathname))throw code('INSTAGRAM_MEDIA_NOT_VERIFIED');
  return u.href;
 }
-const supported=(b,item,target,env=process.env)=>b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'&&(target.startsWith('facebook:')||target.startsWith('instagram:')&&instagramEnabled(env));
+const supported=(b,item,target,env=process.env)=>(b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'&&(target.startsWith('facebook:')||target.startsWith('instagram:')&&instagramEnabled(env)))||additional.supports(b,item,target,env);
 function image(item){
  const v=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(item.url||'');
  if(!v||v[2].length>12000000)throw code('MEDIA_FORMAT_INVALID');
@@ -108,11 +109,11 @@ function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGra
    for(const target of b.targets){
     if(!supported(b,item,target,env)){targets.push({target,status:'blocked',code:'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
     let grant;
-    const ig=target.startsWith('instagram:');
-    try{if(ig)instagramMediaUrl(item,env);else image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});}
-    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
-    if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED'});continue;}
-    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:ig?args=>igSend({...args,env}):send}));}
+    const ig=target.startsWith('instagram:'),other=additional.supports(b,item,target,env);
+    try{if(other){grant=await additional.preflight({pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env});if(write&&target.startsWith('telegram:')&&b.confirmedDestinations?.[target]!==grant.chatId+'|'+grant.destination)throw code('TELEGRAM_DESTINATION_CHANGED');}else{if(ig)instagramMediaUrl(item,env);else image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});}}
+    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED','NETWORK_REAUTHORIZE','CHANNEL_REQUIRED','YOUTUBE_UPLOAD_SCOPE_REQUIRED','YOUTUBE_AUDIENCE_REQUIRED','YOUTUBE_TITLE_INVALID','YOUTUBE_CHANNEL_UNCONFIRMED','TELEGRAM_CAPTION_TOO_LONG','TELEGRAM_CHANNEL_REQUIRED','TELEGRAM_CHANNEL_UNCONFIRMED','TELEGRAM_DESTINATION_CHANGED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
+    if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED',...(other?{destination:grant.destination,...(grant.chatId?{destinationConfirmation:grant.chatId+'|'+grant.destination}:{})}:{})});continue;}
+    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:other?additional.send:ig?args=>igSend({...args,env}):send}));}
     catch{targets.push({target,status:'uncertain',code:'RECORD_UNCONFIRMED'});}
    }
    return res.set('Cache-Control','no-store').json({ok:true,mediaId:b.mediaId,dispatchEnabled:!write&&targets.some(r=>r.status==='ready'),published:write&&targets.every(r=>r.status==='published'),targets});
