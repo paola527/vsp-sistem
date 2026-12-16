@@ -36,3 +36,16 @@
   .pa .grid2 { grid-template-columns:minmax(0,1fr); }
   .pa select,.pa input:not([type=checkbox]) { width:100%; font-size:16px; }
 }
+
+/* PP-15: keep existing colors and controls; constrain native date and gallery on narrow screens. */
+@media (max-width:540px) {
+  .pa .pa-piece { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:center; }
+  .pa .pa-piece > button,.pa .pa-piece > p,.pa .pa-piece > small { grid-column:1/-1; }
+  .pa .pa-piece > label { min-width:0; width:100%; }
+  .pa .pa-piece > label:only-child { grid-column:1/-1; }
+  .pa .pa-piece > img,.pa .pa-piece > video { width:100%; max-width:112px; }
+  .pa .pa-piece:not(:has(img,video)) > label { grid-column:1/-1; }
+  .pa label,.pa input[type=date],.pa select { min-inline-size:0; max-inline-size:100%; }
+  .pa input[type=date] { display:block; inline-size:100%; -webkit-appearance:none; }
+  .pa input[type=date]::-webkit-date-and-time-value { text-align:left; min-width:0; }
+}

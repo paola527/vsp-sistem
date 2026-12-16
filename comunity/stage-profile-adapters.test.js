@@ -48,3 +48,9 @@ test('Pinterest refuses username-only identity; Snapchat refuses partial respons
  await assert.rejects(adapters.snapchat.discover('token',async()=>({ok:true,json:async()=>({request_status:'PARTIAL',public_profile:{id:'id',display_name:'A'}})})),/DISCOVERY_UNAVAILABLE/);
  await assert.rejects(adapters.snapchat.discover('token',async()=>({ok:false,status:401,json:async()=>{throw Error('body')}})),/TOKEN_INVALID/);
 });
+
+test('PP-03 TikTok publishing scope is opt-in and retains profile identity',()=>{
+ const a=adapters.tiktok, c=a.configuration({VSP_TIKTOK_CLIENT_ID:'client',VSP_TIKTOK_CLIENT_SECRET:'secret',VSP_TIKTOK_REQUEST_PUBLISH:'true'});
+ assert.equal(new URL(a.begin(c,{handle:'fixture'}).url).searchParams.get('scope'),'user.info.basic,user.info.profile,video.publish');
+ assert.equal(new URL(a.begin(cfg).url).searchParams.get('scope'),'user.info.basic');
+});

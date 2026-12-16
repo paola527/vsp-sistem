@@ -27,6 +27,21 @@ function mediaCompatible(item,b){
  return !b.targets.some(t=>t.startsWith('youtube:')&&item.type!=='video');
 }
 const digest=o=>createHash('sha256').update(JSON.stringify(o)).digest('hex');
+// Serialize all saves for this business, including edits. No historical rows are removed.
+async function withScheduleLock(pool,scope,fn){
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[JSON.stringify(['publication-schedule',...scope])]);
+  const result=await fn(client);
+  await client.query('COMMIT');
+  return result;
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e}finally{client.release()}
+}
+async function findDuplicate(client,scope,requestHash,excludedId){
+ const {rows}=await client.query("SELECT id::text,publication FROM vsp_stage_calendar WHERE tenant_id=$1 AND brand_id=$2 AND publication->>'businessKey'=$3 AND request_hash=$4 AND publication->>'status'='blocked_provider' AND id<>$5::uuid ORDER BY created_at,id LIMIT 1",[...scope,requestHash,excludedId]);
+ return rows[0]||null;
+}
 function mountPublicationSchedules({app,cp16,parse,call,stageFail}){
  const path=cp16.route+'/publication-schedules';
  const fail=(res,status,code)=>stageFail(res,status,'publication_schedule',code);
@@ -57,20 +72,36 @@ function mountPublicationSchedules({app,cp16,parse,call,stageFail}){
    const requestHash=digest([content,scheduledAt]);
    await ensureCalendar(db());
    const [tenant,brand,businessKey]=scope(req);
+   const success=(data,status=200)=>({data,status}),failure=(status,code)=>({status,code});
+   const result=await withScheduleLock(db(),[tenant,brand,businessKey],async client=>{
+   const requestedId=b.id||b.requestId;
+   const existing=await client.query('SELECT request_hash,publication FROM vsp_stage_calendar WHERE '+where+' AND id=$4',[tenant,brand,businessKey,requestedId]);
+   if(!b.id&&existing.rows.length){
+    const old=existing.rows[0];
+    if(old.request_hash!==requestHash||old.publication?.status!=='blocked_provider'||old.publication?.version!==1)return failure(409,'REQUEST_ID_CONFLICT');
+    return success({id:requestedId,saved:true,replayed:true,status:content.status,automaticDispatch:false});
+   }
    if(b.id){
-    const update=await db().query('UPDATE vsp_stage_calendar SET title=$5,network=$6,scheduled_at=$7,publication=$8::jsonb,request_hash=$9 WHERE '+where+" AND id=$4 AND publication->>'status'='blocked_provider' AND (publication->>'version')::int=$10 RETURNING id",[tenant,brand,businessKey,b.id,title,network,scheduledAt,JSON.stringify({...content,version:b.version+1}),requestHash,b.version]);
-    if(update.rows.length)return send(res,{id:b.id,saved:true,status:content.status,automaticDispatch:false});
-    const old=await db().query('SELECT request_hash,publication FROM vsp_stage_calendar WHERE '+where+' AND id=$4',[tenant,brand,businessKey,b.id]);
-    if(old.rows[0]?.request_hash===requestHash&&old.rows[0]?.publication?.version===b.version+1&&old.rows[0]?.publication?.status==='blocked_provider')return send(res,{id:b.id,saved:true,replayed:true,status:content.status,automaticDispatch:false});
-    return fail(res,409,'SCHEDULE_CHANGED');
+    if(existing.rows[0]?.request_hash===requestHash&&existing.rows[0]?.publication?.version===b.version+1&&existing.rows[0]?.publication?.status==='blocked_provider')return success({id:b.id,saved:true,replayed:true,status:content.status,automaticDispatch:false});
+    if(existing.rows[0]?.publication?.status!=='blocked_provider'||existing.rows[0]?.publication?.version!==b.version)return failure(409,'SCHEDULE_CHANGED');
+    if(await findDuplicate(client,[tenant,brand,businessKey],requestHash,b.id))return failure(409,'SCHEDULE_DUPLICATE');
+    const update=await client.query('UPDATE vsp_stage_calendar SET title=$5,network=$6,scheduled_at=$7,publication=$8::jsonb,request_hash=$9 WHERE '+where+" AND id=$4 AND publication->>'status'='blocked_provider' AND (publication->>'version')::int=$10 RETURNING id",[tenant,brand,businessKey,b.id,title,network,scheduledAt,JSON.stringify({...content,version:b.version+1}),requestHash,b.version]);
+    if(update.rows.length)return success({id:b.id,saved:true,status:content.status,automaticDispatch:false});
+    const old=await client.query('SELECT request_hash,publication FROM vsp_stage_calendar WHERE '+where+' AND id=$4',[tenant,brand,businessKey,b.id]);
+    if(old.rows[0]?.request_hash===requestHash&&old.rows[0]?.publication?.version===b.version+1&&old.rows[0]?.publication?.status==='blocked_provider')return success({id:b.id,saved:true,replayed:true,status:content.status,automaticDispatch:false});
+    return failure(409,'SCHEDULE_CHANGED');
    }
    const brandName=String(req.cp16.tenant.brands.find(x=>String(x.id)===brand)?.name||'');
-   if(!brandName)return fail(res,403,'BRAND_FORBIDDEN');
-   const inserted=await db().query('INSERT INTO vsp_stage_calendar(tenant_id,id,brand_id,brand_name,title,network,scheduled_at,publication,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9) ON CONFLICT(tenant_id,id) DO NOTHING RETURNING id',[tenant,b.requestId,brand,brandName,title,network,scheduledAt,JSON.stringify({...content,version:1}),requestHash]);
-   if(inserted.rows.length)return send(res,{id:b.requestId,saved:true,status:content.status,automaticDispatch:false},201);
-   const old=await db().query('SELECT request_hash,publication FROM vsp_stage_calendar WHERE '+where+' AND id=$4',[tenant,brand,businessKey,b.requestId]);
-   if(old.rows[0]?.request_hash!==requestHash||old.rows[0]?.publication?.status!=='blocked_provider'||old.rows[0]?.publication?.version!==1)return fail(res,409,'REQUEST_ID_CONFLICT');
-   return send(res,{id:b.requestId,saved:true,replayed:true,status:content.status,automaticDispatch:false});
+   if(!brandName)return failure(403,'BRAND_FORBIDDEN');
+   const duplicate=await findDuplicate(client,[tenant,brand,businessKey],requestHash,b.requestId);
+   if(duplicate)return success({id:duplicate.id,saved:true,replayed:true,duplicate:true,status:content.status,automaticDispatch:false});
+   const inserted=await client.query('INSERT INTO vsp_stage_calendar(tenant_id,id,brand_id,brand_name,title,network,scheduled_at,publication,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9) ON CONFLICT(tenant_id,id) DO NOTHING RETURNING id',[tenant,b.requestId,brand,brandName,title,network,scheduledAt,JSON.stringify({...content,version:1}),requestHash]);
+   if(inserted.rows.length)return success({id:b.requestId,saved:true,status:content.status,automaticDispatch:false},201);
+   const old=await client.query('SELECT request_hash,publication FROM vsp_stage_calendar WHERE '+where+' AND id=$4',[tenant,brand,businessKey,b.requestId]);
+   if(old.rows[0]?.request_hash!==requestHash||old.rows[0]?.publication?.status!=='blocked_provider'||old.rows[0]?.publication?.version!==1)return failure(409,'REQUEST_ID_CONFLICT');
+   return success({id:b.requestId,saved:true,replayed:true,status:content.status,automaticDispatch:false});
+   });
+   return result.code?fail(res,result.status,result.code):send(res,result.data,result.status);
   }catch{return fail(res,503,'STORAGE_UNAVAILABLE')}
  });
  app.post(path+'/:id/cancel',...cp16.guard,async(req,res)=>{
@@ -86,4 +117,4 @@ function mountPublicationSchedules({app,cp16,parse,call,stageFail}){
   }catch{return fail(res,503,'STORAGE_UNAVAILABLE')}
  });
 }
-module.exports={mountPublicationSchedules,validate,localParts,mediaCompatible};
+module.exports={mountPublicationSchedules,validate,localParts,mediaCompatible,withScheduleLock,findDuplicate};

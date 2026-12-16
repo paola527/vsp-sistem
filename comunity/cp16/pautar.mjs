@@ -258,7 +258,7 @@ export function bindPautar(root,s,ctx) {
       const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-schedules'+suffix;
       const r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'x-cp-business':business.key,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(45000)});
       const d=await r.json().catch(()=>({}));
-      if(!r.ok||!d.ok)throw Error(d.code==='INVALID_SCHEDULE_TIME'?'Elige una fecha futura y válida.':d.code==='CHANNEL_REQUIRED'?'El destino ya no está autorizado.':d.code==='MEDIA_FORMAT_INVALID'?'El formato no es compatible.':'No se confirmó la programación. Vuelve a intentar.');
+      if(!r.ok||!d.ok)throw Error(d.code==='INVALID_SCHEDULE_TIME'?'Elige una fecha futura y válida.':d.code==='CHANNEL_REQUIRED'?'El destino ya no está autorizado.':d.code==='MEDIA_FORMAT_INVALID'?'El formato no es compatible.':d.code==='SCHEDULE_DUPLICATE'?'Ya existe una programación idéntica.':'No se confirmó la programación. Vuelve a intentar.');
       return d;
     };
     const refreshSchedules=async()=>{
@@ -281,7 +281,7 @@ export function bindPautar(root,s,ctx) {
         if(!alive())return;
         if(!result.saved||result.automaticDispatch!==false)throw Error('Guardado no confirmado.');
         p.scheduleAttempt=null;p.editId=null;p.editVersion=null;
-        ctx.notice('Programación guardada. El envío automático sigue bloqueado.');
+        ctx.notice(result.duplicate?'Esta programación ya existe. No se creó otra.':'Programación guardada. El envío automático sigue bloqueado.');
         await refreshSchedules();
       }catch(e){if(alive())ctx.notice(e.message);}
       finally{if(alive()){p.saving=false;redraw();}}

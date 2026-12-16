@@ -17,7 +17,7 @@ function createAdapter(platform){
   if(platform==='tiktok'){
    const id=typeof clientId==='string'?clientId.trim():'',secret=typeof clientSecret==='string'?clientSecret.trim():'';
    console.info(JSON.stringify({event:'vsp_tiktok_config_trace',source:'VSP_TIKTOK_CLIENT_ID',clientIdSuffix:id.slice(-4),clientIdLength:id.length,secretConfigured:Boolean(secret)}));
-   return id&&secret?{clientId:id,clientSecret:secret}:null;
+   return id&&secret?{clientId:id,clientSecret:secret,...(env.VSP_TIKTOK_REQUEST_PUBLISH==='true'?{requestPublish:true}:{})}:null;
   }
   return clientId&&clientSecret?{clientId,clientSecret}:null;
  }
@@ -25,7 +25,7 @@ function createAdapter(platform){
   if(!c)throw error('NOT_CONFIGURED');
   const state=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url');
   const url=new URL(d.auth);
-  url.search=new URLSearchParams({[d.idKey||'client_id']:c.clientId,redirect_uri:callback,response_type:'code',scope:platform==='tiktok'&&target?scope+',user.info.profile':scope,state,...(platform==='tiktok'?{disable_auto_auth:'1'}:{}),...(d.pkce?{code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}:{})}).toString();
+  url.search=new URLSearchParams({[d.idKey||'client_id']:c.clientId,redirect_uri:callback,response_type:'code',scope:platform==='tiktok'?[scope,...(target?['user.info.profile']:[]),...(c.requestPublish?['video.publish']:[])].join(','):scope,state,...(platform==='tiktok'?{disable_auto_auth:'1'}:{}),...(d.pkce?{code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'}:{})}).toString();
   return {url:url.toString(),state,verifier};
  }
  async function token(c,params,request=fetch){
