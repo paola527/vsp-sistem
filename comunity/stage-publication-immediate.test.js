@@ -130,3 +130,17 @@ test('PI-C03 Instagram requires the exact linked professional account and effect
  await assert.rejects(instagramGrant({...base,config:config(scopes.slice(0,1),'4')}),/INSTAGRAM_REAUTHORIZE/);
  await assert.rejects(instagramGrant({...base,config:config(scopes,'5')}),/INSTAGRAM_IDENTITY_UNCONFIRMED/);
 });
+
+test('META-ORG organic scopes are independent of advertising and each other',()=>{
+ const {pagePublicationPermissions,instagramPublicationPermissions,preservesPageScopes}=require('./stage-meta-checks');
+ const fb={scopes:['pages_manage_posts','pages_read_engagement']};
+ const ig={scopes:['instagram_basic','instagram_content_publish','pages_read_engagement'],granular_scopes:[{scope:'instagram_content_publish',target_ids:['4']}]};
+ assert.deepEqual(pagePublicationPermissions(fb,'3'),{managePosts:true,readEngagement:true});
+ assert.equal(instagramPublicationPermissions(fb,'3','4').publish,false);
+ assert.deepEqual(instagramPublicationPermissions(ig,'3','4'),{basic:true,publish:true,readEngagement:true});
+ assert.equal(pagePublicationPermissions(ig,'3').managePosts,false);
+ assert.equal(instagramPublicationPermissions(ig,'3','5').publish,false);
+ assert.equal(preservesPageScopes(ig,fb,'3','4'),false);
+ assert.equal(preservesPageScopes(fb,ig,'3','4'),false);
+ assert.equal(preservesPageScopes(ig,{...ig,scopes:[...ig.scopes,'pages_manage_posts']},'3','4'),true);
+});
