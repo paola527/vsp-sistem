@@ -48,8 +48,9 @@ function initialize(s) {
     p.mediaId = String(s.item?.id??'');
     // Never silently select multiple accounts for a single platform choice.
     const available=destinations(s);
-    p.targets=available.filter(a=>s.studio?.targets?.includes(a.platform) &&
+    p.targets=s.intent==='publish'?[]:available.filter(a=>s.studio?.targets?.includes(a.platform) &&
       available.filter(x=>x.platform===a.platform).length===1).map(destinationKey);
+    if(s.intent==='publish'){p.immediateConsent=false;p.immediateResult=null;p.immediatePrivacy='';p.text='';}
     s.intent = null;
   }
   if (!media(s,p)) p.mediaId='';
@@ -150,8 +151,16 @@ function composer(s,p) {
     ${schedule?choice('type','Tipo de publicación',options(views.slice(0,4),p.type)):''}
     ${incompatible?'<p class="notice">Este formato requiere un video.</p>':''}
     ${targets(s,p)}${caption(p)}${schedule?timing(p):''}
-    <button class="primary" type="button" data-action="pa-save-schedule" ${schedule&&s.active?.brandId&&!p.saving?'':'disabled'}>${schedule?(p.editId?'Actualizar programación':'Guardar programación'):'Publicar ahora'}</button>
-    ${schedule?'<span class="muted">Guarda la programación en el calendario. El envío automático aún no está autorizado.</span>'+scheduleRecords(p):'<span class="muted">Envío pendiente de autorización y validación del servicio.</span>'}</div>`;
+    ${schedule?`<button class="primary" type="button" data-action="pa-save-schedule" ${s.active?.brandId&&!p.saving?'':'disabled'}>${p.editId?'Actualizar programación':'Guardar programación'}</button><span class="muted">Guarda la programación en el calendario. El envío automático aún no está autorizado.</span>`+scheduleRecords(p):immediateControls(s,p)}</div>`;
+}
+function immediateControls(s,p){
+  const rows=p.immediateResult?.targets||[];
+  return `<label><input type="checkbox" data-immediate-consent ${p.immediateConsent?'checked':''}> Confirmo el contenido y los destinos seleccionados para revisar sus permisos.</label>
+    ${p.targets.some(t=>t.startsWith('tiktok:'))?choice('immediatePrivacy','Privacidad TikTok',options([['','Selecciona privacidad'],['SELF_ONLY','Solo yo (Sandbox)']],p.immediatePrivacy||'')):''}
+    <button type="button" data-action="pa-check-immediate" ${s.active?.brandId&&!p.immediateChecking?'':'disabled'}>Revisar publicación inmediata</button>
+    <button class="primary" type="button" data-action="pa-send-immediate" disabled>Publicar ahora</button>
+    <p class="muted" role="status">${p.immediateChecking?'Verificando contenido y destinos…':'Envío no habilitado: falta validar el motor oficial y sus permisos.'}</p>
+    ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)} · ${esc(r.code)}</li>`).join('')}</ul>`:''}`;
 }
 function scheduleRecords(p){
  const rows=p.publicationRows||[];
@@ -249,7 +258,7 @@ export function bindPautar(root,s,ctx) {
   if (!el) return;
   const p = s.pauta;
   const business=s.active, tenant=s.tenant;
-  let saveSchedule, cancelSchedule;
+  let saveSchedule, cancelSchedule, checkImmediate;
   if(business?.brandId&&tenant?.id){
     const api=studioClient(String(tenant.id),String(business.brandId),business.key);
     const alive=()=>ctx.sameSession()&&s.pauta===p&&s.active?.key===business.key&&String(s.active?.brandId)===String(business.brandId);
@@ -260,6 +269,21 @@ export function bindPautar(root,s,ctx) {
       const d=await r.json().catch(()=>({}));
       if(!r.ok||!d.ok)throw Error(d.code==='INVALID_SCHEDULE_TIME'?'Elige una fecha futura y válida.':d.code==='CHANNEL_REQUIRED'?'El destino ya no está autorizado.':d.code==='MEDIA_FORMAT_INVALID'?'El formato no es compatible.':d.code==='SCHEDULE_DUPLICATE'?'Ya existe una programación idéntica.':'No se confirmó la programación. Vuelve a intentar.');
       return d;
+    };
+    checkImmediate=async()=>{
+      if(p.immediateChecking)return;
+      try{
+        if(!media(s,p)||!p.targets.length||p.immediateConsent!==true)throw Error('Selecciona contenido, redes y confirma la revisión.');
+        if(p.targets.some(t=>t.startsWith('tiktok:'))&&p.immediatePrivacy!=='SELF_ONLY')throw Error('Selecciona la privacidad de prueba de TikTok.');
+        const payload={mediaId:p.mediaId,type:p.type,text:p.text.trim(),targets:[...p.targets],consent:true,privacy:p.immediatePrivacy||''};
+        p.immediateChecking=true;p.immediateResult=null;redraw();
+        const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-immediate/check';
+        const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'x-cp-business':business.key,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(45000)});
+        const result=await r.json().catch(()=>({}));
+        if(!r.ok||!result.ok||result.dispatchEnabled!==false||!Array.isArray(result.targets))throw Error('No se pudo verificar la publicación.');
+        if(alive())p.immediateResult=result;
+      }catch(e){if(alive())ctx.notice(e.message);}
+      finally{if(alive()){p.immediateChecking=false;redraw();}}
     };
     const refreshSchedules=async()=>{
       p.publicationState='loading';
@@ -313,10 +337,13 @@ export function bindPautar(root,s,ctx) {
       }).catch(()=>{if(alive()&&p.mediaId===id)p.sourceError=true;}).finally(redraw);
     }
   }
+  const consent=el.querySelector('[data-immediate-consent]');
+  if(consent)consent.onchange=()=>{p.immediateConsent=consent.checked;p.immediateResult=null;};
   for (const input of el.querySelectorAll('[data-pfield]')) {
     const key=input.dataset.pfield;
     input.oninput=()=>{
       if (key!=='date') p[key]=input.value;
+      if(p.view!=='schedule'&&['text','mediaId','immediatePrivacy'].includes(key)){p.immediateConsent=false;p.immediateResult=null;if(consent)consent.checked=false;}
       if (key==='budget'||key==='days') el.querySelector('[data-ptotal]').textContent=estimate(p);
     };
     input.onchange=()=>{
@@ -327,12 +354,15 @@ export function bindPautar(root,s,ctx) {
     };
   }
   for (const box of el.querySelectorAll('[data-ptarget]')) {
-    box.onchange=()=>{ p.targets=[...el.querySelectorAll('[data-ptarget]:checked')].map(b=>b.dataset.ptarget); };
+    box.onchange=()=>{ p.targets=[...el.querySelectorAll('[data-ptarget]:checked')].map(b=>b.dataset.ptarget);
+      if(p.view!=='schedule'&&p.view!=='campaign'){p.immediateConsent=false;p.immediateResult=null;ctx.render();}
+    };
   }
   el.onclick=e=>{
     const button=e.target.closest('button');
     if (!button || button.disabled) return;
     const {action='',pmonth,pday,premove,pedit,pcancel} = button.dataset;
+    if(action==='pa-check-immediate'){void checkImmediate?.();return;}
     if(action==='pa-save-schedule'){void saveSchedule?.();return;}
     if(pcancel){const row=p.publicationRows?.find(r=>r.id===pcancel);if(row)void cancelSchedule?.(row);return;}
     if(pedit){const row=p.publicationRows?.find(r=>r.id===pedit);if(!row||p.saving)return;const [date,clock]=row.localTime.split('T'),[h,m]=clock.split(':').map(Number);Object.assign(p,{editId:row.id,editVersion:row.version,date,hour:String(h%12||12),minute:String(m),period:h>=12?'PM':'AM',mediaId:row.mediaId,text:row.text,targets:row.targets,type:row.type,zone:row.zone,frequency:row.frequency});ctx.render();return;}

@@ -71,6 +71,7 @@ function creator(s) {
       ${saved?action('share-saved','Compartir por WhatsApp','MessageCircle',{primary:true,disabled:busy}):
        action('save','Guardar en galería','Save',{primary:true,disabled:busy||!canSave})}
       ${saved?action('download','Descargar imagen','Download',{disabled:busy}):''}
+      ${saved&&!guest&&s.active?action('publish-saved','Publicar ahora','Send',{disabled:busy}):''}
     </div>
     ${!guest&&preview?videoControls(d,preview):''}
     ${!guest&&preview?.type==='image'&&!saved?'<small>Guarda el flyer para animarlo con IA.</small>':''}
@@ -136,7 +137,7 @@ function gallery(s) {
       ${action('animate','Animar','WandSparkles',{disabled:item.type!=='image'||!!d.busy,selected:d.animate})}
       ${action('schedule','Programar','CalendarClock',{disabled:!!d.busy})}
       ${action('campaign','Pautar','Megaphone',{disabled:!!d.busy})}
-      ${action('publish','Publicar','Send',{disabled:!!d.busy})}
+      ${action('publish','Publicar ahora','Send',{disabled:!!d.busy})}
       ${action('agent','Agente IA','Bot',{disabled:!!d.busy})}
     </div>`}
     <div class="flyer-motion"></div>
@@ -382,6 +383,12 @@ export function bindEstudio(root,s,ctx) {
           if(!result.saved)throw Error('Guardado del video no confirmado.');
           job.saved=true;d.galleryLoaded=false;ctx.notice('Video guardado en galería.');
         });
+        case 'publish-saved': {
+          if(s.guest||!s.active||!d.preview?.saved||!d.preview?.approved)return;
+          const item={...d.preview,id:String(d.preview.id)};
+          s.items=[item,...(s.items||[]).filter(x=>String(x.id)!==item.id)];
+          s.item=item;s.intent='publish';return ctx.go('pautar');
+        }
         case 'schedule': case 'campaign': case 'publish': s.intent=id;return ctx.go('pautar');
         case 'agent': return ctx.go('agent');
         case 'generate': case 'regenerate':{
