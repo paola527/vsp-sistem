@@ -74,7 +74,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
       if(!match)throw Object.assign(new Error('INVALID_REFERENCE'),{status:400});
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
-    parts.push({text:(sourceImage?'Edita la imagen de referencia conservando lo que no se pide cambiar. ':'Desarrolla creativamente la idea como diseño publicitario profesional. ')+
+    parts.push({text:(sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior. Si se solicita un estilo, aplícalo a toda la pieza, incluidos fondo, composición, iluminación y tipografía según corresponda. Conserva del diseño previo solamente lo que el usuario pida conservar; mantén el contenido publicitario vigente que no contradiga la edición. ':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente. ')+
       'Idea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\n':'')+
       'Proporción: '+aspectRatio+'. No añadas textos no solicitados.'});
     const classifier='original';
