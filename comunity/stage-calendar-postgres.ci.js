@@ -115,3 +115,46 @@ test('STAGE network grants: isolated PostgreSQL concurrency, tenant binding, rol
   console.log('NETWORK_GRANTS_CI: 20 concurrent reconnects, 2 isolated tenants, encrypted fixture, rollback of partial writes, persistence after pool restart');
  }finally{try{if(pool)await pool.end();if(created)await admin.query('DROP SCHEMA '+schema+' CASCADE');}finally{await admin.end();}}
 });
+
+ 
+// PI: actual PostgreSQL uniqueness and durability; no external API or customer data.
+test('PI shared dispatch PostgreSQL: concurrent calls, tenant isolation and uncertain result after restart',async(t)=>{
+ if(!isolated){t.skip('PI suite runs only against ephemeral GitHub CI');return;}
+ const engine=require('./stage-publication-engine');
+ const schema='publication_ci_'+randomUUID().replace(/-/g,'');
+ const admin=new Pool({...poolConfig,max:1});
+ let pool,created=false,release,started;
+ const open=()=>new Pool({...poolConfig,options:'-c search_path='+schema,max:12});
+ const entered=new Promise(r=>{started=r}),gate=new Promise(r=>{release=r});
+ let sends=0;
+ const b={mediaId:'7',type:'post',text:'CI fixture',privacy:'PUBLIC'};
+ const item={name:'CI fixture',url:'data:image/jpeg;base64,AAAA'};
+ const arg=(tenant,target='facebook:3')=>({pool,scope:[tenant,'2','facebook:3'],b,item,target,send:async()=>{sends++;return {status:'published',externalId:'3_123'};}});
+ try{
+  const db=await admin.query('SELECT current_database() db,current_setting(\'server_version_num\')::int version');
+  assert.equal(db.rows[0].db,'comunity_test');
+  assert.ok(db.rows[0].version>=160000&&db.rows[0].version<170000);
+  await admin.query('CREATE SCHEMA '+schema);created=true;pool=open();
+  assert.equal((await pool.query('SELECT current_schema() s')).rows[0].s,schema);
+  const first=engine.dispatch({...arg('alpha'),send:async()=>{sends++;started();await gate;return {status:'published',externalId:'3_123'};}});
+  try{
+   await Promise.race([entered,first.then(()=>{throw Error('Reservation completed before gate')})]);
+   const concurrent=await Promise.all(Array.from({length:39},()=>engine.dispatch(arg('alpha'))));
+   assert.ok(concurrent.every(x=>x.replayed===true&&x.status==='sending'));
+   assert.equal(sends,1);
+  }finally{release();await first;}
+  assert.equal((await engine.dispatch(arg('alpha'))).externalId,'3_123');
+  assert.equal(sends,1);
+  assert.equal((await engine.dispatch(arg('beta'))).status,'published');
+  assert.equal(sends,2);
+  const uncertain=await engine.dispatch({...arg('alpha','facebook:4'),send:async()=>{sends++;throw Error('fixture timeout');}});
+  assert.equal(uncertain.status,'uncertain');assert.equal(sends,3);
+  await pool.end();pool=open();
+  assert.equal((await engine.dispatch(arg('alpha'))).status,'published');
+  assert.equal((await engine.dispatch(arg('alpha','facebook:4'))).status,'uncertain');
+  assert.equal(sends,3);
+  const rows=(await pool.query('SELECT tenant_id,target,status,external_id FROM vsp_cp16_immediate_publications ORDER BY tenant_id,target')).rows;
+  assert.deepEqual(rows,[{tenant_id:'alpha',target:'facebook:3',status:'published',external_id:'3_123'},{tenant_id:'alpha',target:'facebook:4',status:'uncertain',external_id:null},{tenant_id:'beta',target:'facebook:3',status:'published',external_id:'3_123'}]);
+  console.log('PI_POSTGRES_CI: 40 concurrent dispatches, one provider call, tenant isolation and no uncertain replay after restart; provider fixture only.');
+ }finally{release();try{if(pool)await pool.end();if(created)await admin.query('DROP SCHEMA '+schema+' CASCADE');}finally{await admin.end();}}
+});

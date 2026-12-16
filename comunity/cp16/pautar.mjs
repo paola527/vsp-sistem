@@ -377,12 +377,13 @@ export function bindPautar(root,s,ctx) {
     }
   }
   const consent=el.querySelector('[data-immediate-consent]');
-  if(consent)consent.onchange=()=>{p.immediateConsent=consent.checked;p.immediateResult=null;};
+  const invalidateImmediate=()=>{p.immediateResult=null;p.immediateSignature=null;const send=el.querySelector('[data-action="pa-send-immediate"]');if(send)send.disabled=true;};
+  if(consent)consent.onchange=()=>{p.immediateConsent=consent.checked;invalidateImmediate();ctx.render();};
   for (const input of el.querySelectorAll('[data-pfield]')) {
     const key=input.dataset.pfield;
     input.oninput=()=>{
       if (key!=='date') p[key]=input.value;
-      if(p.view!=='schedule'&&['text','mediaId','immediatePrivacy'].includes(key)){p.immediateConsent=false;p.immediateResult=null;if(consent)consent.checked=false;}
+      if(p.view!=='schedule'&&['text','mediaId','immediatePrivacy'].includes(key)){p.immediateConsent=false;invalidateImmediate();if(consent)consent.checked=false;}
       if (key==='budget'||key==='days') el.querySelector('[data-ptotal]').textContent=estimate(p);
     };
     input.onchange=()=>{
