@@ -392,14 +392,16 @@ export function bindEstudio(root,s,ctx) {
           const changedText=editing&&d.prompt.trim()!==original.idea.trim()&&!!d.prompt.trim();
           const changedStyle=editing&&(d.visualStyle||'')!==original.visualStyle;
           const fresh=id==='regenerate'||(editing&&!changedText&&!changedStyle&&!d.photo);
+          const mode=changedStyle?'style_transform':fresh?'fresh_regeneration':editing?'content_edit':'create';
           if(prior&&!d.editingPrompt&&!confirmRevision())return;
           const channels=d.channels.length?d.channels:s.active?s.accounts.map(a=>a.platform):[];
           const ratio=formatFor(d.prompt,channels,d.ratio);
           const text=s.guest&&id==='regenerate'?splitStyledIdea(prior.idea).idea:s.guest?[d.prompt.trim(),d.cta&&'CTA: '+d.cta,d.background&&'Color: '+d.background,d.tone&&'Tono: '+d.tone].filter(Boolean).join('\n'):d.prompt.trim();
           const effectiveText=editing&&!changedText?original.idea:text;
+          const styleTransform=mode==='style_transform';
           return task('Creando tu imagen…',async()=>{
             const styled=styledIdea(effectiveText,d.visualStyle);
-            const item=await api.generate(styled,ratio,prior?.id,d.photo,fresh);
+            const item=await api.generate(styled,ratio,prior?.id,d.photo,fresh||styleTransform,mode);
             if(!same())return;
             d.drafts=s.guest?item.drafts:[{id:item.id,name:effectiveText.slice(0,80)},...d.drafts.filter(x=>x.id!==prior?.id)];
             display(item);
