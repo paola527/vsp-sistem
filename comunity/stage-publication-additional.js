@@ -26,6 +26,19 @@ async function storedGrant({pool,unseal,tenantId,target,business}){
  if(!bound(ctx,tenantId,platform,row.grant_id)||ctx.expiresAt!==null&&ctx.expiresAt<=Date.now())throw error('NETWORK_REAUTHORIZE');
  return {...ctx,accountId};
 }
+// CM06: WhatsApp is a messaging channel, never a public-post target.
+// Reuse the tenant-bound WABA grant and revalidate its identity and scopes.
+// A verified account is not authorization to contact a recipient.
+async function whatsappReadiness(args,{loadGrant=storedGrant,discover=providers.whatsapp.discover}={}){
+ const {target}=args;
+ if(typeof target!=='string'||!/^whatsapp:[1-9]\\d{0,31}$/.test(target))throw error('CHANNEL_REQUIRED');
+ const grant=await loadGrant(args);
+ if(grant.platform!=='whatsapp'||grant.accountId!==target.split(':')[1]||
+ !['whatsapp_business_management','whatsapp_business_messaging'].every(s=>grant.permissions?.includes(s)))throw error('WHATSAPP_REAUTHORIZE');
+ const owned=await discover(grant.accessToken);
+ if(!Array.isArray(owned)||owned.filter(a=>a.accountId===grant.accountId).length!==1)throw error('WHATSAPP_REAUTHORIZE');
+ return {status:'blocked',code:'WHATSAPP_RECIPIENT_CONSENT_REQUIRED'};
+}
 function telegramDestination({env,tenantId,business,accountId}){
  // A bot identity is not a publishing destination. Only an explicit server-side binding is allowed.
  let rows;try{rows=JSON.parse(env.VSP_TELEGRAM_CHANNEL_BINDINGS||'[]')}catch{throw error('TELEGRAM_CHANNEL_REQUIRED')}
@@ -99,4 +112,4 @@ async function sendTelegram({grant,item,text,request=fetch}){
  }catch{return uncertain('PROVIDER_RESPONSE_UNCERTAIN')}
 }
 const send=args=>args.grant.platform==='youtube'?sendYoutube(args):args.grant.platform==='telegram'?sendTelegram(args):Promise.resolve(uncertain('PROVIDER_OR_FORMAT_NOT_ENABLED'));
-module.exports={enabled,supports,bytes,storedGrant,preflight,send,sendYoutube,sendTelegram,telegramDestination};
+module.exports={enabled,supports,bytes,storedGrant,preflight,send,sendYoutube,sendTelegram,telegramDestination,whatsappReadiness};
