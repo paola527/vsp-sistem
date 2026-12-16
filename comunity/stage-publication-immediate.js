@@ -125,7 +125,7 @@ const metric=n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:typeof n===
 async function publicationResults({row,business,pool,unseal,config,tenantId,request=fetch,grantFor=facebookGrant,igGrantFor=instagramGrant,networkGrant=additional.storedGrant,env=process.env}){
  const [platform,accountId]=row.target.split(':');
  const unavailable={status:'unavailable',metrics:{}};
- if(row.status!=='published'||!row.externalId||!business.accounts.some(a=>a.platform===platform&&a.accountId===accountId&&a.validity==='identity_verified'))return unavailable;
+ if(!(row.status==='published'||platform==='whatsapp'&&row.status==='submitted')||!row.externalId||!business.accounts.some(a=>a.platform===platform&&a.accountId===accountId&&a.validity==='identity_verified'))return unavailable;
  const externalId=row.externalId;
  const get=async(url,token,body)=>{
   const r=await request(url,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{method:'POST',body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(10000)});
@@ -133,6 +133,7 @@ async function publicationResults({row,business,pool,unseal,config,tenantId,requ
  };
  try{
   const args={pool,unseal,config,tenantId,target:row.target,business};
+  if(platform==='whatsapp')return publicationEngine.whatsappReceipt(row)||unavailable;
   let text,metrics,videoId,title;
   if(platform==='facebook'){
    if(!/^\d+_\d+$/.test(externalId)||!externalId.startsWith(accountId+'_'))return unavailable;
@@ -200,9 +201,15 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
   if(typeof b.mediaId!=='string'||!id.test(b.mediaId)||typeof b.target!=='string'||typeof b.externalId!=='string'||b.externalId.length>256||!business.accounts.some(a=>a.validity==='identity_verified'&&a.platform+':'+a.accountId===b.target))return stageFail(res,403,'publication_results','CHANNEL_REQUIRED');
   try{
    const pool=app.locals.vspQaPool;await ensure(pool);
-   const q=await pool.query("SELECT target,status,external_id AS \"externalId\" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND media_id=$4 AND target=$5 AND external_id=$6 AND status='published' LIMIT 1",[...scope(req),b.mediaId,b.target,b.externalId]);
+   const q=await pool.query("SELECT target,status,external_id AS \"externalId\" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND media_id=$4 AND target=$5 AND external_id=$6 AND (status='published' OR (target LIKE 'whatsapp:%' AND status='submitted')) LIMIT 1",[...scope(req),b.mediaId,b.target,b.externalId]);
    if(!q.rows.length)return stageFail(res,404,'publication_results','PUBLICATION_NOT_FOUND');
-   const result=await publicationResults({row:q.rows[0],business,pool,unseal,config:config?.(),tenantId:req.cp16.tenantId,grantFor,igGrantFor,env});
+   const row=q.rows[0];
+   if(row.target.startsWith('whatsapp:')){
+    await publicationEngine.ensureWhatsapp(pool);
+    const wa=await pool.query('SELECT wa_phone_id AS "waPhoneId",wa_sent_at AS "waSentAt",wa_delivered_at AS "waDeliveredAt",wa_read_at AS "waReadAt",wa_failed_at AS "waFailedAt" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND media_id=$4 AND target=$5 AND external_id=$6 AND status=$7',[...scope(req),b.mediaId,b.target,b.externalId,'submitted']);
+    if(wa.rows.length===1)Object.assign(row,wa.rows[0]);
+   }
+   const result=await publicationResults({row,business,pool,unseal,config:config?.(),tenantId:req.cp16.tenantId,grantFor,igGrantFor,env});
    return res.set('Cache-Control','no-store').json({ok:true,...result});
   }catch{return stageFail(res,503,'publication_results','RESULTS_UNAVAILABLE')}
  });

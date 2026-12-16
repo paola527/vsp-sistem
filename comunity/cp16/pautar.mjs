@@ -179,6 +179,7 @@ export function publishedPreviewSlides(s,rows,id){
   const a=allowed.get(r.target);
   return {target:r.target,platform:a.platform,name:a.name,text:'',type:'',externalId:r.externalId,mediaId:String(r.mediaId),createdAt:r.createdAt,
    status:r.status==='published'&&r.externalId?'Publicación registrada por el proveedor':r.status==='uncertain'||r.status==='sending'?'Pendiente de conciliación':r.code||r.status,
+   receipt:a.platform==='whatsapp'&&r.status==='submitted'&&!!r.externalId,
    published:r.status==='published'&&!!r.externalId};
  });
 }
@@ -202,7 +203,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
     const net=previewNetworks[v.platform];if(!net)return '';
     const result=results.get(key(v)),metrics=verifiedPreviewMetrics(result),providerText=result?.status==='verified'&&typeof result.text==='string';
     const picture=url?(currentItem.type==='video'?'<video controls playsinline preload="none" class="vp-media" src="'+esc(url)+'"></video>':'<img alt="Contenido de galería" class="vp-media" src="'+esc(url)+'">'):'<small>Contenido de galería no disponible.</small>';
-    return '<article class="box stack vp-slide"><div class="vp-platform vp-'+v.platform+'"><strong>'+esc(previewLabel(v.platform))+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small>'+(v.published&&v.externalId?'<small>Identificador del proveedor: '+esc(v.externalId)+'</small>':'')+(verifiedProviderTitle(result)?'<strong>'+esc(verifiedProviderTitle(result))+'</strong>':'')+'<p class="vp-caption">'+esc(providerText?result.text:v.text||'')+'</p>'+(result?.receiptOnly===true?'<small>Registro de envío y canal verificados; contenido original no disponible.</small>':'')+''+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row vp-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(v.status)+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
+    return '<article class="box stack vp-slide"><div class="vp-platform vp-'+v.platform+'"><strong>'+esc(previewLabel(v.platform))+'</strong></div><strong>'+esc(v.name)+'</strong><small>'+esc(v.scheduledAt||v.createdAt||v.type||'Publicación')+'</small>'+((v.published||v.receipt)&&v.externalId?'<small>Identificador del proveedor: '+esc(v.externalId)+'</small>':'')+(verifiedProviderTitle(result)?'<strong>'+esc(verifiedProviderTitle(result))+'</strong>':'')+'<p class="vp-caption">'+esc(providerText?result.text:v.text||'')+'</p>'+(result?.receiptOnly===true?'<small>Registro de envío y canal verificados; contenido original no disponible.</small>':'')+''+picture+'<small>'+esc(net.actions)+'</small><hr><strong>Resultados de la publicación</strong>'+Object.entries(net.metrics).map(([k,l])=>'<div class="row vp-between"><span>'+esc(l)+'</span><strong>'+esc(metrics[k]??'No disponible')+'</strong></div>').join('')+'<small role="status">'+esc(result?.messageStatus||(v.receipt?'Aceptado por Meta · entrega no confirmada':v.status))+'</small><small>'+esc(result?.status==='verified'?'Datos del proveedor · '+result.checkedAt:mode==='published'?'Resultados no disponibles o pendientes de consulta':'Resultados disponibles después de publicar')+'</small><small>Imagen o video: archivo de galería. Apariencia orientativa.</small></article>';
    }).join('')+'</div>'+
    (!slides.length&&!loading?'<p>No hay registros o destinos autorizados para esta modalidad.</p>':'')+
    '<div class="row vp-between"><button type="button" data-preview-prev>‹ Anterior</button><span data-preview-count aria-live="polite">'+(slides.length?index+1:0)+' / '+slides.length+'</span><button type="button" data-preview-next>Siguiente ›</button></div>'+
@@ -215,7 +216,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
  // also work beyond the first page; never queue a burst of provider requests.
  async function fetchVisibleResult(){
   if(!usable()||mode!=='published'||loading||inFlight)return;
-  const v=slides[index];if(!v?.published||results.has(key(v)))return;
+  const v=slides[index];if(!(v?.published||v?.receipt)||results.has(key(v)))return;
   const rev=revision,token={};inFlight=token;
   let result;
   try{result=await loadResults({mediaId:v.mediaId,target:v.target,externalId:v.externalId})}

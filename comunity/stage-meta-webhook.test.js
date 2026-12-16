@@ -33,3 +33,17 @@ test('STAGE Meta callback: challenge, signature, malformed body and diagnostic-o
     assert.equal((await post(body,'invalid')).status,503);
   } finally { server.closeAllConnections(); await new Promise(resolve=>server.close(resolve)); }
 });
+
+test('VP09 WhatsApp webhook uses WhatsApp app signature and never dispatches agent replies',async()=>{
+ const app=express(),received=[];const env={META_APP_SECRET:'meta-test',VSP_WHATSAPP_APP_SECRET:'wa-test'};
+ mountMetaWebhook(app,{env,whatsappDispatch:async body=>received.push(body),dispatch:async()=>{throw Error('must not dispatch')}});
+ const server=app.listen(0,'127.0.0.1');
+ try{
+  if(!server.listening)await new Promise(resolve=>server.once('listening',resolve));
+  const url='http://127.0.0.1:'+server.address().port+ROUTE;
+  const body=JSON.stringify({object:'whatsapp_business_account',entry:[]});
+  const post=secret=>fetch(url,{method:'POST',headers:{'content-type':'application/json','X-Hub-Signature-256':'sha256='+crypto.createHmac('sha256',secret).update(body).digest('hex')},body});
+  assert.equal((await post(env.META_APP_SECRET)).status,403);assert.equal(received.length,0);
+  assert.equal((await post(env.VSP_WHATSAPP_APP_SECRET)).status,200);assert.equal(received.length,1);
+ }finally{server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
+});

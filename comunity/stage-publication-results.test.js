@@ -101,3 +101,25 @@ test('VP08 Telegram reads only the exact tenant-bound channel; counters remain u
  assert.equal((await publicationResults({...args,row:{...row,externalId:'-100124:7'}})).status,'unavailable');assert.equal(calls,3);
  const unpinned=await publicationResults({...args,row:{...row,externalId:'-100123:8'}});assert.equal(unpinned.receiptOnly,true);assert.equal(unpinned.text,null);
 });
+
+test('VP09 WhatsApp: only confirmed receipt events count, acceptance never means publication',async()=>{
+ const {whatsappEvents}=require('./stage-publication-engine');
+ const timestamp=String(Math.floor(Date.now()/1000));
+ const body={entry:[{id:'123',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:'456'},statuses:[{id:'wamid.test',status:'read',timestamp,recipient_id:'private'},{id:'bad',status:'read',timestamp},{id:'wamid.test',status:'unknown',timestamp}]}}]}]};
+ assert.deepEqual(whatsappEvents(body),[{target:'whatsapp:123',phoneId:'456',externalId:'wamid.test',status:'read',at:new Date(Number(timestamp)*1000).toISOString()}]);
+ const row={target:'whatsapp:123',status:'submitted',externalId:'wamid.test',waPhoneId:'456'};
+ const args={row,business:{accounts},request:async()=>{throw Error('unexpected')}};
+ const accepted=await publicationResults(args);assert.equal(accepted.status,'verified');assert.deepEqual(accepted.metrics,{sent:null,delivered:null,read:null});
+ const read=await publicationResults({...args,row:{...row,waReadAt:new Date().toISOString()}});assert.equal(read.metrics.read,1);assert.equal(read.metrics.delivered,null);assert.equal(read.messageStatus,'Leído');
+ assert.equal((await publicationResults({...args,business:{accounts:[]}})).status,'unavailable');
+ const {publishedPreviewSlides}=await import('./cp16/pautar.mjs');
+ const slide=publishedPreviewSlides({accounts},[{...row,mediaId:'1'}],'1')[0];assert.equal(slide.published,false);assert.equal(slide.receipt,true);
+});
+test('VP09 status persistence matches WABA, phone and message and rejects ambiguous ledger rows',async()=>{
+ const {recordWhatsappEvents}=require('./stage-publication-engine');const calls=[];
+ const pool={query:async(sql,params)=>{calls.push({sql,params});return {rowCount:1,rows:[]}}};
+ const timestamp=String(Math.floor(Date.now()/1000));
+ await recordWhatsappEvents(pool,{entry:[{id:'123',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:'456'},statuses:[{id:'wamid.test',status:'delivered',timestamp}]}}]}]});
+ const q=calls.find(x=>x.sql.startsWith('WITH matched'));
+ assert.deepEqual(q.params.slice(0,3),['whatsapp:123','456','wamid.test']);assert.match(q.sql,/count\(\*\) FROM matched\)=1/);assert.match(q.sql,/wa_delivered_at=LEAST/);assert.match(q.sql,/p.tenant_id,p.brand_id,p.business_key/);
+});
