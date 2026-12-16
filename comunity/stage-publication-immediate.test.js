@@ -97,3 +97,36 @@ test('PI shared engine never certifies a malformed provider ID or records a nonp
   assert.notEqual(result.status,'published');assert.equal(saved[6],null);
  }
 });
+
+test('PI-C03 Instagram transport stays disabled without explicit STAGE media configuration',()=>{
+ const {supported,instagramMediaUrl}=require('./stage-publication-immediate');
+ const env={RENDER_SERVICE_ID:'srv-dc9a6qk9v7es739nugag',VSP_INSTAGRAM_POSTING_MODE:'stage',VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX:'https://cdn.example.test/publish/'};
+ const item={type:'image',url:'https://cdn.example.test/publish/a.jpg'},b={type:'post',privacy:'PUBLIC'};
+ assert.equal(supported(b,item,'instagram:4',{}),false);
+ assert.equal(supported(b,item,'instagram:4',env),true);
+ assert.equal(supported(b,item,'facebook:3',{}),true);
+ assert.equal(instagramMediaUrl(item,env),item.url);
+ for(const url of ['data:image/jpeg;base64,AAAA','https://evil.example/publish/a.jpg','https://cdn.example.test/publish/a.png','https://cdn.example.test/private/a.jpg','https://cdn.example.test/publish/a.jpg?token=bad'])assert.throws(()=>instagramMediaUrl({...item,url},env),/INSTAGRAM_MEDIA_NOT_VERIFIED/);
+});
+test('PI-C03 Instagram uses container then publish and never certifies container ID alone',async()=>{
+ const {sendInstagram}=require('./stage-publication-immediate');
+ const env={RENDER_SERVICE_ID:'srv-dc9a6qk9v7es739nugag',VSP_INSTAGRAM_POSTING_MODE:'stage',VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX:'https://cdn.example.test/publish/'};
+ const args={env,config:{version:'v22.0'},grant:{igId:'4',pageToken:'fixture'},item:{url:'https://cdn.example.test/publish/a.jpg'},text:'Oferta'};
+ const calls=[];
+ const result=await sendInstagram({...args,request:async(url,opts)=>{calls.push([url,JSON.parse(opts.body)]);return {ok:true,json:async()=>({id:calls.length===1?'11':'22'})}}});
+ assert.deepEqual(result,{status:'published',externalId:'22'});
+ assert.deepEqual(calls,[['https://graph.facebook.com/v22.0/4/media',{image_url:args.item.url,caption:'Oferta'}],['https://graph.facebook.com/v22.0/4/media_publish',{creation_id:'11'}]]);
+ let n=0;
+ const uncertain=await sendInstagram({...args,request:async()=>{n++;return {ok:true,json:async()=>n===1?{id:'11'}:{}}}});
+ assert.equal(uncertain.status,'uncertain');assert.equal(uncertain.externalId,undefined);
+});
+test('PI-C03 Instagram requires the exact linked professional account and effective scopes',async()=>{
+ const {instagramGrant}=require('./stage-publication-immediate');
+ const business={pageId:'3',accounts:[{platform:'instagram',accountId:'4',validity:'identity_verified'}]};
+ const scopes=['instagram_basic','instagram_content_publish','pages_read_engagement'];
+ const base={tenantId:'1',target:'instagram:4',business,pool:{query:async(q,p)=>{assert.deepEqual(p,['1','3']);return {rows:[{credential_encrypted:'fixture'}]}}},unseal:()=>({tenantId:'1',pageId:'3',pageToken:'fixture'})};
+ const config=(granted,igId)=>({appId:'9',appSecret:'fixture',version:'v22.0',request:async u=>({ok:true,json:async()=>u.pathname.endsWith('/debug_token')?{data:{is_valid:true,type:'PAGE',app_id:'9',profile_id:'3',scopes:granted}}:u.pathname.endsWith('/me')?{id:'3'}:{instagram_business_account:{id:igId}}})});
+ assert.equal((await instagramGrant({...base,config:config(scopes,'4')})).igId,'4');
+ await assert.rejects(instagramGrant({...base,config:config(scopes.slice(0,1),'4')}),/INSTAGRAM_REAUTHORIZE/);
+ await assert.rejects(instagramGrant({...base,config:config(scopes,'5')}),/INSTAGRAM_IDENTITY_UNCONFIRMED/);
+});

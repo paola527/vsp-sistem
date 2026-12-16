@@ -3,7 +3,7 @@
 // Identity verification alone is not authorization to send.
 const {mediaCompatible}=require('./stage-publication-schedules');
 const publicationEngine=require('./stage-publication-engine');
-const {pageAccess,pagePublicationPermissions}=require('./stage-meta-checks');
+const {pageAccess,pagePublicationPermissions,readGraph,preservesPageScopes}=require('./stage-meta-checks');
 const id=/^[1-9]\d{0,18}$/;
 function validate(body,business){
  if(!body||typeof body.mediaId!=='string'||!id.test(body.mediaId)||typeof body.text!=='string'||body.text.length>2200||!['post','story','reel','video'].includes(body.type)||body.consent!==true||!Array.isArray(body.targets)||!body.targets.length||body.targets.length>12||new Set(body.targets).size!==body.targets.length)return 'INVALID_PUBLICATION';
@@ -13,7 +13,16 @@ function validate(body,business){
  return null;
 }
 const code=(c)=>Object.assign(Error(c),{code:c});
-const supported=(b,item,target)=>target.startsWith('facebook:')&&b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC';
+// Instagram photo dispatch is opt-in, STAGE-only, and needs an authoritative JPEG URL.
+const instagramEnabled=(env=process.env)=>env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&env.VSP_INSTAGRAM_POSTING_MODE==='stage'&&Boolean(env.VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX);
+function instagramMediaUrl(item,env=process.env){
+ if(!instagramEnabled(env))throw code('INSTAGRAM_POSTING_DISABLED');
+ let u,p;
+ try{u=new URL(item.url);p=new URL(env.VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX)}catch{throw code('INSTAGRAM_MEDIA_NOT_VERIFIED')}
+ if(p.protocol!=='https:'||p.username||p.password||p.search||p.hash||!p.pathname.endsWith('/')||u.origin!==p.origin||u.username||u.password||u.search||u.hash||!u.pathname.startsWith(p.pathname)||!/^[/a-zA-Z0-9_-]+[.](jpg|jpeg)$/.test(u.pathname))throw code('INSTAGRAM_MEDIA_NOT_VERIFIED');
+ return u.href;
+}
+const supported=(b,item,target,env=process.env)=>b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'&&(target.startsWith('facebook:')||target.startsWith('instagram:')&&instagramEnabled(env));
 function image(item){
  const v=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(item.url||'');
  if(!v||v[2].length>12000000)throw code('MEDIA_FORMAT_INVALID');
@@ -43,10 +52,45 @@ async function sendFacebook({config,grant,item,text,request=fetch}){
   return {status:'published',externalId:d.post_id};
  }catch{return {status:'uncertain',code:'PROVIDER_RESPONSE_UNCERTAIN'}}
 }
+async function instagramGrant({pool,unseal,config,tenantId,target,business}){
+ const igId=target.split(':')[1],pageId=business?.pageId;
+ if(!/^[1-9]\\d{0,31}$/.test(igId||'')||!/^[1-9]\\d{0,31}$/.test(pageId||'')||!business.accounts.some(a=>a.platform==='instagram'&&a.accountId===igId&&a.validity==='identity_verified')||!config?.appId||!config?.appSecret)throw code('INSTAGRAM_REAUTHORIZE');
+ const r=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_page_credentials WHERE tenant_id=$1 AND fb_page_id=$2',[tenantId,pageId]);
+ if(r.rows.length!==1)throw code('INSTAGRAM_REAUTHORIZE');
+ const g=unseal(r.rows[0].credential_encrypted);
+ if(g.tenantId!==tenantId||g.pageId!==pageId||!g.pageToken)throw code('INSTAGRAM_REAUTHORIZE');
+ const d=await pageAccess(config,g);
+ const scopes=['instagram_basic','instagram_content_publish','pages_read_engagement'];
+ if(!scopes.every(s=>d.scopes?.includes(s))||!pagePublicationPermissions(d,pageId).readEngagement||
+   !preservesPageScopes({scopes:['instagram_basic','instagram_content_publish']},d,igId))throw code('INSTAGRAM_REAUTHORIZE');
+ const link=await readGraph(config,pageId,g.pageToken,{fields:'instagram_business_account{id}'});
+ if(link?.instagram_business_account?.id!==igId)throw code('INSTAGRAM_IDENTITY_UNCONFIRMED');
+ return {...g,igId};
+}
+async function sendInstagram({config,grant,item,text,env=process.env,request=fetch}){
+ const imageUrl=instagramMediaUrl(item,env);
+ if(!/^v\\d+\\.\\d+$/.test(config?.version||'')||!/^[1-9]\\d{0,31}$/.test(grant?.igId||'')||!grant?.pageToken)throw code('INSTAGRAM_REAUTHORIZE');
+ const root='https://graph.facebook.com/'+config.version+'/';
+ const validId=x=>typeof x==='string'&&/^[1-9]\\d{0,31}$/.test(x);
+ async function post(edge,body){
+  const r=await request(root+grant.igId+'/'+edge,{method:'POST',headers:{Authorization:'Bearer '+grant.pageToken,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
+  const d=await r.json();
+  if(!r.ok||d?.error)return {failure:{status:r.status>=500||r.status===429?'uncertain':'rejected',code:d?.error?.code===190?'INSTAGRAM_REAUTHORIZE':'INSTAGRAM_PROVIDER_REJECTED'}};
+  if(!validId(d?.id))return {failure:{status:'uncertain',code:'PROVIDER_ID_UNCONFIRMED'}};
+  return {id:d.id};
+ }
+ try{
+  const container=await post('media',{image_url:imageUrl,caption:text});
+  if(container.failure)return container.failure;
+  const published=await post('media_publish',{creation_id:container.id});
+  if(published.failure)return published.failure;
+  return {status:'published',externalId:published.id};
+ }catch{return {status:'uncertain',code:'PROVIDER_RESPONSE_UNCERTAIN'}}
+}
 // Retain the existing immediate API while sharing the durable dispatch primitive.
 const dispatch=args=>publicationEngine.dispatch({...args,send:args.send||sendFacebook});
 const {ensure}=publicationEngine;
-function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGrant,send=sendFacebook}){
+function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGrant,send=sendFacebook,igGrantFor=instagramGrant,igSend=sendInstagram,env=process.env}){
  const path=cp16.route+'/publication-immediate';
  const scope=req=>[req.cp16.tenantId,String(req.cp16.business.brandId),req.cp16.business.key];
  async function run(req,res,write){
@@ -62,12 +106,13 @@ function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGra
    if(!mediaCompatible(item,b))return fail(400,'MEDIA_FORMAT_INVALID');
    const pool=app.locals?.vspQaPool,cfg=config?.(),targets=[];
    for(const target of b.targets){
-    if(!supported(b,item,target)){targets.push({target,status:'blocked',code:'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
+    if(!supported(b,item,target,env)){targets.push({target,status:'blocked',code:'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
     let grant;
-    try{image(item);grant=await grantFor({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target});}
-    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
+    const ig=target.startsWith('instagram:');
+    try{if(ig)instagramMediaUrl(item,env);else image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});}
+    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
     if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED'});continue;}
-    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send}));}
+    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:ig?args=>igSend({...args,env}):send}));}
     catch{targets.push({target,status:'uncertain',code:'RECORD_UNCONFIRMED'});}
    }
    return res.set('Cache-Control','no-store').json({ok:true,mediaId:b.mediaId,dispatchEnabled:!write&&targets.some(r=>r.status==='ready'),published:write&&targets.every(r=>r.status==='published'),targets});
@@ -82,4 +127,4 @@ function mount({app,cp16,parse,call,stageFail,unseal,config,grantFor=facebookGra
   }catch{return stageFail(res,503,'publication_immediate','STORAGE_UNAVAILABLE')}
  });
 }
-module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch};
+module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch,instagramEnabled,instagramMediaUrl,instagramGrant,sendInstagram};

@@ -156,7 +156,7 @@ function composer(s,p) {
 function immediateControls(s,p){
   const rows=p.immediateResult?.targets||[];
   return `<label><input type="checkbox" data-immediate-consent ${p.immediateConsent?'checked':''}> Confirmo el contenido y los destinos seleccionados para revisar sus permisos.</label>
-    ${choice('immediatePrivacy','Privacidad',options([['','Selecciona privacidad'],['PUBLIC','Pública (Facebook)'],['SELF_ONLY','Solo yo (TikTok Sandbox)']],p.immediatePrivacy||''))}
+    ${choice('immediatePrivacy','Privacidad',options([['','Selecciona privacidad'],['PUBLIC','Pública (Facebook / Instagram)'],['SELF_ONLY','Solo yo (TikTok Sandbox)']],p.immediatePrivacy||''))}
     <button type="button" data-action="pa-check-immediate" ${s.active?.brandId&&!p.immediateChecking?'':'disabled'}>Revisar publicación inmediata</button>
     ${rows.some(r=>r.target.startsWith('facebook:')&&['META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED'].includes(r.code))?`<button type="button" data-action="pa-meta-permission" ${p.immediateChecking?'disabled':''}>Autorizar publicación en Facebook</button>`:''}
     <button class="primary" type="button" data-action="pa-send-immediate" ${p.immediateResult?.dispatchEnabled&&!p.immediateChecking?'':'disabled'}>Publicar ahora</button>
