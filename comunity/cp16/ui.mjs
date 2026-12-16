@@ -1,6 +1,6 @@
 import {icons,brands} from './vectors.mjs';
 export const networks=['facebook','instagram','tiktok','youtube','telegram'];
-export const labels={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',telegram:'Telegram'};
+export const labels={facebook:'Facebook',instagram:'Instagram',tiktok:'TikTok',youtube:'YouTube',telegram:'Telegram',whatsapp:'WhatsApp Business'};
 const colors=['#1877f2','#c32a73','#10151c','#f20b22','#198cca'];
 export const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function icon(name,px=23){

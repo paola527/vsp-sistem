@@ -12,7 +12,7 @@
  test('UI12/19 CP16 uses Floot plan, verified choices and unified Meta parent; never a client quota',()=>{
   for(const n of [1,2,3,5,8,10,null]){
    const f=fixture(n),c=businessContext(f);
-   assert.equal(c.networks.length,5);assert.equal(c.options.length,4);assert.equal(c.options[0].accounts.length,2);
+   assert.equal(c.networks.length,6);assert.equal(c.options.length,5);assert.equal(c.options[0].accounts.length,2);
    assert.equal(c.limit,n||'unlimited');
    const keys=['facebook:1','tiktok:3','telegram:5','youtube:4'];
    const result=validateSelection(c,tenant,{keys,limit:999,brandId:'4',confirmed:true});
@@ -65,3 +65,20 @@
   const {reconcile}=await import('./cp16/connections.mjs');const f=fixture(3);const s={tenant,screen:'net',choices:[],accounts:[]};
   reconcile(s,businessContext(f));assert.equal(s.choices[0].key,'facebook:1');
  });
+
+test('VP09: WhatsApp uses authoritative tenant and brand assignment, capacity and verified identity',()=>{
+ const f=fixture(2);
+ const c=businessContext(f);
+ const w=c.options.find(x=>x.key==='whatsapp:6');
+ assert.equal(w.managed,false);
+ assert.equal(validateSelection(c,tenant,{keys:[w.key],brandId:'4'}).error,'DEFINITIVE_CONFIRMATION_REQUIRED');
+ assert.deepEqual(validateSelection(c,tenant,{keys:[w.key],brandId:'4',confirmed:true}).channels,[{platform:'whatsapp',accountId:'6',brandId:'4'}]);
+ assert.equal(validateSelection(c,tenant,{keys:[w.key],brandId:'9',confirmed:true}).error,'BRAND_NOT_AUTHORIZED');
+ f.inventory.channels=[{platform:'whatsapp',account_id:'6',brand_id:'4'}];
+ const managed=businessContext(f);
+ assert.equal(managed.occupied,2);assert.equal(managed.options.find(x=>x.key===w.key).managed,true);
+ f.inventory.channels[0].brand_id='9';
+ assert.equal(businessContext(f).options.some(x=>x.key===w.key),false);
+ f.inventory.channels[0].brand_id='4';f.registry.networks[5].accounts[0].validity='expired_or_revoked';
+ assert.equal(businessContext(f).options.some(x=>x.key===w.key),false);
+});

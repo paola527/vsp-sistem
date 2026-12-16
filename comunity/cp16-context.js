@@ -1,5 +1,5 @@
 'use strict';
- const allowed=['facebook','instagram','tiktok','youtube','telegram'];
+ const allowed=['facebook','instagram','tiktok','youtube','telegram','whatsapp'];
  const plans={1:'COMUNITY V1',2:'Standard',3:'COMUNITY V3',5:'COMUNITY V5',8:'COMUNITY V8',10:'COMUNITY V10',unlimited:'Community VSP'};
  const keyOf=a=>a.platform+':'+a.accountId;
  function businessContext({registry,inventory,instagram,tenant,disabled=[]}){
