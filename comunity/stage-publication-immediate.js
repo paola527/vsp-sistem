@@ -119,6 +119,50 @@ async function sendInstagram({config,grant,item,text,env=process.env,request=fet
 // Retain the existing immediate API while sharing the durable dispatch primitive.
 const dispatch=args=>publicationEngine.dispatch({...args,send:args.send||sendFacebook});
 const {ensure}=publicationEngine;
+
+// VP: only query provider IDs recovered from the authenticated business's dispatch ledger.
+const metric=n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:typeof n==='string'&&/^\d{1,18}$/.test(n)?n:null;
+async function publicationResults({row,business,pool,unseal,config,tenantId,request=fetch,grantFor=facebookGrant,igGrantFor=instagramGrant,networkGrant=additional.storedGrant}){
+ const [platform,accountId]=row.target.split(':');
+ const unavailable={status:'unavailable',metrics:{}};
+ if(row.status!=='published'||!row.externalId||!business.accounts.some(a=>a.platform===platform&&a.accountId===accountId&&a.validity==='identity_verified'))return unavailable;
+ const externalId=row.externalId;
+ const get=async(url,token,body)=>{
+  const r=await request(url,{headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},...(body?{method:'POST',body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(10000)});
+  const d=await r.json();if(!r.ok||d.error&&d.error.code!=='ok')throw Error('RESULTS_UNAVAILABLE');return d;
+ };
+ try{
+  const args={pool,unseal,config,tenantId,target:row.target,business};
+  let text,metrics,videoId;
+  if(platform==='facebook'){
+   if(!/^\d+_\d+$/.test(externalId)||!externalId.startsWith(accountId+'_'))return unavailable;
+   const g=await grantFor(args);
+   const d=await get('https://graph.facebook.com/'+config.version+'/'+externalId+'?fields=id,message,reactions.limit(0).summary(true),comments.limit(0).summary(true),shares',g.pageToken);
+   if(d.id!==externalId)return unavailable;
+   text=d.message;metrics={reactions:metric(d.reactions?.summary?.total_count),comments:metric(d.comments?.summary?.total_count),shares:metric(d.shares?.count)};
+  }else if(platform==='instagram'){
+   if(!/^\d{1,32}$/.test(externalId))return unavailable;
+   const g=await igGrantFor(args);
+   const d=await get('https://graph.facebook.com/'+config.version+'/'+externalId+'?fields=id,owner,caption,like_count,comments_count',g.pageToken);
+   if(d.id!==externalId||String(d.owner?.id)!==accountId)return unavailable;
+   text=d.caption;metrics={likes:metric(d.like_count),comments:metric(d.comments_count)};
+  }else if(platform==='youtube'){
+   if(!/^[A-Za-z0-9_-]{11}$/.test(externalId))return unavailable;
+   const g=await networkGrant(args);
+   const d=await get('https://youtube.googleapis.com/youtube/v3/videos?part=snippet%2Cstatistics&id='+externalId,g.accessToken);
+   const v=d.items?.[0];if(d.items?.length!==1||v.id!==externalId||v.snippet?.channelId!==accountId)return unavailable;
+   text=v.snippet.description;videoId=v.id;metrics={views:metric(v.statistics?.viewCount),likes:metric(v.statistics?.likeCount),comments:metric(v.statistics?.commentCount)};
+  }else if(platform==='tiktok'){
+   if(!/^\d{1,32}$/.test(externalId))return unavailable;
+   const g=await networkGrant(args);if(!g.permissions?.includes('video.list'))return unavailable;
+   const d=await get('https://open.tiktokapis.com/v2/video/query/?fields=id,video_description,view_count,like_count,comment_count,share_count',g.accessToken,{filters:{video_ids:[externalId]}});
+   const v=d.data?.videos?.[0];if(d.error?.code!=='ok'||d.data?.videos?.length!==1||v.id!==externalId)return unavailable;
+   text=v.video_description;metrics={views:metric(v.view_count),likes:metric(v.like_count),comments:metric(v.comment_count),shares:metric(v.share_count)};
+  }else return unavailable;
+  return {status:'verified',metrics,text:typeof text==='string'?text.slice(0,5000):null,videoId,checkedAt:new Date().toISOString()};
+ }catch{return unavailable}
+}
+
 function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=require('./stage-page-creator').addMedia,grantFor=facebookGrant,send=sendFacebook,igGrantFor=instagramGrant,igSend=sendInstagram,env=process.env}){
  const path=cp16.route+'/publication-immediate';
  const scope=req=>[req.cp16.tenantId,String(req.cp16.business.brandId),req.cp16.business.key];
@@ -149,6 +193,17 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
  }
  app.post(path+'/check',...cp16.guard,(req,res)=>run(req,res,false));
  app.post(path+'/send',...cp16.guard,(req,res)=>run(req,res,true));
+ app.post(path+'/results',...cp16.guard,async(req,res)=>{
+  const b=req.body||{},business=req.cp16.business;
+  if(typeof b.mediaId!=='string'||!id.test(b.mediaId)||typeof b.target!=='string'||typeof b.externalId!=='string'||b.externalId.length>256||!business.accounts.some(a=>a.validity==='identity_verified'&&a.platform+':'+a.accountId===b.target))return stageFail(res,403,'publication_results','CHANNEL_REQUIRED');
+  try{
+   const pool=app.locals.vspQaPool;await ensure(pool);
+   const q=await pool.query("SELECT target,status,external_id AS \"externalId\" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND media_id=$4 AND target=$5 AND external_id=$6 AND status='published' LIMIT 1",[...scope(req),b.mediaId,b.target,b.externalId]);
+   if(!q.rows.length)return stageFail(res,404,'publication_results','PUBLICATION_NOT_FOUND');
+   const result=await publicationResults({row:q.rows[0],business,pool,unseal,config:config?.(),tenantId:req.cp16.tenantId,grantFor,igGrantFor});
+   return res.set('Cache-Control','no-store').json({ok:true,...result});
+  }catch{return stageFail(res,503,'publication_results','RESULTS_UNAVAILABLE')}
+ });
  app.get(path,...cp16.guard,async(req,res)=>{
   try{const pool=app.locals.vspQaPool;await ensure(pool);
    const r=await pool.query('SELECT target,media_id AS "mediaId",title,status,external_id AS "externalId",code,created_at AS "createdAt" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 ORDER BY created_at DESC LIMIT 500',scope(req));
@@ -156,4 +211,4 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
   }catch{return stageFail(res,503,'publication_immediate','STORAGE_UNAVAILABLE')}
  });
 }
-module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch,instagramEnabled,instagramMediaUrl,instagramGrant,sendInstagram,prepareInstagramMedia,deliverInstagramMedia};
+module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch,instagramEnabled,instagramMediaUrl,instagramGrant,sendInstagram,prepareInstagramMedia,deliverInstagramMedia,publicationResults};
