@@ -44,6 +44,45 @@ function postBody(creator,settings,media,verifiedPrefix){
  if(media.type!=='video'||!u.pathname.endsWith('.mp4')||!Number.isFinite(media.durationSeconds)||media.durationSeconds<=0||!creator.maxVideoSeconds||media.durationSeconds>creator.maxVideoSeconds)throw fail('TIKTOK_MEDIA_FORMAT');
  return {path:'video/init/',body:{post_info:{...post_info,title:settings.caption,disable_duet:!settings.duet,disable_stitch:!settings.stitch,is_aigc:settings.aiGenerated},source_info:{source:'PULL_FROM_URL',video_url:u.href}}};
 }
+// CM03: use the existing consent and creator validation with FILE_UPLOAD for gallery MP4s.
+function videoBytes(item){
+ const m=/^data:video\/mp4;base64,([A-Za-z0-9+/]+={0,2})$/.exec(item?.url||'');
+ if(item?.type!=='video'||!m||m[1].length>40000000||m[1].length%4)throw fail('TIKTOK_MEDIA_FORMAT');
+ const data=Buffer.from(m[1],'base64');
+ if(data.toString('base64')!==m[1]||data.length<16||data.toString('ascii',4,8)!=='ftyp')throw fail('TIKTOK_MEDIA_FORMAT');
+ // Parse bounded ISO BMFF boxes and movie header, never trust browser duration.
+ function boxes(start,end){
+  const out=[];for(let i=start;i+8<=end;){
+   let size=data.readUInt32BE(i),header=8;
+   if(size===1){if(i+16>end)throw fail('TIKTOK_MEDIA_FORMAT');const n=data.readBigUInt64BE(i+8);if(n>BigInt(end-i))throw fail('TIKTOK_MEDIA_FORMAT');size=Number(n);header=16;}
+   if(size===0)size=end-i;
+   if(size<header||i+size>end)throw fail('TIKTOK_MEDIA_FORMAT');
+   out.push({type:data.toString('ascii',i+4,i+8),start:i+header,end:i+size});i+=size;
+  }return out;
+ }
+ const moov=boxes(0,data.length).find(x=>x.type==='moov');
+ const h=moov&&boxes(moov.start,moov.end).find(x=>x.type==='mvhd');
+ if(!h||h.end-h.start<20)throw fail('TIKTOK_MEDIA_FORMAT');
+ const v=data[h.start],offset=h.start+(v===1?20:12);
+ if(![0,1].includes(v)||offset+(v===1?12:8)>h.end)throw fail('TIKTOK_MEDIA_FORMAT');
+ const scale=data.readUInt32BE(offset),duration=v===1?Number(data.readBigUInt64BE(offset+4)):data.readUInt32BE(offset+4);
+ if(!scale||!Number.isSafeInteger(duration)||duration<=0)throw fail('TIKTOK_MEDIA_FORMAT');
+ return {data,durationSeconds:duration/scale};
+}
+async function initializeGalleryVideo({token,creator,settings,item,env=process.env,request=fetch}){
+ if(!sandbox(env)||creator?.username?.toLowerCase()!==env.VSP_TIKTOK_SANDBOX_CREATOR.toLowerCase())throw fail('TIKTOK_POSTING_DISABLED');
+ const {data,durationSeconds}=videoBytes(item);
+ // postBody validates all choices; the synthetic URL is never sent to TikTok.
+ const {body}=postBody(creator,settings,{type:'video',url:'https://validation.invalid/video.mp4',durationSeconds},'https://validation.invalid/');
+ body.source_info={source:'FILE_UPLOAD',video_size:data.length,chunk_size:data.length,total_chunk_count:1};
+ const d=await rpc(token,'video/init/',body,request);
+ if(typeof d.publish_id!=='string'||!d.publish_id||d.publish_id.length>256)throw fail('TIKTOK_RESPONSE_UNCERTAIN');
+ let u;try{u=new URL(d.upload_url)}catch{throw fail('TIKTOK_RESPONSE_UNCERTAIN')}
+ if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!(u.hostname==='tiktokapis.com'||u.hostname.endsWith('.tiktokapis.com')))throw fail('TIKTOK_RESPONSE_UNCERTAIN');
+ const response=await request(u.href,{method:'PUT',headers:{'Content-Type':'video/mp4','Content-Length':String(data.length),'Content-Range':'bytes 0-'+(data.length-1)+'/'+data.length},body:data,redirect:'error',signal:AbortSignal.timeout(45000)});
+ if(!response.ok)throw fail('TIKTOK_RESPONSE_UNCERTAIN');
+ return {publishId:d.publish_id,status:'submitted',published:false};
+}
 async function initialize({token,creator,settings,media,verifiedPrefix,env=process.env,request}){
  if(!sandbox(env)||creator?.username?.toLowerCase()!==env.VSP_TIKTOK_SANDBOX_CREATOR.toLowerCase())throw fail('TIKTOK_POSTING_DISABLED');
  const {path,body}=postBody(creator,settings,media,verifiedPrefix);
@@ -79,4 +118,4 @@ function mount({app,cp16,unseal,stageFail,env=process.env,queryCreator=creatorIn
   }catch(e){return stageFail(res,e.code==='TIKTOK_REAUTHORIZE'?409:502,'tiktok_posting',e.code==='TIKTOK_REAUTHORIZE'?e.code:'TIKTOK_CREATOR_UNCONFIRMED')}
  });
 }
-module.exports={sandbox,rpc,creatorInfo,postBody,initialize,status,readToken,mount};
+module.exports={sandbox,rpc,creatorInfo,postBody,initialize,status,readToken,mount,videoBytes,initializeGalleryVideo};
