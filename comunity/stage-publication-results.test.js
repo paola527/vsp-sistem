@@ -71,3 +71,19 @@ test('VP04/05 provider lookup explicitly uses read-only grant',async()=>{
   assert.equal(readOnly,true);assert.equal(r.status,'verified');
  }
 });
+
+test('VP06: TikTok requires video.list and exact provider video ID; no simulated metrics',async()=>{
+ const row={target:'tiktok:123',externalId:'7381234567890123456',status:'published'};
+ let calls=0;
+ const request=async(url,opts)=>{calls++;assert.match(url,/^https:\/\/open\.tiktokapis\.com\/v2\/video\/query\//);assert.deepEqual(JSON.parse(opts.body),{filters:{video_ids:[row.externalId]}});return {ok:true,json:async()=>({error:{code:'ok'},data:{videos:[{id:row.externalId,title:'Original',video_description:'Texto real',view_count:0,like_count:3,share_count:1}]}})}};
+ const args={row,business:{accounts},request};
+ assert.equal((await publicationResults({...args,networkGrant:async()=>({permissions:['video.publish']})})).status,'unavailable');assert.equal(calls,0);
+ const grant=async()=>({accessToken:'mock',permissions:['video.list']});
+ const ok=await publicationResults({...args,networkGrant:grant});assert.equal(ok.status,'verified');assert.equal(ok.videoId,row.externalId);assert.equal(ok.title,'Original');assert.equal(ok.metrics.views,0);assert.equal(ok.metrics.comments,null);
+ assert.equal((await publicationResults({...args,networkGrant:grant,request:async()=>({ok:true,json:async()=>({error:{code:'ok'},data:{videos:[{id:'999',view_count:900}]}})})})).status,'unavailable');
+});
+test('VP11: title only from verified provider, never from unverified data',async()=>{
+ const {verifiedProviderTitle}=await import('./cp16/pautar.mjs');
+ assert.equal(verifiedProviderTitle({status:'unavailable',title:'fake'}),'');
+ assert.equal(verifiedProviderTitle({status:'verified',title:'Original'}),'Original');
+});

@@ -133,7 +133,7 @@ async function publicationResults({row,business,pool,unseal,config,tenantId,requ
  };
  try{
   const args={pool,unseal,config,tenantId,target:row.target,business};
-  let text,metrics,videoId;
+  let text,metrics,videoId,title;
   if(platform==='facebook'){
    if(!/^\d+_\d+$/.test(externalId)||!externalId.startsWith(accountId+'_'))return unavailable;
    const g=await grantFor({...args,readOnly:true});
@@ -151,15 +151,15 @@ async function publicationResults({row,business,pool,unseal,config,tenantId,requ
    const g=await networkGrant(args);
    const d=await get('https://youtube.googleapis.com/youtube/v3/videos?part=snippet%2Cstatistics&id='+externalId,g.accessToken);
    const v=d.items?.[0];if(d.items?.length!==1||v.id!==externalId||v.snippet?.channelId!==accountId)return unavailable;
-   text=v.snippet.description;videoId=v.id;metrics={views:metric(v.statistics?.viewCount),likes:metric(v.statistics?.likeCount),comments:metric(v.statistics?.commentCount)};
+   text=v.snippet.description;title=v.snippet.title;videoId=v.id;metrics={views:metric(v.statistics?.viewCount),likes:metric(v.statistics?.likeCount),comments:metric(v.statistics?.commentCount)};
   }else if(platform==='tiktok'){
    if(!/^\d{1,32}$/.test(externalId))return unavailable;
    const g=await networkGrant(args);if(!g.permissions?.includes('video.list'))return unavailable;
-   const d=await get('https://open.tiktokapis.com/v2/video/query/?fields=id,video_description,view_count,like_count,comment_count,share_count',g.accessToken,{filters:{video_ids:[externalId]}});
+   const d=await get('https://open.tiktokapis.com/v2/video/query/?fields=id,title,video_description,view_count,like_count,comment_count,share_count',g.accessToken,{filters:{video_ids:[externalId]}});
    const v=d.data?.videos?.[0];if(d.error?.code!=='ok'||d.data?.videos?.length!==1||v.id!==externalId)return unavailable;
-   text=v.video_description;metrics={views:metric(v.view_count),likes:metric(v.like_count),comments:metric(v.comment_count),shares:metric(v.share_count)};
+   text=v.video_description;title=v.title;videoId=v.id;metrics={views:metric(v.view_count),likes:metric(v.like_count),comments:metric(v.comment_count),shares:metric(v.share_count)};
   }else return unavailable;
-  return {status:'verified',metrics,text:typeof text==='string'?text.slice(0,5000):null,videoId,checkedAt:new Date().toISOString()};
+  return {status:'verified',metrics,text:typeof text==='string'?text.slice(0,5000):null,title:typeof title==='string'?title.slice(0,500):null,videoId,checkedAt:new Date().toISOString()};
  }catch{return unavailable}
 }
 
