@@ -144,3 +144,16 @@ test('META-ORG organic scopes are independent of advertising and each other',()=
  assert.equal(preservesPageScopes(fb,ig,'3','4'),false);
  assert.equal(preservesPageScopes(ig,{...ig,scopes:[...ig.scopes,'pages_manage_posts']},'3','4'),true);
 });
+
+
+test('META-ORG Facebook renewal preserves Instagram target grants without an Instagram inventory lookup',()=>{
+ const {preservesPageScopes}=require('./stage-meta-checks');
+ const previous={scopes:['instagram_content_publish','pages_read_engagement'],granular_scopes:[{scope:'instagram_content_publish',target_ids:['4','5']}]};
+ const next={...previous,scopes:[...previous.scopes,'pages_manage_posts']};
+ assert.equal(preservesPageScopes(previous,next,'3'),true);
+ assert.equal(preservesPageScopes(previous,{...next,scopes:['pages_read_engagement','pages_manage_posts']},'3'),false);
+ assert.equal(preservesPageScopes(previous,{...next,granular_scopes:[{scope:'instagram_content_publish',target_ids:['4']}]},'3'),false);
+ assert.equal(preservesPageScopes({...previous,granular_scopes:[]},next,'3'),false);
+ const src=require('node:fs').readFileSync(require.resolve('../vsp-stage-unified-wiring'),'utf8');
+ assert.match(src,/let igId;\s*if\(platform==='instagram'\)\{\s*const currentIg=await call/);
+});
