@@ -54,7 +54,7 @@ async function sendFacebook({config,grant,item,text,request=fetch}){
 }
 async function instagramGrant({pool,unseal,config,tenantId,target,business}){
  const igId=target.split(':')[1],pageId=business?.pageId;
- if(!/^[1-9]\\d{0,31}$/.test(igId||'')||!/^[1-9]\\d{0,31}$/.test(pageId||'')||!business.accounts.some(a=>a.platform==='instagram'&&a.accountId===igId&&a.validity==='identity_verified')||!config?.appId||!config?.appSecret)throw code('INSTAGRAM_REAUTHORIZE');
+ if(!/^[1-9]\d{0,31}$/.test(igId||'')||!/^[1-9]\d{0,31}$/.test(pageId||'')||!business.accounts.some(a=>a.platform==='instagram'&&a.accountId===igId&&a.validity==='identity_verified')||!config?.appId||!config?.appSecret)throw code('INSTAGRAM_REAUTHORIZE');
  const r=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_page_credentials WHERE tenant_id=$1 AND fb_page_id=$2',[tenantId,pageId]);
  if(r.rows.length!==1)throw code('INSTAGRAM_REAUTHORIZE');
  const g=unseal(r.rows[0].credential_encrypted);
@@ -69,9 +69,9 @@ async function instagramGrant({pool,unseal,config,tenantId,target,business}){
 }
 async function sendInstagram({config,grant,item,text,env=process.env,request=fetch}){
  const imageUrl=instagramMediaUrl(item,env);
- if(!/^v\\d+\\.\\d+$/.test(config?.version||'')||!/^[1-9]\\d{0,31}$/.test(grant?.igId||'')||!grant?.pageToken)throw code('INSTAGRAM_REAUTHORIZE');
+ if(!/^v\d+\.\d+$/.test(config?.version||'')||!/^[1-9]\d{0,31}$/.test(grant?.igId||'')||!grant?.pageToken)throw code('INSTAGRAM_REAUTHORIZE');
  const root='https://graph.facebook.com/'+config.version+'/';
- const validId=x=>typeof x==='string'&&/^[1-9]\\d{0,31}$/.test(x);
+ const validId=x=>typeof x==='string'&&/^[1-9]\d{0,31}$/.test(x);
  async function post(edge,body){
   const r=await request(root+grant.igId+'/'+edge,{method:'POST',headers:{Authorization:'Bearer '+grant.pageToken,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
   const d=await r.json();
