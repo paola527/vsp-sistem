@@ -108,9 +108,15 @@ async function pageAccess(config,g){
   check(self?.id===g.pageId,403,'PAGE_IDENTITY_INVALID');
   return d;
 }
+// Shared Page-specific publication permission rule.
+function pagePublicationPermissions(d,pageId){
+  const hasScope=scope=>Array.isArray(d?.scopes)&&d.scopes.includes(scope)&&
+    !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(pageId)));
+  return {managePosts:hasScope('pages_manage_posts'),readEngagement:hasScope('pages_read_engagement')};
+}
 // A bounded STAGE-only, read-only check. The log contains counts, never IDs, URLs, tokens or provider bodies.
 async function auditStored({pool,unseal,config}){
-  const out={pageCredentials:0,bound:0,identity:0,showScope:0,metadataScope:0,subscriptionRead:0,
+  const out={pageCredentials:0,bound:0,identity:0,showScope:0,metadataScope:0,subscriptionRead:0,publicationManageScope:0,publicationReadScope:0,publicationScopeEligible:0,
     denied:0,invalid:0,unconfirmed:0,activeCreatorGrants:0,verifiedCreatorGrants:0,userListRead:0};
   const rows=await pool.query('SELECT tenant_id,fb_page_id,credential_encrypted FROM vsp_stage_meta_page_credentials LIMIT 100');
   out.pageCredentials=rows.rows.length;
@@ -126,6 +132,10 @@ async function auditStored({pool,unseal,config}){
         out.identity++;
         if(d.scopes?.includes('pages_show_list'))out.showScope++;
         if(d.scopes?.includes('pages_manage_metadata'))out.metadataScope++;
+        const publication=pagePublicationPermissions(d,g.pageId);
+        if(publication.managePosts)out.publicationManageScope++;
+        if(publication.readEngagement)out.publicationReadScope++;
+        if(publication.managePosts&&publication.readEngagement)out.publicationScopeEligible++;
         if(await subscriptions(config,g.pageId,g.pageToken))out.subscriptionRead++;
       }catch(e){if(e.code==='META_PERMISSION_DENIED')out.denied++;else if(e.status===403)out.invalid++;else out.unconfirmed++;}
     }
@@ -143,4 +153,4 @@ async function auditStored({pool,unseal,config}){
   }
   return out;
 }
-module.exports={Problem,check,ID,unavailable,readGraph,accounts,inspectCreator,categories,specialAccess,pageAccess,auditStored};
+module.exports={Problem,check,ID,unavailable,readGraph,accounts,inspectCreator,categories,specialAccess,pageAccess,pagePublicationPermissions,auditStored};

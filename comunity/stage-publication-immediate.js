@@ -3,7 +3,7 @@
 // Identity verification is not authorization to send; no provider is called here.
 const {mediaCompatible}=require('./stage-publication-schedules');
 const {createHash}=require('node:crypto');
-const {pageAccess}=require('./stage-meta-checks');
+const {pageAccess,pagePublicationPermissions}=require('./stage-meta-checks');
 const id=/^[1-9]\d{0,18}$/;
 function validate(body,business){
  if(!body||typeof body.mediaId!=='string'||!id.test(body.mediaId)||typeof body.text!=='string'||body.text.length>2200||!['post','story','reel','video'].includes(body.type)||body.consent!==true||!Array.isArray(body.targets)||!body.targets.length||body.targets.length>12||new Set(body.targets).size!==body.targets.length)return 'INVALID_PUBLICATION';
@@ -28,8 +28,8 @@ async function facebookGrant({pool,unseal,config,tenantId,target}){
  const g=unseal(r.rows[0].credential_encrypted);
  if(g.tenantId!==tenantId||g.pageId!==pageId||!g.pageToken)throw code('META_REAUTHORIZE');
  const d=await pageAccess(config,g);
- if(!['pages_manage_posts','pages_read_engagement'].every(s=>Array.isArray(d.scopes)&&d.scopes.includes(s)))throw code('META_REAUTHORIZE');
- if(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope==='pages_manage_posts'&&Array.isArray(s.target_ids)&&!s.target_ids.includes(pageId)))throw code('META_REAUTHORIZE');
+ const permissions=pagePublicationPermissions(d,pageId);
+ if(!permissions.managePosts||!permissions.readEngagement)throw code('META_REAUTHORIZE');
  return g;
 }
 async function sendFacebook({config,grant,item,text,request=fetch}){

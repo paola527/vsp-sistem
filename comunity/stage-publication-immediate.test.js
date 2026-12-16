@@ -45,3 +45,13 @@ test('PI atomic reservation prevents duplicate external dispatch',async()=>{
  const arg={pool,scope:['1','2','facebook:3'],b:{mediaId:'7',text:'Oferta',type:'post',privacy:'PUBLIC'},item:{url:'data:image/jpeg;base64,AAAA'},target:'facebook:3',send:async()=>{sends++;return {status:'published',externalId:'3_123'}}};
  await dispatch(arg);const r=await dispatch(arg);assert.equal(sends,1);assert.equal(r.replayed,true);
 });
+
+test('PI distinguishes granted scopes from Page-specific grants',()=>{
+ const {pagePublicationPermissions}=require('./stage-meta-checks');
+ const d={scopes:['pages_manage_posts','pages_read_engagement']};
+ assert.deepEqual(pagePublicationPermissions(d,'3'),{managePosts:true,readEngagement:true});
+ assert.deepEqual(pagePublicationPermissions({scopes:['pages_read_engagement']},'3'),{managePosts:false,readEngagement:true});
+ assert.deepEqual(pagePublicationPermissions({...d,granular_scopes:[{scope:'pages_manage_posts',target_ids:['9']}]},'3'),{managePosts:false,readEngagement:true});
+ assert.deepEqual(pagePublicationPermissions({...d,granular_scopes:[{scope:'pages_read_engagement',target_ids:['9']}]},'3'),{managePosts:true,readEngagement:false});
+ assert.deepEqual(pagePublicationPermissions({},'3'),{managePosts:false,readEngagement:false});
+});
