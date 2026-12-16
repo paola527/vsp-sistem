@@ -157,3 +157,29 @@ test('META-ORG Facebook renewal preserves Instagram target grants without an Ins
  const src=require('node:fs').readFileSync(require.resolve('../vsp-stage-unified-wiring'),'utf8');
  assert.match(src,/let igId;\s*if\(platform==='instagram'\)\{\s*const currentIg=await call/);
 });
+
+
+test('META-ORG C11 converts gallery image and only stores encrypted delivery after send',async()=>{
+ const sharp=require('sharp');
+ const {prepareInstagramMedia,deliverInstagramMedia}=require('./stage-publication-immediate');
+ const prefix='https://vsp-sistem-bridge-stage.onrender.com/api/meta/presence-media/';
+ const env={RENDER_SERVICE_ID:'srv-dc9a6qk9v7es739nugag',VSP_INSTAGRAM_POSTING_MODE:'stage',VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX:prefix};
+ const raw=await sharp({create:{width:400,height:400,channels:3,background:'#123456'}}).png().toBuffer();
+ const item={url:'data:image/png;base64,'+raw.toString('base64'),type:'image'};
+ const prepared=await prepareInstagramMedia(item,env);
+ assert.match(prepared.data,/^data:image\/jpeg;base64,/);
+ const meta=await sharp(Buffer.from(prepared.data.split(',')[1],'base64')).metadata();
+ assert.equal(meta.format,'jpeg');
+ let stores=0;const pool={},seal=x=>x;
+ const store=async(p,s,o,d)=>{stores++;assert.equal(p,pool);assert.equal(s,seal);assert.equal(o,'https://vsp-sistem-bridge-stage.onrender.com');assert.equal(d,prepared.data);return prefix+'a'.repeat(64)};
+ assert.equal(stores,0);
+ await assert.rejects(deliverInstagramMedia({prepared,item,pool,env,store}),/INSTAGRAM_MEDIA_NOT_VERIFIED/);
+ assert.equal(stores,0);
+ const sent=await deliverInstagramMedia({prepared,item,pool,seal,env,store});
+ assert.equal(stores,1);assert.equal(sent.url,prefix+'a'.repeat(64)+'.jpg');
+ assert.match(item.url,/^data:image\/png/);
+ await assert.rejects(prepareInstagramMedia({...item,url:'data:image/png;base64,AAAA'},env),/INSTAGRAM_MEDIA_NOT_VERIFIED/);
+ await assert.rejects(prepareInstagramMedia(item,{}),/INSTAGRAM_POSTING_DISABLED/);
+ const src=require('node:fs').readFileSync(require.resolve('../vsp-stage-unified-wiring'),'utf8');
+ assert.match(src,/stage-publication-immediate'\)\.mount\(\{app,cp16,parse,call,stageFail,unseal,seal,config:/);
+});
