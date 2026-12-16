@@ -4,6 +4,7 @@
 const {mediaCompatible}=require('./stage-publication-schedules');
 const publicationEngine=require('./stage-publication-engine');
 const additional=require('./stage-publication-additional');
+const tiktok=require('./stage-tiktok-posting');
 const {pageAccess,pagePublicationPermissions,readGraph,instagramPublicationPermissions}=require('./stage-meta-checks');
 const id=/^[1-9]\d{0,18}$/;
 const stageOrigin='https://vsp-sistem-bridge-stage.onrender.com';
@@ -40,6 +41,8 @@ function validate(body,business){
  const authorized=(business.accounts||[]).filter(a=>a.validity==='identity_verified').map(a=>a.platform+':'+a.accountId);
  if(body.targets.some(t=>typeof t!=='string'||!authorized.includes(t)))return 'CHANNEL_REQUIRED';
  if(body.targets.some(t=>t.startsWith('tiktok:'))&&body.privacy!=='SELF_ONLY')return 'TIKTOK_SANDBOX_PRIVACY_REQUIRED';
+ if(body.targets.some(t=>t.startsWith('whatsapp:'))&&(body.privacy!=='PRIVATE_MESSAGE'||body.targets.length!==1||body.text!==''))return 'WHATSAPP_RECIPIENT_CONSENT_REQUIRED';
+ if(body.targets.some(t=>t.startsWith('tiktok:'))&&body.targets.length!==1)return 'TIKTOK_SEPARATE_DESTINATION_REQUIRED';
  return null;
 }
 const code=(c)=>Object.assign(Error(c),{code:c});
@@ -52,7 +55,7 @@ function instagramMediaUrl(item,env=process.env){
  if(p.protocol!=='https:'||p.username||p.password||p.search||p.hash||!p.pathname.endsWith('/')||u.origin!==p.origin||u.username||u.password||u.search||u.hash||!u.pathname.startsWith(p.pathname)||!/^[/a-zA-Z0-9_-]+[.](jpg|jpeg)$/.test(u.pathname))throw code('INSTAGRAM_MEDIA_NOT_VERIFIED');
  return u.href;
 }
-const supported=(b,item,target,env=process.env)=>(b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'&&(target.startsWith('facebook:')||target.startsWith('instagram:')&&instagramEnabled(env)))||additional.supports(b,item,target,env);
+const supported=(b,item,target,env=process.env)=>(b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'&&(target.startsWith('facebook:')||target.startsWith('instagram:')&&instagramEnabled(env)))||additional.supports(b,item,target,env)||target.startsWith('tiktok:')&&tiktok.sandbox(env)&&b.privacy==='SELF_ONLY'&&item.type==='video'&&['post','video','reel'].includes(b.type)||target.startsWith('whatsapp:')&&additional.enabled('whatsapp',env)&&b.privacy==='PRIVATE_MESSAGE'&&['image','video'].includes(item.type)&&['post','video'].includes(b.type);
 function image(item){
  const v=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(item.url||'');
  if(!v||v[2].length>12000000)throw code('MEDIA_FORMAT_INVALID');
@@ -116,6 +119,21 @@ async function sendInstagram({config,grant,item,text,env=process.env,request=fet
   return {status:'published',externalId:published.id};
  }catch{return {status:'uncertain',code:'PROVIDER_RESPONSE_UNCERTAIN'}}
 }
+// MC01: reuse the authorized gallery, creator query and existing transport.
+async function tiktokPreflight({pool,unseal,tenantId,target,b,item,env=process.env,request=fetch}){
+ const token=await tiktok.readToken({pool,unseal,tenantId,accountId:target.split(':')[1]});
+ const creator=await tiktok.creatorInfo(token,request);
+ if(!tiktok.sandbox(env)||creator.username.toLowerCase()!==env.VSP_TIKTOK_SANDBOX_CREATOR.toLowerCase()||!creator.privacyLevels.includes('SELF_ONLY'))throw code('TIKTOK_CREATOR_UNCONFIRMED');
+ const {durationSeconds}=tiktok.videoBytes(item);
+ if(!creator.maxVideoSeconds||durationSeconds>creator.maxVideoSeconds)throw code('TIKTOK_MEDIA_FORMAT');
+ const settings={...b.tiktokSettings,caption:b.text,privacy:b.privacy,consent:b.consent};
+ const confirmation=JSON.stringify([creator.username,creator.privacyLevels,creator.commentDisabled,creator.duetDisabled,creator.stitchDisabled,creator.maxVideoSeconds]);
+ return {token,creator,settings,confirmation,destination:'@'+creator.username};
+}
+async function sendTiktok({grant,item,env=process.env,request=fetch}){
+ const result=await tiktok.initializeGalleryVideo({token:grant.token,creator:grant.creator,settings:grant.settings,item,env,request});
+ return {status:'submitted',submissionId:result.publishId};
+}
 // Retain the existing immediate API while sharing the durable dispatch primitive.
 const dispatch=args=>publicationEngine.dispatch({...args,send:args.send||sendFacebook});
 const {ensure}=publicationEngine;
@@ -127,7 +145,7 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
   const b=req.body,business=req.cp16.business;
   const invalid=validate(b,business);
   if(invalid)return fail(invalid==='CHANNEL_REQUIRED'?403:400,invalid);
-  if(write&&(b.sendConsent!==true||b.privacy!=='PUBLIC'))return fail(400,'SEND_CONSENT_REQUIRED');
+  if(write&&(b.sendConsent!==true||!['PUBLIC','SELF_ONLY','PRIVATE_MESSAGE'].includes(b.privacy)))return fail(400,'SEND_CONSENT_REQUIRED');
   try{
    const source=await call('comunity',{operation:'cp16_source',session:parse(req).session,tenantId:req.cp16.tenantId,brandId:business.brandId,businessKey:business.key,mediaId:b.mediaId});
    if(source.status!==200||source.data?.ok!==true)return fail([403,404].includes(source.status)?source.status:503,'MEDIA_UNAVAILABLE');
@@ -137,11 +155,16 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
    for(const target of b.targets){
     if(!supported(b,item,target,env)){targets.push({target,status:'blocked',code:target.startsWith('instagram:')&&b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'?'INSTAGRAM_POSTING_DISABLED':'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
     let grant,prepared;
-    const ig=target.startsWith('instagram:'),other=additional.supports(b,item,target,env);
-    try{if(other){grant=await additional.preflight({pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env});if(write&&target.startsWith('telegram:')&&b.confirmedDestinations?.[target]!==grant.chatId+'|'+grant.destination)throw code('TELEGRAM_DESTINATION_CHANGED');}else{if(!ig)image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});if(ig)prepared=await prepareInstagramMedia(item,env);}}
-    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED','NETWORK_REAUTHORIZE','CHANNEL_REQUIRED','YOUTUBE_UPLOAD_SCOPE_REQUIRED','YOUTUBE_AUDIENCE_REQUIRED','YOUTUBE_TITLE_INVALID','YOUTUBE_CHANNEL_UNCONFIRMED','TELEGRAM_CAPTION_TOO_LONG','TELEGRAM_CHANNEL_REQUIRED','TELEGRAM_CHANNEL_UNCONFIRMED','TELEGRAM_DESTINATION_CHANGED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
-    if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED',...(other?{destination:grant.destination,...(grant.chatId?{destinationConfirmation:grant.chatId+'|'+grant.destination}:{})}:{})});continue;}
-    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:other?additional.send:ig?async args=>igSend({...args,item:await deliverInstagramMedia({prepared,item:args.item,pool,seal,env,store:storeMedia}),env}):send}));}
+    const ig=target.startsWith('instagram:'),tt=target.startsWith('tiktok:'),wa=target.startsWith('whatsapp:'),other=additional.supports(b,item,target,env);
+    try{if(tt||wa){
+     const args={pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env};
+     grant=await (tt?tiktokPreflight(args):additional.whatsappPreflight(args));
+     if(write&&b.confirmedDestinations?.[target]!==grant.confirmation)throw code('DESTINATION_CHANGED');
+     if(tt&&write){tiktok.postBody(grant.creator,grant.settings,{type:'video',url:'https://validation.invalid/video.mp4',durationSeconds:tiktok.videoBytes(item).durationSeconds},'https://validation.invalid/');}
+    }else if(other){grant=await additional.preflight({pool,unseal,tenantId:req.cp16.tenantId,target,business,b,item,env});if(write&&target.startsWith('telegram:')&&b.confirmedDestinations?.[target]!==grant.chatId+'|'+grant.destination)throw code('TELEGRAM_DESTINATION_CHANGED');}else{if(!ig)image(item);grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});if(ig)prepared=await prepareInstagramMedia(item,env);}}
+    catch(e){targets.push({target,status:'blocked',code:['MEDIA_FORMAT_INVALID','META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED','INSTAGRAM_MEDIA_NOT_VERIFIED','INSTAGRAM_REAUTHORIZE','INSTAGRAM_IDENTITY_UNCONFIRMED','INSTAGRAM_POSTING_DISABLED','NETWORK_REAUTHORIZE','CHANNEL_REQUIRED','YOUTUBE_UPLOAD_SCOPE_REQUIRED','YOUTUBE_AUDIENCE_REQUIRED','YOUTUBE_TITLE_INVALID','YOUTUBE_CHANNEL_UNCONFIRMED','TELEGRAM_CAPTION_TOO_LONG','TELEGRAM_CHANNEL_REQUIRED','TELEGRAM_CHANNEL_UNCONFIRMED','TELEGRAM_DESTINATION_CHANGED','DESTINATION_CHANGED','TIKTOK_REAUTHORIZE','TIKTOK_CREATOR_UNCONFIRMED','TIKTOK_MEDIA_FORMAT','TIKTOK_CONSENT_REQUIRED','TIKTOK_COMMERCIAL_PRIVACY_CONFLICT','TIKTOK_INTERACTION_FORBIDDEN','WHATSAPP_REAUTHORIZE','WHATSAPP_RECIPIENT_CONSENT_REQUIRED','WHATSAPP_TEMPLATE_REQUIRED','WHATSAPP_PHONE_UNCONFIRMED','WHATSAPP_AUTHORITY_UNCONFIRMED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});continue;}
+    if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED',...(tt||wa?{destination:grant.destination,destinationConfirmation:grant.confirmation,...(tt?{creator:grant.creator}:{template:grant.template,templateText:grant.templateText})}:other?{destination:grant.destination,...(grant.chatId?{destinationConfirmation:grant.chatId+'|'+grant.destination}:{})}:{})});continue;}
+    try{targets.push(await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:tt?args=>sendTiktok({...args,env}):wa?additional.sendWhatsapp:other?additional.send:ig?async args=>igSend({...args,item:await deliverInstagramMedia({prepared,item:args.item,pool,seal,env,store:storeMedia}),env}):send}));}
     catch{targets.push({target,status:'uncertain',code:'RECORD_UNCONFIRMED'});}
    }
    return res.set('Cache-Control','no-store').json({ok:true,mediaId:b.mediaId,dispatchEnabled:!write&&targets.some(r=>r.status==='ready'),published:write&&targets.every(r=>r.status==='published'),targets});
@@ -151,9 +174,9 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
  app.post(path+'/send',...cp16.guard,(req,res)=>run(req,res,true));
  app.get(path,...cp16.guard,async(req,res)=>{
   try{const pool=app.locals.vspQaPool;await ensure(pool);
-   const r=await pool.query('SELECT target,media_id AS "mediaId",title,status,external_id AS "externalId",code,created_at AS "createdAt" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 ORDER BY created_at DESC LIMIT 500',scope(req));
+   const r=await pool.query('SELECT target,media_id AS "mediaId",title,status,external_id AS "externalId",submission_id AS "submissionId",code,created_at AS "createdAt" FROM vsp_cp16_immediate_publications WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 ORDER BY created_at DESC LIMIT 500',scope(req));
    return res.set('Cache-Control','no-store').json({ok:true,rows:r.rows});
   }catch{return stageFail(res,503,'publication_immediate','STORAGE_UNAVAILABLE')}
  });
 }
-module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch,instagramEnabled,instagramMediaUrl,instagramGrant,sendInstagram,prepareInstagramMedia,deliverInstagramMedia};
+module.exports={validate,mount,supported,facebookGrant,sendFacebook,dispatch,instagramEnabled,instagramMediaUrl,instagramGrant,sendInstagram,prepareInstagramMedia,deliverInstagramMedia,tiktokPreflight,sendTiktok};
