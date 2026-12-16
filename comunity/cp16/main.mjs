@@ -118,6 +118,10 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   sessionStorage.removeItem('cp16-return');
   s={...initial(),signed:true,tenants:data.tenants,viewer:data.viewer};
   await selectTenant(target);
+  if(params.get('meta')==='authorized'&&location.hash==='#redes'){
+   if(s.options.length&&s.canManage)go('business');
+   history.replaceState(null,'','/cp-ui-16#redes');
+  }
   if(conflict){
    if(existing&&String(s.tenant?.id)===String(existing.id)){s.brand=params.get('marca');if(s.screen==='net')render();}
    notice(existing?'Estas páginas ya pertenecen a un negocio autorizado de tu cuenta. Se abrió ese negocio; verifica su conexión existente.':'Una página ya está vinculada en otro negocio o marca. No se modificó su propietario. Selecciona el negocio autorizado en Redes.');

@@ -40,7 +40,9 @@ test('ER-01 Telegram cannot confuse a display name for a verified username',asyn
  const right=await a.authorize(token,mock({username:'TestBot'}),true);
  assert.equal(matchTarget(t,right.accounts)[0].accountId,'123456');
 });
-test('ER-01 universal form asks for account link before authorization',async()=>{
+test('ER-01 non-Meta link form remains available; ER-09 Meta uses official authorization directly',async()=>{
  const {accountLinkForm}=await import('./cp16/connections.mjs');
- for(const p of ['facebook','instagram','tiktok','youtube','telegram'])assert.match(accountLinkForm(p),/type="url" name="accountLink"[\s\S]*Continuar/);
+ for(const p of ['tiktok','youtube','telegram'])assert.match(accountLinkForm(p),/type="url" name="accountLink"[\s\S]*Continuar/);
+ const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'cp16/connections.mjs'),'utf8');
+ assert.match(source,/accountUrl=meta\?undefined:await accountLink\(platform\)/);
 });

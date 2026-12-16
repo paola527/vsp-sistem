@@ -79,15 +79,21 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  export function businessView(s){
  const many=s.limit!==1, change=s.screen==='active';
  const options=change?s.choices:s.options;
+ const full=s.limit!==Infinity&&Number.isFinite(s.limit)&&(s.occupied||0)>=s.limit;
+ const additions=options.some(v=>!v.managed)&&!full;
  return `<form class="stack" id="${change?'active':'choose'}">
  <p>${change||!many?'Seleccione el negocio con el que va a trabajar.':'Seleccione los negocios con los que va a trabajar.'}</p>
- <p class="muted">${esc(s.plan)} · ${s.limit===Infinity?'Sin límite de negocios':s.limit?`${s.limit} negocio${many?'s':''}`:'Cupo por confirmar'}</p>
+ <p class="muted">${esc(s.plan)} · ${s.limit===Infinity?'Sin límite de negocios':s.limit?`${s.occupied||0} de ${s.limit} cupos ocupados`:'Cupo por confirmar'}</p>
+ ${!change?'<h3>Confirmar selección definitiva</h3><p>Una vez confirmadas, estas páginas no podrán sustituirse por otras. Podrás incorporar páginas adicionales al ampliar tu plan. Todo tu trabajo permanecerá guardado.</p>':''}
  ${!s.limit?btn('choose-plan','Elegir plan','CreditCard'):''}
  ${s.canManage?'':'<p class="notice">Se requieren permisos de administración para confirmar negocios.</p>'}
  ${options.map((v,i)=>`<label class="choose">${logo(v.platform)}<span>${esc(v.name)}<small>${labels[v.platform]}</small></span>
- <input type="${change||!many?'radio':'checkbox'}" name="choice" value="${i}" ${change?s.active?.key===v.key?'checked':'':s.choices.some(b=>b.key===v.key)?'checked':''}></label>`).join('')}
- ${options.length?`<button class="primary" ${!s.limit||!s.canManage?'disabled':''}>Confirmar selección</button>`:'<p class="muted">No hay páginas o cuentas validadas para seleccionar.</p>'}
- ${change&&s.choices.length<s.limit?btn('business','Agregar negocio','Plus'):''}</form>`;
+ <input type="${change?'radio':'checkbox'}" name="choice" value="${i}" ${change?s.active?.key===v.key?'checked':'':v.managed?'checked disabled':full?'disabled':''}>
+ ${!change&&v.managed?'<small>Vinculación definitiva</small>':''}</label>`).join('')}
+ ${!change&&additions?'<label><input type="checkbox" name="definitive">Acepto la selección definitiva de mis páginas.</label>':''}
+ ${options.length?`<button class="primary" ${!s.limit||!s.canManage?'disabled':''}>${change?'Abrir negocio':additions?'Confirmar selección':'Continuar con mis páginas'}</button>`:'<p class="muted">No hay páginas o cuentas validadas para seleccionar.</p>'}
+ ${!change&&full?'<p class="muted">Cupo completo. Desconectar una red no libera su lugar.</p>':''}
+ ${change&&!full?btn('business','Agregar negocio','Plus'):''}</form>`;
  }
  export function agentView(s){
  const a=s.agent||{}, ready=s.agentLoaded&&!s.agentError&&!s.agentLoading;

@@ -37,7 +37,9 @@
   if(!Array.isArray(keys)||!keys.length||keys.length>100||new Set(keys).size!==keys.length)return {error:'INVALID_SELECTION'};
   const selected=keys.map(k=>ctx.options.find(a=>a.key===k));
   if(selected.some(x=>!x))return {error:'UNVERIFIED_ACCOUNT'};
-  if(ctx.limit!=='unlimited'&&ctx.occupied+selected.filter(x=>!x.managed).length>ctx.limit)return {error:'PLAN_PAGE_LIMIT'};
+  const additions=selected.filter(x=>!x.managed).length;
+  if(ctx.limit!=='unlimited'&&ctx.occupied+additions>ctx.limit)return {error:'PLAN_PAGE_LIMIT'};
+  if(additions&&body.confirmed!==true)return {error:'DEFINITIVE_CONFIRMATION_REQUIRED'};
   const channels=selected.filter(a=>!a.pageId).map(a=>({platform:a.platform,accountId:a.accountId,brandId:a.brandId||brandId}));
   if(channels.some(x=>!tenant.brands.some(b=>String(b.id)===x.brandId)))return {error:'BRAND_NOT_AUTHORIZED'};
   return {channels,selectedPageIds:selected.filter(a=>a.pageId).map(a=>a.pageId)};

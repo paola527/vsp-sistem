@@ -8,6 +8,7 @@ const messages={
   CODE_INVALID_OR_EXPIRED:'El código es incorrecto o ya venció.',
   TENANT_ONBOARDING_INCOMPLETE:'Ingresa para terminar de configurar tu negocio.',
   META_OAUTH_NOT_CONFIGURED:'La autorización de Meta no está habilitada.',
+  DEFINITIVE_CONFIRMATION_REQUIRED:'Acepta la selección definitiva de tus páginas antes de continuar.',
   PLAN_PAGE_LIMIT:'Tu selección excede los negocios del plan.',
   PAGE_LIMIT_NOT_CONFIGURED:'Tu cuenta aún no tiene un cupo confirmado.',
   ACCOUNT_LINK_INVALID:'Pega el enlace completo de una cuenta de esta red, no una publicación ni un enlace abreviado.',

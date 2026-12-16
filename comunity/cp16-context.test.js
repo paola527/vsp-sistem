@@ -15,14 +15,14 @@
    assert.equal(c.networks.length,5);assert.equal(c.options.length,4);assert.equal(c.options[0].accounts.length,2);
    assert.equal(c.limit,n||'unlimited');
    const keys=['facebook:1','tiktok:3','telegram:5','youtube:4'];
-   const result=validateSelection(c,tenant,{keys,limit:999,brandId:'4'});
+   const result=validateSelection(c,tenant,{keys,limit:999,brandId:'4',confirmed:true});
    if(n&&n<4)assert.equal(result.error,'PLAN_PAGE_LIMIT');
    else {assert.equal(result.channels.length,3);assert.deepEqual(result.selectedPageIds,['1'])}
    assert.equal(validateSelection(c,tenant,{keys:['facebook:9']}).error,'UNVERIFIED_ACCOUNT');
    assert.equal(validateSelection(c,tenant,{keys:['facebook:1','facebook:1']}).error,'INVALID_SELECTION');
   }
   const f=fixture(8);
-  assert.equal(validateSelection(businessContext(f),tenant,{keys:['telegram:5'],brandId:'9'}).error,'BRAND_NOT_AUTHORIZED');
+  assert.equal(validateSelection(businessContext(f),tenant,{keys:['telegram:5'],brandId:'9',confirmed:true}).error,'BRAND_NOT_AUTHORIZED');
   f.inventory.canManagePages=false;
   assert.equal(validateSelection(businessContext(f),tenant,{keys:['facebook:1']}).error,'MANAGE_ROLE_REQUIRED');
   f.registry.tenantId='7';assert.throws(()=>businessContext(f),/MISMATCH/);
@@ -45,4 +45,23 @@
    const r=await fetch(url+p,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
    assert.equal(r.status,p.startsWith('tenants')?401:400);
   }
+ });
+
+ test('ER-09 requires affirmative confirmation for additions and counts disconnected pages permanently',()=>{
+  const f=fixture(3);f.inventory.pages.push({fb_page_id:'7',page_name:'Nueva',brand_id:'4',selected:false});
+  f.registry.networks[0].accounts.push({accountId:'7',name:'Nueva',validity:'identity_verified'});
+  f.disabled=['facebook:1','instagram:2'];
+  const c=businessContext(f);
+  assert.equal(c.occupied,1);
+  assert.equal(validateSelection(c,tenant,{keys:['facebook:7']}).error,'DEFINITIVE_CONFIRMATION_REQUIRED');
+  assert.equal(validateSelection(c,tenant,{keys:['facebook:7'],confirmed:'true'}).error,'DEFINITIVE_CONFIRMATION_REQUIRED');
+  assert.deepEqual(validateSelection(c,tenant,{keys:['facebook:7'],confirmed:true}).selectedPageIds,['7']);
+  f.inventory.planPageLimit=1;
+  assert.equal(validateSelection(businessContext(f),tenant,{keys:['facebook:7'],confirmed:true}).error,'PLAN_PAGE_LIMIT');
+  f.inventory.planPageLimit=3;
+  assert.deepEqual(validateSelection(businessContext(f),tenant,{keys:['facebook:7'],confirmed:true}).selectedPageIds,['7']);
+ });
+ test('ER-09 business choices are recovered from authoritative state after login',async()=>{
+  const {reconcile}=await import('./cp16/connections.mjs');const f=fixture(3);const s={tenant,screen:'net',choices:[],accounts:[]};
+  reconcile(s,businessContext(f));assert.equal(s.choices[0].key,'facebook:1');
  });

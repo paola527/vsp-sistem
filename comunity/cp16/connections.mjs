@@ -21,7 +21,7 @@ import {stopVoice,singleBrand} from './design.mjs';
  export function reconcile(s,data){
   if(String(s.tenant?.id)!==data.tenantId||!Array.isArray(data.options)||!Array.isArray(data.networks))throw Error('No se pudo verificar la cuenta.');
   const brand=['ads','gallery'].includes(s.screen)&&singleBrand(s);
-  const options=data.options,limit=data.limit==='unlimited'?Infinity:data.limit,choices=options.filter(v=>v.managed&&s.choices.some(c=>c.key===v.key));
+  const options=data.options,limit=data.limit==='unlimited'?Infinity:data.limit,choices=options.filter(v=>v.managed&&v.brandId);
   const active=data.canManage&&data.occupied<=limit&&choices.find(v=>v.key===s.active?.key&&v.brandId===s.active?.brandId);
   Object.assign(s,{registry:data.networks,options,choices,limit,plan:data.plan,canManage:data.canManage,occupied:data.occupied});
   if(brand&&brand.id===singleBrand(s)?.id){
@@ -52,17 +52,19 @@ import {stopVoice,singleBrand} from './design.mjs';
  }
  export async function choose(s,form,render,go){
   const indices=new FormData(form).getAll('choice');
-  if(!indices.length)throw Error('Selecciona un negocio para continuar.');
   if(form.id==='choose'){
    const keys=indices.map(i=>s.options[i]?.key);
-   if(keys.length>s.limit)throw Error('La selección supera el cupo de tu plan.');
-   await request(scope(s)+'cp16/select','POST',{keys,brandId:s.brand});
-   await refresh(s,render);
-   const selected=s.options.filter(v=>keys.includes(v.key)&&v.managed);
-   if(selected.length!==keys.length)throw Error('La asignación no se ha confirmado.');
-   s.choices=selected;
-   if(selected.length>1){switchBusiness(s,null);go('active');return}
-  }
+   if(keys.some(k=>!k)||new Set(keys).size!==keys.length)throw Error('Selección inválida.');
+   if(keys.length){
+    if(!new FormData(form).has('definitive'))throw Error('Acepta la selección definitiva de tus páginas.');
+    if(s.occupied+keys.filter(k=>!s.options.find(v=>v.key===k)?.managed).length>s.limit)throw Error('La selección supera el cupo de tu plan.');
+    await request(scope(s)+'cp16/select','POST',{keys,brandId:s.brand,confirmed:true});
+    await refresh(s,render);
+    if(keys.some(k=>!s.options.some(v=>v.key===k&&v.managed)))throw Error('La asignación no se ha confirmado.');
+   }
+   s.choices=s.options.filter(v=>v.managed&&v.brandId);
+   if(s.choices.length>1){switchBusiness(s,null);go('active');return}
+  }else if(!indices.length)throw Error('Selecciona un negocio para continuar.');
   const choice=form.id==='choose'?s.choices[0]:s.choices[indices[0]];
   if(!choice||!s.canManage||!s.limit||s.occupied>s.limit)throw Error('Comprueba los permisos y el cupo contratado.');
   switchBusiness(s,choice);
@@ -104,12 +106,13 @@ import {stopVoice,singleBrand} from './design.mjs';
    await refresh(s,render);
    notice(connected?'Se volvió a consultar la autorización.':'Cuenta desenlazada localmente.');return;
   }
-  const accountUrl=await accountLink(platform);if(!accountUrl)return;
+  // Meta authorizes the full page inventory in its official OAuth dialog.
+  const accountUrl=meta?undefined:await accountLink(platform);if(!meta&&!accountUrl)return;
   if(platform==='telegram'){
    const botToken=await telegram();if(!botToken)return;
    await request(path+'networks/telegram/connect','POST',{botToken,accountUrl,interface:'cp16'});return refresh(s,render,true);
   }
-  const result=await request(path+(meta?'meta/connect':'networks/'+platform+'/connect'),'POST',{brandId:s.brand,interface:'cp16',platform,accountUrl});
+  const result=await request(path+(meta?'meta/connect':'networks/'+platform+'/connect'),'POST',{brandId:s.brand,interface:'cp16',platform,...(meta?{}:{accountUrl})});
   const url=new URL(result.authUrl);
   const valid=meta?url.hostname==='www.facebook.com'&&/^\/v\d+\.\d+\/dialog\/oauth$/.test(url.pathname):
    platform==='youtube'?url.hostname==='accounts.google.com'&&url.pathname==='/o/oauth2/v2/auth':

@@ -685,7 +685,10 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const brand=tenant.brands.find(b=>String(b.id)===brandId);
     if(!brand)return stageFail(res,403,'meta_oauth','BRAND_NOT_AUTHORIZED');
     let target=null;
-    if(req.body?.interface==='cp16'||req.body?.accountUrl!==undefined){
+    if(req.body?.interface==='cp16'){
+      if(!['facebook','instagram'].includes(req.body?.platform)||req.body?.accountUrl!==undefined||req.body?.presenceConsent===true)
+        return stageFail(res,400,'meta_oauth','ACCOUNT_LINK_INVALID');
+    }else if(req.body?.accountUrl!==undefined){
       if(!['facebook','instagram'].includes(req.body?.platform))return stageFail(res,400,'meta_oauth','ACCOUNT_LINK_INVALID');
       try{target=require('./comunity/stage-account-target').parseTarget(req.body.platform,req.body.accountUrl)}catch{return stageFail(res,400,'meta_oauth','ACCOUNT_LINK_INVALID')}
       if(req.body?.presenceConsent===true)return stageFail(res,400,'meta_oauth','ACCOUNT_LINK_INVALID');
@@ -870,7 +873,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       }catch{trace('meta_presence',503,'CREATOR_GRANT_NOT_STORED')}
     }
     if(firstLogin)setCookie(res,{source:'comunity',session:context.session});
-    if(context.cp16===true)return res.redirect(303,'/cp-ui-16#redes');
+    if(context.cp16===true)return res.redirect(303,'/cp-ui-16?meta=authorized#redes');
     const count=pages.length,igCount=instagram.size;
     return res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer')
       .type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><title>Meta conectado</title><body><p>Conexión verificada. Páginas disponibles para elegir: '+count+'. Instagram profesional: '+igCount+'.</p><script>if(window.opener){window.opener.postMessage({type:"VSP_META_SYNCED",count:'+count+'},"'+metaOrigin+'");window.close()}else{location.replace("/?meta=connected&pages='+count+'")}</script></body></html>');
