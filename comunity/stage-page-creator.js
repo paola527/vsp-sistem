@@ -63,9 +63,10 @@ async function addMedia(pool,seal,origin,media){
 function mountMedia(app,pool,unseal){
   app.get('/api/meta/presence-media/:key',async(req,res)=>{
     res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; sandbox"});
-    if(!hashPattern.test(req.params.key))return res.sendStatus(404);
+    const key=req.params.key.replace(/\.jpg$/,'');
+    if(!hashPattern.test(key))return res.sendStatus(404);
     try{
-      const hash=digest(req.params.key);
+      const hash=digest(key);
       const result=await pool().query('SELECT media_encrypted FROM vsp_stage_page_media WHERE key_hash=$1 AND expires_at>NOW()',[hash]);
       if(!result.rows.length)return res.sendStatus(404);
       const data=unseal(result.rows[0].media_encrypted);
@@ -264,4 +265,4 @@ function mountCreator({app,base,authenticate,access,parse,stageFail,call,seal,un
     }
   });
 }
-module.exports={mountCreator,verifyPageSelection,draftOf,ensureStore};
+module.exports={mountCreator,verifyPageSelection,draftOf,ensureStore,addMedia};
