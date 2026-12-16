@@ -603,7 +603,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
    require('./comunity/stage-video').attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,cp16});
   require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter});
   require('./comunity/stage-publication-schedules').mountPublicationSchedules({app,cp16,parse,call,stageFail});
-  require('./comunity/stage-publication-immediate').mount({app,cp16,parse,call,stageFail});
+  require('./comunity/stage-publication-immediate').mount({app,cp16,parse,call,stageFail,unseal,config:()=>creatorConfig()});
   require('./comunity/stage-tiktok-posting').mount({app,cp16,unseal,stageFail});
   // CP16 agents reuse Floot's existing page/business authority and the same Gemini simulator.
   // This read/simulation route cannot change activation or send a provider message.

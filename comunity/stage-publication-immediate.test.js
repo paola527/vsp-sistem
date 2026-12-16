@@ -14,7 +14,7 @@ test('PI validates explicit consent, exact linked destination and TikTok privacy
 });
 test('PI preflight reuses authoritative gallery and cannot report a send',async()=>{
  let handler,called;
- mount({app:{post:(route,...args)=>{assert.equal(route,'/cp16/publication-immediate/check');handler=args.at(-1)}},cp16:{route:'/cp16',guard:[]},parse:()=>({session:'session'}),call:async(_,p)=>{called=p;return {status:200,data:{ok:true,item:{id:'7',type:'image'}}}},stageFail:(_,status,code)=>({status,code})});
+ mount({app:{get:()=>{},post:(route,...args)=>{if(route.endsWith('/check'))handler=args.at(-1)}},cp16:{route:'/cp16',guard:[]},parse:()=>({session:'session'}),call:async(_,p)=>{called=p;return {status:200,data:{ok:true,item:{id:'7',type:'image'}}}},stageFail:(_,status,area,code)=>({status,code})});
  const req={body,cp16:{tenantId:'1',business}},res={set:()=>res,json:x=>x};
  const result=await handler(req,res);
  assert.equal(called.operation,'cp16_source');assert.equal(called.businessKey,business.key);assert.equal(called.tenantId,'1');
@@ -30,4 +30,18 @@ test('PI immediate composer has no calendar time or enabled send; schedule remai
  assert.doesNotMatch(html,/data-pfield="date"|data-pfield="hour"|Guardar programación/);
  assert.equal(s.pauta.mediaId,'7');assert.deepEqual(s.pauta.targets,[]);
  s.intent='schedule';assert.match(pautar(s),/Guardar programación/);
+});
+
+test('PI confirmed Facebook post requires provider post ID, never a simulation',async()=>{
+ const {sendFacebook}=require('./stage-publication-immediate');
+ const args={config:{version:'v22.0'},grant:{pageId:'3',pageToken:'fixture'},item:{url:'data:image/jpeg;base64,AAAA'},text:'Oferta'};
+ const result=await sendFacebook({...args,request:async(url,opts)=>{assert.match(url,/\/3\/photos$/);assert.equal(opts.body.get('published'),'true');return {ok:true,json:async()=>({post_id:'3_123'})}}});
+ assert.deepEqual(result,{status:'published',externalId:'3_123'});
+ assert.equal((await sendFacebook({...args,request:async()=>({ok:true,json:async()=>({id:'123'})})})).status,'uncertain');
+});
+test('PI atomic reservation prevents duplicate external dispatch',async()=>{
+ const {dispatch}=require('./stage-publication-immediate');let reserved=false,sends=0;
+ const pool={query:async(sql)=>{if(sql.startsWith('INSERT')){if(reserved)return {rows:[]};reserved=true;return {rows:[{status:'sending'}]}}if(sql.startsWith('SELECT'))return {rows:[{status:'published',externalId:'3_123'}]};return {rows:[]}}};
+ const arg={pool,scope:['1','2','facebook:3'],b:{mediaId:'7',text:'Oferta',type:'post',privacy:'PUBLIC'},item:{url:'data:image/jpeg;base64,AAAA'},target:'facebook:3',send:async()=>{sends++;return {status:'published',externalId:'3_123'}}};
+ await dispatch(arg);const r=await dispatch(arg);assert.equal(sends,1);assert.equal(r.replayed,true);
 });
