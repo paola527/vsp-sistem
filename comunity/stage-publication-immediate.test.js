@@ -55,3 +55,19 @@ test('PI distinguishes granted scopes from Page-specific grants',()=>{
  assert.deepEqual(pagePublicationPermissions({...d,granular_scopes:[{scope:'pages_read_engagement',target_ids:['9']}]},'3'),{managePosts:true,readEngagement:false});
  assert.deepEqual(pagePublicationPermissions({},'3'),{managePosts:false,readEngagement:false});
 });
+
+ test('PI reauthorization refuses loss of previously effective Page permissions',()=>{
+ const {preservesPageScopes}=require('./stage-meta-checks');
+ const old={scopes:['pages_read_engagement','pages_messaging']};
+ assert.equal(preservesPageScopes(old,{scopes:[...old.scopes,'pages_manage_posts']},'3'),true);
+ assert.equal(preservesPageScopes(old,{scopes:['pages_read_engagement','pages_manage_posts']},'3'),false);
+ assert.equal(preservesPageScopes(old,{scopes:[...old.scopes,'pages_manage_posts'],granular_scopes:[{scope:'pages_messaging',target_ids:['4']}]},'3'),false);
+ });
+ test('PI OAuth upgrade is opt-in, Page-bound and independent from import',()=>{
+ const fs=require('node:fs'),src=fs.readFileSync(require.resolve('../vsp-stage-unified-wiring'),'utf8');
+ assert.match(src,/publication-meta-consent',\.\.\.cp16\.guard/);
+ assert.match(src,/pages_manage_posts'\);\s*url\.searchParams\.set\('auth_type','rerequest'\)/);
+ assert.match(src,/if\(context\.publicationPageId\)\{\s*\/\/ Revalidate/);
+ assert.match(src,/GRANT_DOWNGRADE_DENIED/);
+ assert.match(src,/WHERE tenant_id=\$1 AND fb_page_id=\$2 AND credential_encrypted=\$4 RETURNING fb_page_id/);
+ });

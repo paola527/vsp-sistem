@@ -158,6 +158,7 @@ function immediateControls(s,p){
   return `<label><input type="checkbox" data-immediate-consent ${p.immediateConsent?'checked':''}> Confirmo el contenido y los destinos seleccionados para revisar sus permisos.</label>
     ${choice('immediatePrivacy','Privacidad',options([['','Selecciona privacidad'],['PUBLIC','Pública (Facebook)'],['SELF_ONLY','Solo yo (TikTok Sandbox)']],p.immediatePrivacy||''))}
     <button type="button" data-action="pa-check-immediate" ${s.active?.brandId&&!p.immediateChecking?'':'disabled'}>Revisar publicación inmediata</button>
+    ${rows.some(r=>r.target.startsWith('facebook:')&&['META_REAUTHORIZE','PAGE_TOKEN_EXPIRED','TOKEN_EXPIRED_OR_REVOKED','META_PERMISSION_DENIED'].includes(r.code))?`<button type="button" data-action="pa-meta-permission" ${p.immediateChecking?'disabled':''}>Autorizar publicación en Facebook</button>`:''}
     <button class="primary" type="button" data-action="pa-send-immediate" ${p.immediateResult?.dispatchEnabled&&!p.immediateChecking?'':'disabled'}>Publicar ahora</button>
     <p class="muted" role="status">${p.immediateChecking?'Verificando contenido y destinos…':p.immediateResult?.dispatchEnabled?'Permiso comprobado. Confirma para enviar a las redes habilitadas.':'Consulta los permisos antes de enviar. Solo Facebook imagen está implementado; otros destinos permanecen bloqueados.'}</p>
     ${rows.length?`<ul>${rows.map(r=>`<li>${esc(r.target)} · ${esc(r.externalId?'Publicado · '+r.externalId:r.code||r.status)}</li>`).join('')}</ul>`:''}`;
@@ -259,7 +260,7 @@ export function bindPautar(root,s,ctx) {
   if (!el) return;
   const p = s.pauta;
   const business=s.active, tenant=s.tenant;
-  let saveSchedule, cancelSchedule, checkImmediate, sendImmediate;
+  let saveSchedule, cancelSchedule, checkImmediate, sendImmediate, authorizePublication;
   if(business?.brandId&&tenant?.id){
     const api=studioClient(String(tenant.id),String(business.brandId),business.key);
     const alive=()=>ctx.sameSession()&&s.pauta===p&&s.active?.key===business.key&&String(s.active?.brandId)===String(business.brandId);
@@ -278,6 +279,20 @@ export function bindPautar(root,s,ctx) {
       const result=await r.json().catch(()=>({}));
       if(!r.ok||!result.ok)throw Error('No se pudo confirmar la operación. Consulta Publicadas antes de reintentar.');
       return result;
+    };
+    authorizePublication=async()=>{
+      if(p.immediateChecking||!confirm('¿Solicitar permiso para publicar en la página de Facebook de este negocio? No se publicará contenido todavía.'))return;
+      p.immediateChecking=true;redraw();
+      try{
+        const path='/api/comunity/tenants/'+encodeURIComponent(tenant.id)+'/cp16/publication-meta-consent';
+        const r=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','x-cp-business':business.key},body:JSON.stringify({consent:true}),signal:AbortSignal.timeout(15000)});
+        const d=await r.json();
+        if(!r.ok||!d.ok)throw Error('No fue posible iniciar la autorización de Meta.');
+        const url=new URL(d.authUrl);
+        if(url.protocol!=='https:'||url.hostname!=='www.facebook.com'||!/^\/v\d+\.\d+\/dialog\/oauth$/.test(url.pathname)||url.username||url.password||url.port)throw Error('Autorización no válida.');
+        if(alive()){sessionStorage.setItem('cp16-return',String(tenant.id));location.assign(url.href);}
+      }catch(e){if(alive())ctx.notice(e.message);}
+      finally{if(alive()){p.immediateChecking=false;redraw();}}
     };
     const refreshImmediate=async()=>{
       p.immediateHistoryState='loading';
@@ -386,6 +401,7 @@ export function bindPautar(root,s,ctx) {
     const button=e.target.closest('button');
     if (!button || button.disabled) return;
     const {action='',pmonth,pday,premove,pedit,pcancel} = button.dataset;
+    if(action==='pa-meta-permission'){void authorizePublication?.();return;}
     if(action==='pa-send-immediate'){void sendImmediate?.();return;}
     if(action==='pa-check-immediate'){void checkImmediate?.();return;}
     if(action==='pa-save-schedule'){void saveSchedule?.();return;}

@@ -114,6 +114,13 @@ function pagePublicationPermissions(d,pageId){
     !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(pageId)));
   return {managePosts:hasScope('pages_manage_posts'),readEngagement:hasScope('pages_read_engagement')};
 }
+// Reauthorization must never downgrade any previously effective Page grant.
+function preservesPageScopes(previous,next,pageId){
+  const effective=(d,scope)=>Array.isArray(d?.scopes)&&d.scopes.includes(scope)&&
+    !(Array.isArray(d.granular_scopes)&&d.granular_scopes.some(s=>s.scope===scope&&Array.isArray(s.target_ids)&&!s.target_ids.includes(pageId)));
+  return Array.isArray(previous?.scopes)&&Array.isArray(next?.scopes)&&
+    previous.scopes.every(scope=>!effective(previous,scope)||effective(next,scope));
+}
 // A bounded STAGE-only, read-only check. The log contains counts, never IDs, URLs, tokens or provider bodies.
 async function auditStored({pool,unseal,config}){
   const out={pageCredentials:0,bound:0,identity:0,showScope:0,metadataScope:0,subscriptionRead:0,publicationManageScope:0,publicationReadScope:0,publicationScopeEligible:0,
@@ -153,4 +160,4 @@ async function auditStored({pool,unseal,config}){
   }
   return out;
 }
-module.exports={Problem,check,ID,unavailable,readGraph,accounts,inspectCreator,categories,specialAccess,pageAccess,pagePublicationPermissions,auditStored};
+module.exports={Problem,check,ID,unavailable,readGraph,accounts,inspectCreator,categories,specialAccess,pageAccess,pagePublicationPermissions,preservesPageScopes,auditStored};

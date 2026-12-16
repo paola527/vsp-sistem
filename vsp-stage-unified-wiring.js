@@ -662,6 +662,30 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
         await client.query('COMMIT');
       } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
   }
+  // PI: optional OAuth upgrade of one already selected Page. Never import, move or replace a business.
+  app.post(cp16.route+'/publication-meta-consent',...cp16.guard,async(req,res)=>{
+    const {tenantId,business}=req.cp16,pageId=business.pageId;
+    if(req.body?.consent!==true||!checks.ID.test(pageId||'')||!business.accounts.some(a=>a.platform==='facebook'&&a.accountId===pageId&&a.validity==='identity_verified'))
+      return stageFail(res,403,'publication_meta','PAGE_CONSENT_REQUIRED');
+    if(!metaReady())return stageFail(res,503,'publication_meta','META_OAUTH_NOT_CONFIGURED');
+    const raw=crypto.randomBytes(32).toString('hex'),browser=crypto.randomBytes(32).toString('hex');
+    const hash=crypto.createHash('sha256').update(raw).digest('hex');
+    const ctx={source:'comunity',session:parse(req).session,tenantId,brandId:String(business.brandId),cp16:true,
+      publicationPageId:pageId,browserHash:presence.sessionKey(browser),issued:Date.now()};
+    try{
+      const pool=await stateStore();
+      await pool.query("INSERT INTO vsp_stage_meta_oauth_states(state_hash,context_encrypted,expires_at) VALUES($1,$2,NOW()+INTERVAL '10 minutes')",[hash,seal(ctx)]);
+    }catch{return stageFail(res,503,'publication_meta','STATE_STORAGE_UNAVAILABLE')}
+    res.cookie('vsp_meta_publish',browser,{httpOnly:true,secure:true,sameSite:'lax',path:'/api/meta/callback',maxAge:600000});
+    const url=new URL('https://www.facebook.com/'+metaVersion()+'/dialog/oauth');
+    url.searchParams.set('client_id',process.env.META_APP_ID);
+    url.searchParams.set('redirect_uri',metaRedirect);
+    url.searchParams.set('scope','pages_show_list,pages_read_engagement,pages_manage_engagement,pages_messaging,pages_manage_metadata,instagram_basic,instagram_manage_comments,instagram_manage_messages,pages_manage_posts');
+    url.searchParams.set('auth_type','rerequest');
+    url.searchParams.set('response_type','code');
+    url.searchParams.set('state',raw);
+    return res.set('Cache-Control','no-store').json({ok:true,authUrl:url.toString()});
+  });
   creator.mountCreator({app,base,authenticate,access,parse,stageFail,call,seal,unseal,origin:metaOrigin,config:creatorConfig,ready:metaReady,store:presenceStore,savePages,hasBrand});
   app.locals.initializePresence=async()=>{
     if(process.env.RENDER_SERVICE_ID!=='srv-dc9a6qk9v7es739nugag'||!metaReady())return;
@@ -745,6 +769,11 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       if(!/^[a-f0-9]{64}$/.test(browser)||crypto.createHash('sha256').update(browser).digest('hex')!==context.browserHash)
         return stageFail(res,403,'meta_oauth','BROWSER_BINDING_INVALID');
     }else{
+    if(context.publicationPageId){
+      const browser=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('vsp_meta_publish='))?.slice('vsp_meta_publish='.length)||'';
+      res.clearCookie('vsp_meta_publish',{httpOnly:true,secure:true,sameSite:'lax',path:'/api/meta/callback'});
+      if(!browser||presence.sessionKey(browser)!==context.browserHash)return stageFail(res,403,'publication_meta','BROWSER_BINDING_INVALID');
+    }
     if(context.presenceConsent===true){
       const browser=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('vsp_meta_creator='))?.slice('vsp_meta_creator='.length)||'';
       res.clearCookie('vsp_meta_creator',{httpOnly:true,secure:true,sameSite:'lax',path:'/api/meta/callback'});
@@ -831,6 +860,37 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       if(!destination)return stageFail(res,409,'meta_login','TENANT_SELECTION_REQUIRED');
       context.tenantId=destination.tenantId;
       context.brandId=destination.brandId;
+    }
+    if(context.publicationPageId){
+      // Revalidate the current authority after OAuth. Only the exact confirmed Page can be upgraded.
+      const pageId=context.publicationPageId,tenantId=context.tenantId,brandId=context.brandId;
+      try{
+        const [overview,inventory]=await Promise.all([
+          call('comunity',{operation:'overview',session:context.session}),
+          call('comunity',{operation:'meta_inventory',session:context.session,tenantId})]);
+        const tenant=overview.data?.tenants?.find(t=>String(t.id)===tenantId);
+        const selected=inventory.data?.pages?.find(p=>p.fb_page_id===pageId&&String(p.brand_id)===brandId&&p.selected===true);
+        if(overview.status!==200||overview.data?.ok!==true||!tenant||!['owner','admin'].includes(tenant.role)||
+          !tenant.brands?.some(b=>String(b.id)===brandId)||inventory.status!==200||inventory.data?.ok!==true||inventory.data.canManagePages!==true||!selected)
+          return stageFail(res,403,'publication_meta','PAGE_AUTHORITY_REVOKED');
+        const pageToken=pageCredentials.get(pageId);
+        if(!pageToken)return stageFail(res,403,'publication_meta','PAGE_NOT_GRANTED');
+        const cfg=creatorConfig(),next=await checks.pageAccess(cfg,{pageId,pageToken});
+        const permissions=checks.pagePublicationPermissions(next,pageId);
+        if(!permissions.managePosts||!permissions.readEngagement)return stageFail(res,403,'publication_meta','META_REAUTHORIZE');
+        const pool=await presenceStore();
+        const old=await pool.query('SELECT credential_encrypted FROM vsp_stage_meta_page_credentials WHERE tenant_id=$1 AND fb_page_id=$2',[tenantId,pageId]);
+        if(old.rows.length!==1)return stageFail(res,409,'publication_meta','PAGE_CREDENTIAL_MISSING');
+        const prior=unseal(old.rows[0].credential_encrypted);
+        if(prior.tenantId!==tenantId||prior.pageId!==pageId)return stageFail(res,403,'publication_meta','BINDING_INVALID');
+        let previous;
+        try{previous=await checks.pageAccess(cfg,prior)}catch(e){if(e.status!==403)throw e}
+        if(previous&&!checks.preservesPageScopes(previous,next,pageId))return stageFail(res,409,'publication_meta','GRANT_DOWNGRADE_DENIED');
+        const updated=await pool.query('UPDATE vsp_stage_meta_page_credentials SET credential_encrypted=$3,updated_at=now() WHERE tenant_id=$1 AND fb_page_id=$2 AND credential_encrypted=$4 RETURNING fb_page_id',[tenantId,pageId,seal({tenantId,pageId,pageToken}),old.rows[0].credential_encrypted]);
+        if(updated.rows.length!==1)return stageFail(res,409,'publication_meta','GRANT_CHANGED');
+        trace('publication_meta',200,'PUBLICATION_PERMISSION_VERIFIED');
+        return res.set('Cache-Control','no-store').redirect(303,'/cp-ui-16?meta=authorized#redes');
+      }catch(e){return stageFail(res,e.status===403?403:503,'publication_meta',e.status===403?'META_REAUTHORIZE':'PERMISSION_UNCONFIRMED')}
     }
     if(context.target){
       try{
