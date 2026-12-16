@@ -130,3 +130,12 @@ test('PI-C03 Instagram requires the exact linked professional account and effect
  await assert.rejects(instagramGrant({...base,config:config(scopes.slice(0,1),'4')}),/INSTAGRAM_REAUTHORIZE/);
  await assert.rejects(instagramGrant({...base,config:config(scopes,'5')}),/INSTAGRAM_IDENTITY_UNCONFIRMED/);
 });
+
+
+test('META-ORG Instagram consent requests its own publication grant, without requiring Facebook posting or ad permissions',()=>{
+ const fs=require('node:fs'),src=fs.readFileSync(require.resolve('../vsp-stage-unified-wiring'),'utf8');
+ const line=src.split('\n').find(s=>s.includes("if(platform==='instagram')url.searchParams.set('scope'"));
+ assert.ok(line);assert.match(line,/instagram_content_publish/);assert.doesNotMatch(line,/pages_manage_posts|ads_management|ads_read/);
+ assert.match(src,/requestedInstagram!==linkedInstagram/);
+ assert.match(src,/linkedInstagram&&!checks.preservesPageScopes\(previous,next,linkedInstagram\)/);
+});
