@@ -31,7 +31,7 @@ async function storedGrant({pool,unseal,tenantId,target,business}){
 // A verified account is not authorization to contact a recipient.
 async function whatsappReadiness(args,{loadGrant=storedGrant,discover=providers.whatsapp.discover}={}){
  const {target}=args;
- if(typeof target!=='string'||!/^whatsapp:[1-9]\\d{0,31}$/.test(target))throw error('CHANNEL_REQUIRED');
+ if(typeof target!=='string'||!/^whatsapp:[1-9]\d{0,31}$/.test(target))throw error('CHANNEL_REQUIRED');
  const grant=await loadGrant(args);
  if(grant.platform!=='whatsapp'||grant.accountId!==target.split(':')[1]||
  !['whatsapp_business_management','whatsapp_business_messaging'].every(s=>grant.permissions?.includes(s)))throw error('WHATSAPP_REAUTHORIZE');
