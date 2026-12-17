@@ -111,19 +111,22 @@ function fruitPanel(s){
  return `<details data-fruit-panel ${f.open?'open':''}><summary>Frutanovelas</summary>
   <div class="stack">
   ${s.providerAdmin?`<strong>Gemini Omni · Súper Admin</strong>
+  <a class="est-act" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Ver saldo de Gemini en Google ↗</a>
+  <small>Google muestra tu saldo en pesos. Puedes generar con Gemini aunque la tienda VSP esté desactivada.</small>
   ${action('fruit-ring','Ver y guardar El anillo perdido · IA real · 3 s','Video',{disabled:busy})}
   <small>Recuperar la prueba no genera otro cargo. Para un video nuevo escribe de una a tres líneas en 9:16, valida y elige Usar saldo de Google.</small>`:''}
-  ${action('fruit-balance','Consultar saldo de créditos','RefreshCw',{disabled:busy})}
+  ${action('fruit-balance',f.checking?'Consultando créditos VSP…':'Consultar créditos VSP del negocio','RefreshCw',{disabled:busy})}
+  <div data-wallet-status role="status" aria-live="polite">${f.checking?'Consultando…':esc(f.walletNote||'')}</div>
   ${f.wallet?.enabled?`<strong role="status">${f.wallet.live?'Frutanovelas IA':'Prueba'} · ${f.wallet.available} créditos disponibles · ${f.wallet.live?'1 por escena IA vertical de 3 s':'1 por cada 5 s o fracción'}</strong>
    ${action('fruit-buy',(f.wallet.pending?'Continuar':'Comprar')+' · '+f.wallet.price.units+' créditos por $'+(f.wallet.price.cents/100).toFixed(2)+(f.wallet.live?' MXN':' MXN de prueba'),'Video',{disabled:busy})}
-   <small>${f.wallet.live?'Pago real en Stripe. Los créditos son exclusivos de este negocio y marca.':'Sin cargos reales.'} Al volver de Stripe, consulta el saldo para confirmar el pago.</small>`:f.wallet?'<small>Tienda VSP desactivada. El montaje local es gratuito.</small>':''}
-  <p>Escribe una línea por escena. Manzana y Pera se alternan cada 3 segundos. También puedes pegar un guion JSON original.</p>
+   <small>${f.wallet.live?'Pago real en Stripe. Los créditos son exclusivos de este negocio y marca.':'Sin cargos reales.'} Al volver de Stripe, consulta el saldo para confirmar el pago.</small>`:f.wallet?'<small>La tienda VSP está desactivada. El saldo de este negocio no está disponible.</small>':''}
+  <p>Escribe el diálogo como un mensaje. Pulsa Enter después de cada frase. Cada línea dura 3 segundos.</p>
   <label>Título<input data-fruit="title" maxlength="120" value="${esc(f.title)}" ${locked}></label>
   <label>Formato<select data-fruit="ratio" ${locked}>${['9:16','16:9','1:1','3:4','4:3'].map(r=>`<option ${r===f.ratio?'selected':''}>${r}</option>`).join('')}</select></label>
   <label>Guion<textarea rows="5" data-fruit="text" maxlength="180000" ${locked}>${esc(f.text)}</textarea></label>
-  <small>Los guiones JSON conservan su título, formato y duración. La animación con texto es silenciosa. Los clips MP4 de Galería conservan su audio. Para Gemini usa formato vertical 9:16.</small>
+  <small>Pulsa Validar guion para ver las opciones. El montaje local con texto es silencioso.</small>
   ${action('fruit-check','Validar guion','FileText',{disabled:busy})}
-  ${f.summary?`<strong role="status">${f.summary.scenes} escenas · ${f.summary.seconds} s · ${f.summary.frames} fotogramas</strong>
+  ${f.summary?`<strong data-fruit-summary role="status">${f.summary.scenes} escenas · ${f.summary.seconds} s · ${f.summary.frames} fotogramas</strong>
    ${f.summary.seconds>120||f.summary.scenes>30?'<small>Para exportar, divide el guion en episodios de hasta 30 escenas y 120 segundos.</small>':
     f.script.scenes.map((v,i)=>`<label>Escena ${i+1} · ${esc(v.duration)} · ${esc(String(v.caption??v.beat??'').slice(0,60))}
      <select data-fruit-clip="${i}" ${locked}><option value="">Manzana y Pera</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
@@ -135,7 +138,7 @@ function fruitPanel(s){
 function fruitScript(f){
  const value=f.text.trim();
  if(value.startsWith('{')){
-  try{return JSON.parse(value)}catch{throw Error('Revisa el formato JSON del guion.')}
+  try{return JSON.parse(value)}catch{throw Error('Revisa el guion importado o escribe una frase por línea sin llaves.')}
  }
  const lines=value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  if(!lines.length||lines.some(x=>x.length>140))throw Error('Escribe líneas de 1 a 140 caracteres.');
@@ -357,20 +360,29 @@ export function bindEstudio(root,s,ctx) {
         panel.querySelector('[data-studio="fruit-omni"]')?.remove();
         const create=panel.querySelector('[data-studio="fruit-create"]');
         if(create)create.disabled=true;
-        panel.querySelectorAll('[data-fruit-clip],strong').forEach(el=>el.hidden=true);
+        panel.querySelectorAll('[data-fruit-clip],[data-fruit-summary]').forEach(el=>el.hidden=true);
       };
     });
     panel.querySelectorAll('[data-fruit-clip]').forEach(input=>{
       input.onchange=()=>{f.clips[input.dataset.fruitClip]=input.value||null;f.requestId=null};
     });
   }
-  const walletTask=buy=>task('Consultando créditos…',async()=>{
-    const f=d.fruit;f.open=true;
-    const wallet=await api.fruitWallet(buy?'buy':'balance',f.wallet?.price?.cents,f.wallet?.live);
-    if(!current())return;
-    f.wallet=wallet;
-    if(buy&&wallet.url&&new URL(wallet.url).origin==='https://checkout.stripe.com')location.assign(wallet.url);
-  });
+  const walletTask=buy=>{
+    const f=d.fruit;
+    f.open=true;f.checking=true;f.walletNote='';
+    return task('Consultando créditos VSP…',async()=>{
+      try{
+        const wallet=await api.fruitWallet(buy?'buy':'balance',f.wallet?.price?.cents,f.wallet?.live);
+        if(!current())return;
+        f.wallet=wallet;
+        f.walletNote='Consulta VSP completada · '+new Date().toLocaleTimeString('es-MX',{hour12:false});
+        if(buy&&wallet.url&&new URL(wallet.url).origin==='https://checkout.stripe.com')location.assign(wallet.url);
+      }catch(e){
+        f.wallet=null;
+        f.walletNote='No se pudo confirmar el saldo VSP. '+e.message;
+      }finally{f.checking=false}
+    });
+  };
   const fruitTask=(create,omni=false,direct=false)=>{
     const f=d.fruit;
     f.open=true;
@@ -379,7 +391,7 @@ export function bindEstudio(root,s,ctx) {
         const script=fruitScript(f);
         const {summary}=await api.fruit({action:'validate',script});
         const wallet=await api.fruitWallet('balance').catch(()=>null);
-        if(same())Object.assign(f,{wallet,script,summary,clips:script.scenes.map(()=>null),requestId:null});
+        if(same())Object.assign(f,{wallet,walletNote:wallet?'':'Saldo VSP sin confirmar.',script,summary,clips:script.scenes.map(()=>null),requestId:null});
         return;
       }
       if(!f.summary)return;

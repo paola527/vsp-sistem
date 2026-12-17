@@ -52,3 +52,13 @@ test('Three dialogue lines request one 9s video without retries',async()=>{
  assert.equal(calls,1);
  await assert.rejects(scene('x','mock',null,12),/OMNI_INPUT/);
 });
+test('Gallery separates Google billing from VSP credits and accepts plain dialogue',async()=>{
+ const {estudio}=await import('./cp16/estudio.mjs');
+ const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'gallery'};
+ assert.doesNotMatch(estudio(s),/aistudio.google.com|JSON/);
+ s.providerAdmin=true;
+ s.studio.fruit.wallet={enabled:false};
+ assert.match(estudio(s),/aistudio\.google\.com\/billing/);
+ assert.match(estudio(s),/tienda VSP está desactivada/);
+ assert.match(estudio(s),/Consultar créditos VSP del negocio/);
+});
