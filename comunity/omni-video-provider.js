@@ -17,11 +17,13 @@ async function omniVideo({operation='start',image,prompt,aspectRatio='9:16',id,k
     if(!idOk(d?.id)||(operation==='status'&&d.id!==id))return {status:502,code:'VIDEO_PROVIDER_INVALID_ID'};
     if(d.status==='in_progress'||d.status==='queued')return {status:202,id:d.id,state:'processing'};
     if(d.status!=='completed')return {status:502,id:d.id,code:'VIDEO_PROVIDER_FAILED'};
-    const videos=[d.output_video,...(Array.isArray(d.outputs)?d.outputs.filter(x=>x?.type==='video'):[])];
-    const v=videos.find(x=>x&&typeof x.data==='string'&&x.data.length<=28000000&&x.data.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(x.data)&&(x.mime_type==='video/mp4'||x.mimeType==='video/mp4'));
+    const parts=(Array.isArray(d.steps)?d.steps:[]).filter(step=>step?.type==='model_output'&&Array.isArray(step.content)).flatMap(step=>step.content).filter(part=>part?.type==='video');
+    const videos=[d.output_video,...parts,...(Array.isArray(d.outputs)?d.outputs.filter(x=>x?.type==='video'):[])];
+    const v=videos.find(x=>x&&typeof x.data==='string'&&x.data.length>0&&x.data.length<=8000000&&x.data.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(x.data)&&(x.mime_type==='video/mp4'||x.mimeType==='video/mp4'));
     if(!v)return {status:502,id:d.id,code:'VIDEO_PROVIDER_NO_MP4'};
     // Media duration, codec and integrity must be checked by the caller with ffprobe before settlement.
     return {status:200,id:d.id,state:'received_unverified',video:{mimeType:'video/mp4',data:v.data},requestedDurationSec:5};
   }catch{return {status:502,code:'VIDEO_PROVIDER_UNAVAILABLE'};}
 }
 module.exports={omniVideo};
+
