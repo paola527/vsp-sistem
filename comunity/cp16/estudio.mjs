@@ -153,6 +153,71 @@ export function fruitScript(f){
    media_prompt:visual||caption,motion_prompt:caption}))};
 }
 
+function videoExport(root,s,current){
+  const item=s.item, status=root.querySelector('[data-video-status]');
+  if(!status||item?.type!=='video')return;
+  let file,working=false;
+  const live=()=>current()&&s.item===item&&status.isConnected;
+  const say=text=>{if(live())status.textContent=text};
+  return async mode=>{
+    if(working||!live())return;
+    working=true;
+    try{
+      if(!file){
+        say('Preparando el video…');
+        const src=item.url||'';
+        let blob;
+        const inline=/^data:(video\/(?:mp4|webm|quicktime));base64,/.exec(src);
+        if(inline){
+          const parts=[];
+          for(let i=inline[0].length;i<src.length;i+=65536){
+            const chunk=atob(src.slice(i,i+65536));
+            const bytes=new Uint8Array(chunk.length);
+            for(let j=0;j<chunk.length;j++)bytes[j]=chunk.charCodeAt(j);
+            parts.push(bytes);
+          }
+          blob=new Blob(parts,{type:inline[1]});
+        }else{
+          const url=new URL(src,location.origin);
+          if(url.origin!==location.origin||!url.pathname.startsWith('/api/comunity/'))throw Error();
+          const res=await fetch(url,{credentials:'same-origin',redirect:'error',cache:'no-store'});
+          if(res.status!==200)throw Error();
+          blob=await res.blob();
+        }
+        if(!live())return;
+        const type=blob.type.split(';')[0];
+        const ext={'video/mp4':'mp4','video/webm':'webm','video/quicktime':'mov'}[type];
+        if(!ext||!blob.size)throw Error();
+        const name=String(item.name||'Video VSP').replace(/[^\p{L}\p{N} _-]/gu,' ').trim().slice(0,80);
+        file=new File([blob],(name||'Video VSP')+'.'+ext,{type});
+      }
+      if(mode==='video-download'){
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(file);
+        link.download=file.name;
+        document.body.append(link);
+        try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000)}
+        say('Descarga solicitada. En iPhone abre el archivo en Archivos y elige Compartir → Guardar video.');
+        return;
+      }
+      const data={files:[file]};
+      if(!navigator.share||!navigator.canShare?.(data)){
+        say('Este navegador no permite compartir el archivo. Usa Descargar video.');
+        return;
+      }
+      if(navigator.userActivation?.isActive===false){
+        say('Video listo. Vuelve a pulsar el botón para abrir el menú.');
+        return;
+      }
+      say(mode==='video-photos'?'Elige Guardar video en el menú del dispositivo.':'Elige dónde compartir el video.');
+      await navigator.share(data);
+      say('');
+    }catch(error){
+      say(error.name==='AbortError'?'Acción cancelada.':file&&mode!=='video-download'?'No se pudo abrir el menú. Usa Descargar video.':'No se pudo preparar el video. Vuelve a abrirlo en Galería.');
+    }finally{working=false}
+  };
+}
+
 function gallery(s) {
   const d = s.studio;
   if (!s.item) return `<div class="stack">
@@ -179,6 +244,12 @@ function gallery(s) {
       ${singleBrand(s)?'':platforms(s,'targets')}
     </div>
     <div class="est-media">${media(item)}</div>
+    ${item.type==='video'&&item.url?`<div class="stack">
+      ${action('video-share','Compartir video','Send',{disabled:!!d.busy})}
+      ${action('video-photos','Guardar en Fotos','Download',{disabled:!!d.busy})}
+      ${action('video-download','Descargar video','Download',{disabled:!!d.busy})}
+      <small class="muted" data-video-status role="status">En iPhone, elige «Guardar video» en el menú Compartir.</small>
+    </div>`:''}
     ${item.type==='image'?action('share','Compartir por WhatsApp','MessageCircle',{disabled:!!d.busy}):''}
     ${action('version',item.creationId?'Nueva pieza a partir del título':'Editar','Pencil',{disabled:!!d.busy})}
     ${singleBrand(s)?`<div class="stack">
@@ -466,6 +537,7 @@ export function bindEstudio(root,s,ctx) {
       Object.assign(d,{editing:false,animate:false,targets:[],video:null,motion:''});
     });
   });
+  const exportVideo=videoExport(root,s,current);
   root.querySelectorAll('[data-studio]').forEach(button=>{
     button.onclick=()=>{
       if(d.busy||d.working||!current())return;
@@ -493,6 +565,7 @@ export function bindEstudio(root,s,ctx) {
           }
           return;
         }
+        case 'video-share':case 'video-photos':case 'video-download':return exportVideo?.(id);
         case 'share': return shareImage(s.item.url,ctx.notice);
         case 'share-saved': if(d.preview?.saved)return shareImage(d.preview.url,ctx.notice);return;
         case 'refresh': return task('Actualizando…',s.screen==='gallery'?reload:()=>list(false));
