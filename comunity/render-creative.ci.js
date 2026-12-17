@@ -257,3 +257,27 @@ test('V10 email binding: wrong email, role and session rejected, one owner acros
  assert.equal((await subscribe(pool,'11',{capacity:10,action:'status'})).active,false);
  assert.equal((await provision(pool,target)).assigned,true);
 });
+
+test('Two account-bound V10 grants retain independent subscriptions and quotas',async t=>{
+ const {pool}=await setup(t);
+ const v=require('./render-v10'),digest=email=>require('node:crypto').createHash('sha256').update(email).digest('hex');
+ const a='first@example.test',b='second@example.test';
+ const env={VSP_V10_ACCOUNT_SHA256:digest(a),VSP_V10_ADDITIONAL_SHA256:digest(b)};
+ const owners=[{id:'11',role:'owner'},{id:'22',role:'owner'}];
+ await require('./render-creative-check').start(pool,env);
+ assert.equal((await pool.query('SELECT count(*)::int n FROM vsp_cp16_v10_grants')).rows[0].n,2);
+ await v.onLogin(pool,a,'first',owners.slice(0,1),env);
+ await v.onLogin(pool,b,'second',owners,env);
+ await v.activateSelected(pool,'unknown','22',env);
+ assert.equal((await v.provision(pool,digest(b))).assigned,false);
+ await v.activateSelected(pool,'second','22',env);
+ await require('./render-creative-check').start(pool,env);
+ for(const [index,email] of [a,b].entries()){
+  const tenant=owners[index].id;
+  assert.equal((await pool.query('SELECT tenant_id FROM vsp_cp16_v10_grants WHERE account_hash=$1',[digest(email)])).rows[0].tenant_id,tenant);
+  const plan=await subscribe(pool,tenant,{action:'status',capacity:10});
+  assert.ok(plan.active&&plan.permanent&&plan.total===0&&!plan.cardRequired&&!plan.charges&&plan.expires===null);
+  const drafts=await require('./render-flyers').renderFlyer(pool,{operation:'flyer_drafts',tenantId:tenant,brandId:'7'});
+  assert.equal(drafts.data.quota.remaining,20);
+ }
+});

@@ -71,9 +71,10 @@ async function verifyOnce(pool,env){
 
 async function start(pool,env=process.env){
  await ensure(pool);
- if(env.VSP_V10_ACCOUNT_SHA256){
-  const row=await require('./render-v10').provision(pool,env.VSP_V10_ACCOUNT_SHA256);
-  console.info('[V10-RENDER] account-bound coupon',JSON.stringify(row));
+ const targets=require('./render-v10').accounts(env);
+ for(const [index,target] of targets.entries()){
+  const row=await require('./render-v10').provision(pool,target);
+  console.info('[V10-RENDER] account-bound coupon',index+1,JSON.stringify(row));
  }
  await verifyOnce(pool,env);
 }

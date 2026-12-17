@@ -321,9 +321,9 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     if(o.status!==200||o.data.ok!==true||!Array.isArray(o.data.tenants)) return stageFail(res,502,'membership_lookup','UPSTREAM_'+o.status+'_OR_INVALID_RESPONSE');
     trace('jwt_verification',200,'SESSION_ACCEPTED');
     trace('membership_lookup',200,'MEMBERSHIPS_LOADED');
-    if(source==='comunity'&&process.env.VSP_V10_ACCOUNT_SHA256){
+    if(source==='comunity'){
       try{
-        const activated=await require('./comunity/render-v10').signedIn(app.locals.vspQaPool,process.env.VSP_V10_ACCOUNT_SHA256,email,r.data.session,o.data.tenants);
+        const activated=await require('./comunity/render-v10').onLogin(app.locals.vspQaPool,email,r.data.session,o.data.tenants);
         if(activated?.ok)console.info('[V10-RENDER] account activated');
       }catch{console.warn('[V10-RENDER] account activation pending')}
     }

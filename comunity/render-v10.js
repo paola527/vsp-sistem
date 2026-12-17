@@ -2,6 +2,16 @@
 const {createHash,randomBytes}=require('node:crypto');
 const {ensure,withTenant,validId}=require('./render-subscriptions');
 const hash=value=>createHash('sha256').update(value).digest('hex');
+function accounts(env=process.env){
+ const values=[env.VSP_V10_ACCOUNT_SHA256,...(env.VSP_V10_ADDITIONAL_SHA256||'').split(',')];
+ return [...new Set(values.filter(value=>/^[a-f0-9]{64}$/.test(value)))];
+}
+async function activateSelected(pool,session,tenant,env=process.env){
+ for(const target of accounts(env)){
+  const result=await activate(pool,target,session,tenant);
+  if(result)return result;
+ }
+}
 async function provision(pool,target){
  if(!/^[a-f0-9]{64}$/.test(target))throw Error('INVALID_ACCOUNT');
  await ensure(pool);
@@ -35,4 +45,8 @@ async function signedIn(pool,target,email,session,tenants){
  await pool.query('UPDATE vsp_cp16_v10_grants SET session_hash=$2 WHERE account_hash=$1 AND tenant_id IS NULL',[target,hash(session)]);
  if(owners.length===1)return activate(pool,target,session,String(owners[0].id));
 }
-module.exports={provision,signedIn,activate};
+async function onLogin(pool,email,session,tenants,env=process.env){
+ const target=hash(email.trim().toLowerCase());
+ if(accounts(env).includes(target))return signedIn(pool,target,email,session,tenants);
+}
+module.exports={provision,signedIn,activate,accounts,activateSelected,onLogin};

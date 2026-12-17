@@ -86,8 +86,8 @@
     const pool=app.locals.vspQaPool;
     await subscriptions.ensure(pool);
     if(req.method==='POST')await pool.query('INSERT INTO vsp_cp16_plan_requests(tenant_id,capacity) VALUES($1,$2) ON CONFLICT(tenant_id) DO UPDATE SET capacity=EXCLUDED.capacity,requested_at=now()',[tenantId,capacity]);
-    if(capacity===10&&req.method==='POST'&&process.env.VSP_V10_ACCOUNT_SHA256)
-     await require('./render-v10').activate(pool,process.env.VSP_V10_ACCOUNT_SHA256,parse(req).session,tenantId);
+    if(capacity===10&&req.method==='POST')
+     await require('./render-v10').activateSelected(pool,parse(req).session,tenantId);
     const result=await pool.query('SELECT capacity FROM vsp_cp16_plan_requests WHERE tenant_id=$1',[tenantId]);
     return res.set('Cache-Control','no-store').json({ok:true,requestedCapacity:result.rows[0]?.capacity??null,grantsCapacity:false,charges:false});
    }catch{return fail(res,503,'PLAN_REQUEST_UNAVAILABLE')}
