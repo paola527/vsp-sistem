@@ -1,6 +1,10 @@
 import {splitStyledIdea} from './design.mjs';
 export {bindDesign,formatFor,kitFields,toolsRow,shareImage,stopVoice} from './design.mjs';
 const messages={
+  FRUIT_INSUFFICIENT:'Créditos de prueba insuficientes. Actualiza tu saldo.',
+  FRUIT_QUOTE_REQUIRED:'Consulta el saldo y confirma el costo antes de continuar.',
+  FRUIT_STORE_OFFLINE:'El cobro de prueba no está configurado.',
+  PAYMENT_UNCONFIRMED:'Pago sin confirmar. Consulta el saldo antes de volver a pagar.',
   FRUIT_BUSY:'Ya hay un montaje activo. Vuelve a intentar en unos minutos.',
   INVALID_SCRIPT:'Revisa el orden de escenas, personajes, tiempos e indicaciones del guion.',
   FRUIT_JOB_NOT_FOUND:'No se encontró la tarea. Actualiza primero la galería.',
@@ -65,6 +69,7 @@ export function studioClient(tenant,brandId,business){
   videoConfig:()=>send('video/config'),
   videoStart:({requestId,creationId,prompt,aspectRatio})=>send('video',{requestId,creationId,prompt,aspectRatio}),
   videoState:requestId=>send('video/'+encodeURIComponent(requestId)),
+  fruitWallet:(action,cents)=>send('frutanovelas/credits',{action,cents}),
   fruit:body=>send('frutanovelas',body),
   fruitStatus:id=>send('frutanovelas/'+encodeURIComponent(id)),
   gallery:()=>send('gallery'),

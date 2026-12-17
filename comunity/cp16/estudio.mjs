@@ -110,6 +110,10 @@ function fruitPanel(s){
  const videos=s.items.filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
  return `<details data-fruit-panel ${f.open?'open':''}><summary>Frutanovelas</summary>
   <div class="stack">
+  ${action('fruit-balance','Consultar saldo de créditos','RefreshCw',{disabled:busy})}
+  ${f.wallet?.enabled?`<strong role="status">Prueba · ${f.wallet.available} créditos disponibles · 1 por cada 5 s o fracción</strong>
+   ${action('fruit-buy',(f.wallet.pending?'Continuar':'Comprar')+' · '+f.wallet.price.units+' créditos por $'+(f.wallet.price.cents/100).toFixed(2)+' MXN de prueba','Video',{disabled:busy})}
+   <small>Sin cargos reales. Al volver de Stripe, consulta el saldo para confirmar el pago de prueba.</small>`:f.wallet?'<small>Modo de prueba sin cobros.</small>':''}
   <p>Escribe una línea por escena. Manzana y Pera se alternan cada 3 segundos. También puedes pegar un guion JSON original.</p>
   <label>Título<input data-fruit="title" maxlength="120" value="${esc(f.title)}" ${locked}></label>
   <label>Formato<select data-fruit="ratio" ${locked}>${['9:16','16:9','1:1','3:4','4:3'].map(r=>`<option ${r===f.ratio?'selected':''}>${r}</option>`).join('')}</select></label>
@@ -120,7 +124,7 @@ function fruitPanel(s){
    ${f.summary.seconds>120||f.summary.scenes>30?'<small>Para exportar, divide el guion en episodios de hasta 30 escenas y 120 segundos.</small>':
     f.script.scenes.map((v,i)=>`<label>Escena ${i+1} · ${esc(v.duration)} · ${esc(String(v.caption??v.beat??'').slice(0,60))}
      <select data-fruit-clip="${i}" ${locked}><option value="">Manzana y Pera</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
-    action('fruit-create',f.requestId?'Consultar video':'Crear MP4 y guardar en Galería','Video',{disabled:busy,primary:true})}` :''}
+    action('fruit-create',f.requestId?'Consultar video':'Crear MP4 y guardar en Galería'+(f.wallet?.enabled?' · '+Math.ceil(f.summary.seconds/5)+' créditos de prueba':''),'Video',{disabled:busy,primary:true})}` :''}
   </div></details>`;
 }
 function fruitScript(f){
@@ -353,6 +357,13 @@ export function bindEstudio(root,s,ctx) {
       input.onchange=()=>{f.clips[input.dataset.fruitClip]=input.value||null;f.requestId=null};
     });
   }
+  const walletTask=buy=>task('Consultando créditos…',async()=>{
+    const f=d.fruit;f.open=true;
+    const wallet=await api.fruitWallet(buy?'buy':'balance',f.wallet?.price?.cents);
+    if(!current())return;
+    f.wallet=wallet;
+    if(buy&&wallet.url&&new URL(wallet.url).origin==='https://checkout.stripe.com')location.assign(wallet.url);
+  });
   const fruitTask=create=>{
     const f=d.fruit;
     f.open=true;
@@ -360,7 +371,8 @@ export function bindEstudio(root,s,ctx) {
       if(!create){
         const script=fruitScript(f);
         const {summary}=await api.fruit({action:'validate',script});
-        if(same())Object.assign(f,{script,summary,clips:script.scenes.map(()=>null),requestId:null});
+        const wallet=await api.fruitWallet('balance').catch(()=>null);
+        if(same())Object.assign(f,{wallet,script,summary,clips:script.scenes.map(()=>null),requestId:null});
         return;
       }
       if(!f.summary)return;
@@ -368,13 +380,13 @@ export function bindEstudio(root,s,ctx) {
       f.requestId??=crypto.randomUUID();
       let job;
       try{
-        job=retry?await api.fruitStatus(f.requestId):await api.fruit({action:'render',script:f.script,clips:f.clips,requestId:f.requestId});
+        job=retry?await api.fruitStatus(f.requestId):await api.fruit({action:'render',credits:f.wallet?.enabled?Math.ceil(f.summary.seconds/5):undefined,script:f.script,clips:f.clips,requestId:f.requestId});
         for(let i=0;i<155&&job.state==='processing';i++){
           await new Promise(resolve=>setTimeout(resolve,3000));
           if(!current())return;
           job=await api.fruitStatus(f.requestId);
         }
-      }catch(e){if([400,403,404,429].includes(e.status))f.requestId=null;throw e}
+      }catch(e){if([400,402,403,404,409,429,503].includes(e.status))f.requestId=null;throw e}
       if(!current())return;
       if(job.state==='processing')return ctx.notice('El montaje continúa. Consulta el video en unos minutos.');
       f.requestId=null;
@@ -382,6 +394,7 @@ export function bindEstudio(root,s,ctx) {
         const errors={INVALID_CLIP:'Usa MP4 H.264 de hasta 1080p que cubran la duración de cada escena.',CLIP_UNAVAILABLE:'Selecciona un MP4 disponible en este negocio.',CLIPS_TOO_LARGE:'Reduce el peso total de los clips.',OUTPUT_TOO_LARGE:'El video supera 10 MB. Divide el episodio.',SAVE_FAILED:'No se pudo confirmar el guardado. Actualiza la galería.'};
         throw Error(errors[job.code]||'No se pudo terminar el montaje. Se conserva tu guion.');
       }
+      f.wallet=null;f.summary=null;
       await reload();
       if(!current())return;
       const {item}=await api.source(job.mediaId);
@@ -429,6 +442,8 @@ export function bindEstudio(root,s,ctx) {
       if(d.busy||d.working||!current())return;
       const id=button.dataset.studio;
       switch(id){
+        case 'fruit-balance':return walletTask(false);
+        case 'fruit-buy':return walletTask(true);
         case 'fruit-check': return fruitTask(false);
         case 'fruit-create': return fruitTask(true);
         case 'download':{

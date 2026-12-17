@@ -39,16 +39,45 @@ async function main(){
   }
   throw Error('timeout')
  }
+ const c=require('./credits'),scope={tenantId:'1',brandId:'3',businessKey:'telegram:1'};
+ const price=c.pricing({VSP_FRUTA_TEST_COST_CENTS:'100',VSP_FRUTA_TEST_MARKUP_PERCENT:'10'});
+ assert.equal(price.cents,1100);
+ let session;
+ const stripe=async(path,body)=>{
+  if(body)session={id:'cs_test_abc',livemode:false,metadata:{fruta_order:body.get('metadata[fruta_order]')},client_reference_id:body.get('client_reference_id'),currency:'mxn',amount_total:1100,mode:'payment',status:'open',payment_status:'unpaid',url:'https://checkout.stripe.com/test'};
+  return session;
+ };
+ const wallet=(action='balance')=>c.purchase({pool,scope,price,stripe,action});
+ assert.equal((await wallet('buy')).available,0);
+ assert.equal(await c.reserve(pool,scope,crypto.randomUUID(),1),false);
+ Object.assign(session,{status:'complete',payment_status:'paid',amount_total:10,payment_intent:'pi_demo'});
+ await assert.rejects(wallet(),/PAYMENT_MISMATCH/);
+ session.amount_total=1100;
+ assert.equal((await wallet()).available,10);
+ assert.equal((await wallet()).available,10);
+ assert.equal(await c.reserve(pool,{...scope,businessKey:'telegram:2'},crypto.randomUUID(),1),false);
+ const hold=crypto.randomUUID();
+ assert.equal(await c.reserve(pool,scope,hold,46),true);
+ assert.equal(await c.reserve(pool,scope,crypto.randomUUID(),1),false);
+ assert.equal(await c.ledger(pool,scope,db=>c.settle(db,scope,hold,false)),true);
+ assert.equal((await wallet()).available,10);
+ process.env.VSP_FRUTA_TEST_CREDITS='true';
+ payload.credits=1;
+ await req(route,{...payload,credits:0},'1','1',409);
+ console.log('Test payment, replay, amount mismatch, cross-business, hold and release passed');
  const first=await run(payload);console.log(first);assert.equal(first.state,'saved');
  const url='gallery/'+first.mediaId;
  await req(url,null,'2','1',404);await req(url,null,'1','2',404);
  assert.equal((await req('gallery')).items.length,1);
  assert.equal((await req('gallery',null,'2')).items.length,0);
  const fromClip={...payload,clips:[first.mediaId],requestId:crypto.randomUUID()};
- assert.equal((await run(fromClip,'2')).code,'CLIP_UNAVAILABLE');
+ await req(route,fromClip,'2','1',402);
+ assert.equal((await run({...fromClip,requestId:crypto.randomUUID(),clips:['8000000000000099']})).code,'CLIP_UNAVAILABLE');
+ assert.equal((await wallet()).available,9);
  const second=await run({...fromClip,requestId:crypto.randomUUID()});console.log(second);assert.equal(second.state,'saved');
  assert.equal((await req('gallery')).items.length,2);
  assert.match((await req('gallery/'+second.mediaId)).item.url,/^data:video\/mp4;base64,/);
+ assert.equal((await wallet()).available,8);
  console.log('PASS');
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e);process.exit(1)});

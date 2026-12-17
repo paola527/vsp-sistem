@@ -43,6 +43,7 @@ async function execute(pool,b){
    const hash=digest([op,brandId,key,title,url,b.motion,aspectRatio]);
    const saved=await prior();
    if(saved&&saved.input_hash!==hash)return fail(409,'REQUEST_CONFLICT');
+   if(b.fruitDebit===true&&(saved||!await require('./fruta/credits').settle(db,b,requestId,true)))return fail(409,'HOLD_NOT_VALID');
    const record=saved||await one(`INSERT INTO vsp_cp16_media
     (tenant_id,brand_id,business_key,request_id,input_hash,kind,idea,media_url,aspect_ratio,motion,approved_at,saved_at)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now()) RETURNING id::text`,

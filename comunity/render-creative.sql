@@ -71,3 +71,15 @@ CREATE TABLE IF NOT EXISTS vsp_cp16_v10_grants (
  total_mxn integer NOT NULL DEFAULT 0 CHECK(total_mxn=0),
  session_hash text, tenant_id text UNIQUE REFERENCES vsp_cp16_subscriptions(tenant_id)
 );
+
+-- Sandbox only. A hold becomes a debit in the transaction inserting the MP4.
+CREATE TABLE IF NOT EXISTS vsp_fruta_test_credits (
+ tenant_id text NOT NULL, brand_id text NOT NULL,business_key text NOT NULL,
+ id uuid PRIMARY KEY, session_id text UNIQUE,intent text UNIQUE,
+ state text NOT NULL,delta integer NOT NULL,cents integer,expires timestamptz,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ CHECK ((delta>0 AND cents IS NOT NULL AND cents>0 AND state IN ('pending','paid','expired'))
+     OR (delta<0 AND expires IS NOT NULL AND state IN ('held','spent','released'))),
+ CHECK (state<>'paid' OR (intent IS NOT NULL AND session_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS vsp_fruta_test_pending ON vsp_fruta_test_credits(tenant_id,brand_id,business_key) WHERE state='pending';

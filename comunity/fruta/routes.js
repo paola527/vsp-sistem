@@ -1,4 +1,5 @@
 'use strict';
+const credits=require('./credits');
 const {validateScript}=require('../frutanovelas-offline');
 const {isLocal}=require('../render-flyers');
 const {createHash}=require('node:crypto');
@@ -17,7 +18,7 @@ function render(dir){
   worker.once('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(Error(code===22?'INVALID_CLIP':'RENDER_FAILED'))});
  });
 }
-async function produce({script,clips,summary,scope,requestId,media,run}){
+async function produce({script,clips,summary,scope,requestId,media,run,metered}){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-fruta-'));
  try{
   const dest=path.join(dir,'bundle');
@@ -48,7 +49,7 @@ async function produce({script,clips,summary,scope,requestId,media,run}){
   const file=path.join(dir,'out.mp4'),size=(await fs.stat(file)).size;
   if(!size||size>10400000)throw Error('OUTPUT_TOO_LARGE');
   const url='data:video/mp4;base64,'+await fs.readFile(file,'base64');
-  const saved=await media({...scope,operation:'cp16_save',name:String(script.metadata.title||'Frutanovela').slice(0,120),aspectRatio,requestId,url});
+  const saved=await media({...scope,operation:'cp16_save',fruitDebit:metered,name:String(script.metadata.title||'Frutanovela').slice(0,120),aspectRatio,requestId,url});
   if(saved.status!==200||!saved.data?.item?.id)throw Error('SAVE_FAILED');
   return saved.data.item.id;
  }finally{await fs.rm(dir,{recursive:true,force:true})}
@@ -60,6 +61,7 @@ function mount({app,cp16,guard,stageFail,run=render}){
  const key=(scope,id)=>JSON.stringify([scope.tenantId,scope.businessKey,scope.brandId,id]);
  const fail=(res,status,code)=>stageFail(res,status,'frutanovelas',code);
  const reply=(res,data)=>res.set('Cache-Control','no-store').json({ok:true,...data});
+ credits.mount({app,cp16,guard,base,reply,fail});
  app.post(base,...cp16.guard,guard,async(req,res)=>{
   const {script,clips=[],requestId,action}=req.body||{};
   if(!['validate','render'].includes(action)||!Array.isArray(script?.scenes)||!Array.isArray(clips))return fail(res,400,'INVALID_SCRIPT');
@@ -86,11 +88,23 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(summary.seconds>120||summary.scenes>30){
    busy=false;return fail(res,400,'FRUIT_LIMIT');
   }
+  const metered=credits.enabled();
+  if(metered){
+   try{
+    if(req.body.credits!==credits.charge(summary.seconds)){
+     busy=false;return fail(res,409,'FRUIT_QUOTE_REQUIRED');
+    }
+    if(!await credits.reserve(app.locals.vspQaPool,req.flyer,requestId,summary.seconds)){
+     busy=false;return fail(res,402,'FRUIT_INSUFFICIENT');
+    }
+   }catch{busy=false;return fail(res,503,'FRUIT_STORE_OFFLINE')}
+  }
   const job={hash,result:{state:'processing',summary}};
   jobs.set(id,job);
-  produce({script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
+  produce({metered,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
    .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
-   .catch(e=>{
+   .catch(async e=>{
+    if(metered)await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false)).catch(()=>{});
     const known=['INVALID_CLIP','CLIP_UNAVAILABLE','CLIPS_TOO_LARGE','OUTPUT_TOO_LARGE','SAVE_FAILED'];
     job.result={state:'failed',code:known.includes(e.message)?e.message:'RENDER_FAILED'};
     console.warn('[frutanovelas]',job.result.code);
