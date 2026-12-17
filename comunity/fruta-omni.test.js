@@ -35,7 +35,7 @@ test('The commercial quote covers margin and fees and requires all inputs',()=>{
 });
 test('Ordinary accounts lack the Google balance controls by default',async()=>{
  const {estudio}=await import('./cp16/estudio.mjs');
- const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'gallery'};
+ const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'ads'};
  estudio(s);
  Object.assign(s.studio.fruit,{summary:{scenes:1,seconds:3,frames:90},script:{metadata:{aspect_ratio:'9:16'},scenes:[{duration:'3s'}]}});
  assert.doesNotMatch(estudio(s),/fruit-direct|fruit-ring/);
@@ -52,9 +52,9 @@ test('Three dialogue lines request one 9s video without retries',async()=>{
  assert.equal(calls,1);
  await assert.rejects(scene('x','mock',null,12),/OMNI_INPUT/);
 });
-test('Gallery separates Google billing from VSP credits and accepts plain dialogue',async()=>{
+test('Advertising separates Google billing from VSP credits and accepts plain dialogue',async()=>{
  const {estudio}=await import('./cp16/estudio.mjs');
- const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'gallery'};
+ const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'ads'};
  assert.doesNotMatch(estudio(s),/aistudio.google.com|JSON/);
  s.providerAdmin=true;
  s.studio.fruit.wallet={enabled:false};
@@ -86,7 +86,7 @@ test('A scoped owner can use Gemini without global admin or cross-tenant access'
  for(const patch of [{source:'qa'},{roleAuthority:null},{viewerId:'124'},{tenants:[{id:'45',role:'admin'}]}])
   assert.equal(eligible({...session,...patch},'45',env),false);
  const {estudio,fruitScript}=await import('./cp16/estudio.mjs');
- const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner',fruitDirect:true},screen:'gallery'};
+ const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner',fruitDirect:true},screen:'ads'};
  estudio(s);
  const f=s.studio.fruit;
  f.visual='Pizza y tenedor';f.script=fruitScript(f);f.summary={seconds:9,scenes:3,frames:270};
