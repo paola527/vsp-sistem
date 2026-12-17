@@ -236,3 +236,6 @@ test('Landing guest: three real PostgreSQL reservations, safe retries, isolated 
  assert.equal((await pool.query("SELECT count(*)::int n FROM comunity_flyer_receipts WHERE motion='reveal'")).rows[0].n,1);
  assert.equal((await pool.query("SELECT sum(credits) balance FROM comunity_tenants")).rows[0].balance,'12');
 });
+
+// Run the new Render authority through the same isolated PostgreSQL 16 CI job.
+require("./render-creative.ci");

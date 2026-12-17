@@ -2,22 +2,24 @@
 const {prepare,stamp}=require('./flyer-media');
 const numeric=/^[1-9]\d{0,18}$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter}){
+function mountFlyers({app,base,authenticate,access,cp16,creative,stageFail,hasBrand,geminiRouter}){
  const send=(res,data)=>res.set('Cache-Control','no-store').json(data);
  const reject=(res,r)=>stageFail(res,[400,401,403,404,409,429,503].includes(r.status)?r.status:502,
    'creative',r.data?.code||'UPSTREAM_'+r.status);
  const forward=async(req,res,operation,extra={})=>{
-  const result=await call('comunity',{operation,...req.flyer,...extra});
+  const result=await creative(req,{operation,...req.flyer,...extra});
   return result.status===200&&result.data?.ok?send(res,result.data):reject(res,result);
  };
  const guard=(req,res,next)=>{
   if(req.vspSession.source!=='comunity')return stageFail(res,403,'creative','LIVE_SOURCE_REQUIRED');
+  const tenant=req.vspSession.tenants.find(t=>String(t.id)===req.params.tenantId);
+  if(!['owner','admin'].includes(tenant?.role))return stageFail(res,403,'creative','TENANT_FORBIDDEN');
   const active=req.cp16?.business;
   const brandId=active?.brandId||req.body?.brandId||req.query.brandId;
   if((brandId!==undefined&&(typeof brandId!=='string'||!numeric.test(brandId)||!hasBrand(req,brandId)))||
     (active&&req.body?.brandId&&String(req.body.brandId)!==String(active.brandId)))
    return stageFail(res,403,'creative','BRAND_FORBIDDEN');
-  req.flyer={session:parse(req).session,tenantId:req.params.tenantId,brandId:brandId?String(brandId):undefined,businessKey:active?.key};
+  req.flyer={tenantId:req.params.tenantId,brandId:brandId?String(brandId):undefined,businessKey:active?.key};
   next();
  };
  async function setStyle(req,res){
@@ -35,29 +37,15 @@ function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,has
   if(!req.flyer.brandId||!idea||idea.length>2000||!['1:1','4:5','9:16','16:9'].includes(aspectRatio)||
     typeof requestId!=='string'||!uuid.test(requestId)||(parentId!=null&&(typeof parentId!=='string'||!numeric.test(parentId))))
    return stageFail(res,400,'creative','INVALID_FLYER_INPUT');
-  const input={...req.flyer,requestId,idea,aspectRatio,parentId};
+  const input={...req.flyer,requestId,idea,aspectRatio,parentId,regenerate:b.regenerate===true,
+   mode:['style_transform','fresh_regeneration'].includes(b.mode)?b.mode:undefined};
   let photo;
   try{
    if(b.photo!==undefined){const prepared=await prepare(b.photo);photo=prepared.url;input.photoHash=prepared.hash}
   }catch{return stageFail(res,400,'creative','INVALID_PHOTO')}
-  const lookup=await call('comunity',{operation:'flyer_lookup',...input});
-  if(lookup.status!==200||!lookup.data?.ok)return reject(res,lookup);
-  if(lookup.data.found)return send(res,{...lookup.data,requestId,replayed:true});
-  if(lookup.data.found!==false||!Number.isInteger(lookup.data.quota?.remaining)||lookup.data.quota.remaining<1)
-   return stageFail(res,409,'creative','SUBSCRIPTION_UNCONFIRMED');
-  let image;
-  try{
-   const {sourceImage,kit}=lookup.data;
-   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage:b.regenerate===true||b.mode==='style_transform'?undefined:sourceImage,photo,mode:b.mode});
-   image=await stamp(image,kit?.logo);
-  }catch(e){
-   await call('comunity',{operation:'flyer_release',...input});
-   return stageFail(res,[400,429,503].includes(e?.status)?e.status:502,'creative_provider','IMAGE_GENERATION_FAILED');
-  }
-  const imageUrl='data:'+image.mimeType+';base64,'+image.base64;
-  const result=await call('comunity',{operation:'flyer_commit',...input,imageUrl});
-  if(result.status!==200||!result.data?.ok)return reject(res,result);
-  return send(res,{...result.data,imageUrl,requestId,optimizer:image.optimizer});
+  const result=await generateWithPlan(payload=>creative(req,payload),geminiRouter,input,photo);
+  if(result.data?.code==='IMAGE_GENERATION_FAILED')return stageFail(res,result.status,'creative_provider',result.data.code);
+  return result.status===200&&result.data?.ok?send(res,result.data):reject(res,result);
  }
  for(const [prefix,middleware] of [[base,[authenticate,access]],[cp16.route,cp16.guard]]){
   const path=prefix+'/creative/flyer';
@@ -83,4 +71,33 @@ function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,has
   return forward(req,res,'cp16_save',{mode:'import',name,url,requestId});
  });
 }
-module.exports={mountFlyers};
+// The same provider path runs in the authenticated HTTP route and the isolated deployment check.
+async function generateWithPlan(store,geminiRouter,input,photo){
+  const {requestId,idea,aspectRatio}=input;
+  const lookup=await store({operation:'flyer_lookup',...input});
+  if(lookup.status!==200||!lookup.data?.ok)return lookup;
+  if(lookup.data.found)return {status:200,data:{...lookup.data,requestId,replayed:true}};
+  if(lookup.data.found!==false||!Number.isInteger(lookup.data.quota?.remaining)||lookup.data.quota.remaining<1)
+   return {status:409,data:{ok:false,code:'SUBSCRIPTION_UNCONFIRMED'}};
+  input={...input,leaseId:lookup.data.leaseId};
+  let image;
+  try{
+   const {sourceImage,kit}=lookup.data;
+   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage:input.regenerate||input.mode==='style_transform'?undefined:sourceImage,photo,mode:input.mode});
+   image=await stamp(image,kit?.logo);
+   await require('./flyer-media').verifyImage(image);
+  }catch(e){
+   await store({operation:'flyer_release',...input});
+   const providerError=/^IMAGE_PROVIDER_HTTP_\d{3}$/.test(e?.message)?e.message:'IMAGE_GENERATION_FAILED';
+   console.warn('[render-flyer]',providerError);
+   return {status:[400,429,503].includes(e?.status)?e.status:502,data:{ok:false,code:'IMAGE_GENERATION_FAILED'}};
+  }
+  const imageUrl='data:'+image.mimeType+';base64,'+image.base64;
+  const result=await store({operation:'flyer_commit',...input,imageUrl});
+  if(result.status!==200||!result.data?.ok){
+   await store({operation:'flyer_release',...input});
+   return result;
+  }
+  return {status:200,data:{...result.data,imageUrl,requestId,optimizer:image.optimizer}};
+}
+module.exports={mountFlyers,generateWithPlan};

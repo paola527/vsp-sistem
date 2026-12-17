@@ -61,7 +61,7 @@ function mountPublicationSchedules({app,cp16,parse,call,stageFail}){
   const invalid=validate(b,business);
   if(invalid)return fail(res,invalid==='CHANNEL_REQUIRED'?403:400,invalid);
   try{
-   // Existing Floot gallery remains the only media authority. Never trust browser URLs or IDs alone.
+   // Resolve the saved item from its server-side gallery. Never trust browser URLs or IDs alone.
    const source=await call('comunity',{operation:'cp16_source',session:parse(req).session,tenantId:req.cp16.tenantId,brandId:business.brandId,businessKey:business.key,mediaId:b.mediaId});
    if(source.status!==200||source.data?.ok!==true)return fail(res,[403,404].includes(source.status)?source.status:503,'MEDIA_UNAVAILABLE');
    const item=source.data.item;

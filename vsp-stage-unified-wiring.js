@@ -101,6 +101,10 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     comunity: 'https://7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app'
   };
   async function call(source, body) {
+    if(source==='comunity'&&body.operation==='cp16_source'&&isLocal(body.mediaId)){
+      const {tenantId,brandId,businessKey,mediaId}=body;
+      return app.locals.renderFlyer({operation:'cp16_source',tenantId,brandId:String(brandId),businessKey,mediaId});
+    }
     const secret = process.env.VSP_SOCIAL_BRIDGE_SECRET || '';
     if (secret.length < 32) return {status:503,data:{ok:false}};
     try {
@@ -111,6 +115,23 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       return {status:r.status,data:await r.json()};
     } catch { return {status:502,data:{ok:false}}; }
   }
+  // Only pre-migration published/saved media remain readable through the legacy gallery.
+  // No subscription, draft validation or generation request is forwarded to that store.
+  const {renderFlyer,isLocal}=require('./comunity/render-flyers');
+  app.locals.renderFlyer=payload=>renderFlyer(app.locals.vspQaPool,payload);
+  const creative=async(req,payload)=>{
+    const {operation,mediaId}=payload;
+    const legacy=()=>call('comunity',{...payload,session:parse(req).session});
+    if(operation==='cp16_source'&&!isLocal(mediaId))return legacy();
+    const local=await app.locals.renderFlyer(payload);
+    if(local.status!==200||!['cp16_gallery','flyer_gallery'].includes(operation))return local;
+    const field=operation==='cp16_gallery'?'items':'creations';
+    const previous=await legacy();
+    if(previous.status===200&&previous.data?.ok&&Array.isArray(previous.data[field]))
+      local.data[field].push(...previous.data[field]);
+    else local.data.historyUnavailable=true;
+    return local;
+  };
   const trace = (stage, status, code) => console.info(JSON.stringify({event:'vsp_auth_stage',stage,status,code}));
   const stageFail = (res,status,stage,code) => {
     trace(stage,status,code);
@@ -334,14 +355,18 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   });
   app.get('/api/comunity/tenants',authenticate,(req,res)=>res.json({ok:true,tenants:req.vspSession.tenants,...(req.vspSession.viewer?{viewer:req.vspSession.viewer}:{})}));
   for(const key of ['brands','pages','creations']) {
-    app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,(req,res)=>{
-      if(key==='creations'&&req.vspSession.source==='comunity')return forward(req,res,'flyer_gallery',{tenantId:req.params.tenantId});
+    app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,async(req,res)=>{
+      if(key==='creations'&&req.vspSession.source==='comunity'){
+        const result=await creative(req,{operation:'flyer_gallery',tenantId:req.params.tenantId});
+        if(result.status!==200)return stageFail(res,503,'creative','CREATIVE_STORAGE_UNAVAILABLE');
+        return res.set('Cache-Control','no-store').json(result.data);
+      }
       const t=req.vspSession.tenants.find(x=>String(x.id)===req.params.tenantId);
       const arr=Array.isArray(t[key])?t[key]:[];
       return res.set('Cache-Control','no-store').json({ok:true,[key]:key==='pages'?arr.map(p=>({fb_page_id:p.fbPageId,page_name:p.pageName,brand_id:p.brandId})):key==='creations'?arr.map(c=>({id:String(c.id),brand_id:c.brandId,idea:c.idea,fb_caption:c.fbCaption,fb_status:c.fbStatus,fb_page_id:c.fbPageId||null,image_url:c.imageUrl||null,cloned_from:c.clonedFrom})):arr});
     });
   }
-  // Floot is the source of truth for numeric tenant IDs; Render SQL never receives those IDs.
+  // Tenant IDs must come from authenticated membership, never from a posted subscription.
   const base='/api/comunity/tenants/:tenantId';
   // Authenticated tenant-scoped STAGE calendar. Floot business records remain untouched.
   app.use(base+'/calendar',authenticate,access,require('./comunity/stage-calendar').createStageCalendarRouter(app.locals.vspQaPool));
@@ -601,7 +626,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   };
   const cp16=require('./comunity/cp16-context').mount({app,base,authenticate,access,parse,call,registry:loadRegistry,stageFail,origin:metaOrigin});
    require('./comunity/stage-video').attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,cp16});
-  require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,hasBrand,geminiRouter});
+  require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,creative,stageFail,hasBrand,geminiRouter});
   require('./comunity/stage-publication-schedules').mountPublicationSchedules({app,cp16,parse,call,stageFail});
   require('./comunity/stage-publication-immediate').mount({app,cp16,parse,call,stageFail,unseal,seal,config:()=>creatorConfig()});
   require('./comunity/stage-tiktok-posting').mount({app,cp16,unseal,stageFail});
@@ -646,7 +671,8 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
 
   app.post(cp16.route+'/agents/:platform/:accountId/simulate',...cp16.guard,(req,res)=>cp16Agent(req,res,true));
 
-  require('./comunity/stage-guest-flyers').mountGuestFlyers({app,pool:app.locals.vspQaPool,geminiRouter,authenticate,parse,call});
+  require('./comunity/stage-guest-flyers').mountGuestFlyers({app,pool:app.locals.vspQaPool,geminiRouter,authenticate,parse,
+    call:(_source,{session,...payload})=>app.locals.renderFlyer(payload)});
   const creator=require('./comunity/stage-page-creator');
   const checks=require('./comunity/stage-meta-checks');
   const creatorConfig=()=>({appId:process.env.META_APP_ID,appSecret:process.env.META_APP_SECRET,version:metaVersion()});

@@ -59,7 +59,7 @@ function createStageApp() {
   // CP-UI-16 is opt-in. Preserve the frozen entry point, including existing callbacks.
   app.get('/cp-ui-16/prices.mjs',(_req,res)=>res
     .set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
-    .type('application/javascript').sendFile(path.join(__dirname,'floot-comunity','helpers','comunityCp16Prices.tsx')));
+    .type('application/javascript').sendFile(path.join(__dirname,'comunity','cp16','prices.mjs')));
   const cpRoot=path.join(__dirname,'comunity','cp16');
   app.get(['/cp-ui-16','/cp-ui-16/:file'],(req,res)=>{
     const file=req.params.file||'index.html';
@@ -150,7 +150,12 @@ async function checkCreativeModels(){
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const app = createStageApp();
-  app.listen(port, () => { console.log(`STAGE listening on ${port}`); void checkCreativeModels(); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe(); });
+  app.listen(port, () => {
+    console.log(`STAGE listening on ${port}`);
+    if(app.locals.vspQaPool)require('./comunity/render-creative-check').start(app.locals.vspQaPool)
+      .catch(e=>console.error('[V10-RENDER] failed',e.code||'STORAGE_NOT_READY'));
+    void checkCreativeModels(); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe();
+  });
 }
 
 module.exports = { createStageApp };

@@ -13,7 +13,8 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
  const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
  const red=await sharp({create:{width:120,height:60,channels:4,background:'#e91b23'}}).png().toBuffer();
  const logo='data:image/png;base64,'+red.toString('base64');
- const server=createStageApp().listen(0,'127.0.0.1');
+ const app=createStageApp();
+ const server=app.listen(0,'127.0.0.1');
  t.after(()=>{server.close();global.fetch=original;keys.forEach((k,i)=>old[i]===undefined?delete process.env[k]:process.env[k]=old[i])});
  await new Promise(r=>server.once('listening',r));
  const quota={plan:'V1',remaining:2,limit:2};
@@ -32,6 +33,14 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
   assert.match(url,/\.sandbox\.floot\.app\/_api\/comunity\/stage-auth$/);
   const b=JSON.parse(init.body);
   if(b.operation==='overview')return Response.json({ok:true,tenants:[{id:'1',role:'owner',brands:[{id:'10'}]}]});
+  throw Error('Unexpected remote creative operation');
+ };
+ app.locals.renderFlyer=async b=>{
+  assert.equal(b.session,undefined);
+  const response=await fixture(b);
+  return {status:response.status,data:await response.json()};
+ };
+ function fixture(b){
   steps.push(b.operation);input=b;
   if(b.operation==='flyer_lookup'){
    if(mode==='brand')return Response.json({ok:true,found:false,quota,brandName:'Tienda',kit:{style:'Cálido',color:'#176563',logo}});

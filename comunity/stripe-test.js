@@ -156,4 +156,4 @@ function mountWebhook(app,pool,env=process.env) {
   app.post('/api/comunity/stripe-test/webhook',
     express.raw({type:'application/json',limit:'256kb'}),webhookHandler(pool,env));
 }
-module.exports={config,readinessHandler,checkoutHandler,verifySignature,webhookHandler,mountWebhook,planFor,safeStripeUrl};
+module.exports={stripeRequest,config,readinessHandler,checkoutHandler,verifySignature,webhookHandler,mountWebhook,planFor,safeStripeUrl};

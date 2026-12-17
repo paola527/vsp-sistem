@@ -1,4 +1,5 @@
 'use strict';
+ const subscriptions=require('./render-subscriptions');
  const allowed=['facebook','instagram','tiktok','youtube','telegram','whatsapp'];
  const plans={1:'COMUNITY V1',2:'Standard',3:'COMUNITY V3',5:'COMUNITY V5',8:'COMUNITY V8',10:'COMUNITY V10',unlimited:'Community VSP'};
  const keyOf=a=>a.platform+':'+a.accountId;
@@ -61,6 +62,13 @@
     if(result.error)return fail(res,result.status,result.error);
     const disabled=await disabledKeys(app.locals.vspQaPool,tenantId);
     const context=businessContext({...result,tenant,disabled});
+    await subscriptions.ensure(app.locals.vspQaPool);
+    const plan=await subscriptions.active(app.locals.vspQaPool,tenantId);
+    if(plan){
+     context.plan=plans[plan.capacity];
+     // Preserve any higher, separately assigned page allowance.
+     if(context.limit!=='unlimited')context.limit=Math.max(context.limit||0,plan.capacity);
+    }
     req.cp16={context,tenant,tenantId};
     next();
    }catch{return fail(res,503,'CONTEXT_UNAVAILABLE')}
@@ -76,9 +84,7 @@
    if(req.method==='POST'&&![1,3,5,8,10].includes(capacity))return fail(res,400,'INVALID_PLAN');
    try{
     const pool=app.locals.vspQaPool;
-    await pool.query(`CREATE TABLE IF NOT EXISTS vsp_cp16_plan_requests (
-     tenant_id text PRIMARY KEY, capacity integer NOT NULL CHECK(capacity IN (1,3,5,8,10)),
-     requested_at timestamptz NOT NULL DEFAULT now())`);
+    await subscriptions.ensure(pool);
     if(req.method==='POST')await pool.query('INSERT INTO vsp_cp16_plan_requests(tenant_id,capacity) VALUES($1,$2) ON CONFLICT(tenant_id) DO UPDATE SET capacity=EXCLUDED.capacity,requested_at=now()',[tenantId,capacity]);
     const result=await pool.query('SELECT capacity FROM vsp_cp16_plan_requests WHERE tenant_id=$1',[tenantId]);
     return res.set('Cache-Control','no-store').json({ok:true,requestedCapacity:result.rows[0]?.capacity??null,grantsCapacity:false,charges:false});
@@ -86,7 +92,7 @@
   }
   app.get(route+'/plan-request',authenticate,access,planRequest);
   app.post(route+'/plan-request',authenticate,access,planRequest);
-  // A browser may request a plan. Only the authenticated Floot authority can activate it.
+  // Plan grants, validation, and coupon redemption are local to Render PostgreSQL.
   app.post(route+'/subscription',authenticate,access,async(req,res)=>{
    res.set('Cache-Control','no-store');
    if(req.vspSession.source!=='comunity'||!req.is('application/json')||req.get('origin')!==origin)return fail(res,403,'ORIGIN_INVALID');
@@ -98,25 +104,9 @@
     return fail(res,400,'INVALID_PLAN');
    if(action==='redeem'&&(typeof coupon!=='string'||coupon.length>64))return fail(res,400,'COUPON_UNAVAILABLE');
    try{
-    if(action==='checkout'||action==='redeem'){
-     const q=await app.locals.vspQaPool.query('SELECT capacity FROM vsp_cp16_plan_requests WHERE tenant_id=$1',[tenantId]);
-     if(q.rows[0]?.capacity!==capacity)return fail(res,409,'PLAN_CHANGED');
-    }
-    const r=await call('comunity',{operation:'cp16_subscription',session:parse(req).session,tenantId,capacity,action,
-     ...(action==='redeem'?{coupon}:{})});
-    const d=r.data;
-    if(r.status!==200||!d?.ok)return fail(res,[400,401,403,409,429,503].includes(r.status)?r.status:502,
-     ['TEST_NOT_READY','CHECKOUT_CONFLICT','CHECKOUT_ALREADY_RESERVED','COUPON_UNAVAILABLE','PAYMENT_UNCONFIRMED',
-     'CHECKOUT_REVIEW_REQUIRED','OWNER_CONFIRMATION_REQUIRED'].includes(d?.code)?d.code:'SUBSCRIPTION_UNAVAILABLE');
-    if(d.tenantId!==tenantId||d.capacity!==capacity||d.mode!=='test'||d.currency!=='mxn'||
-      !Number.isSafeInteger(d.amount)||d.amount<=0||!['ready','pending','open','active','different'].includes(d.state)||
-      d.active!==(d.state==='active')||(d.active&&!(d.source==='coupon'&&d.total===0||d.source==='stripe'&&d.total===d.amount)))
-     return fail(res,502,'SUBSCRIPTION_UNCONFIRMED');
-    const url=d.checkoutUrl&&require('./stripe-test').safeStripeUrl(d.checkoutUrl);
-    if(d.checkoutUrl&&(!url||action!=='checkout'||d.state!=='open'))return fail(res,502,'INVALID_CHECKOUT');
-    return res.json({ok:true,tenantId,capacity,mode:'test',state:d.state,active:d.active,currency:d.currency,
-     amount:d.amount,checkoutEnabled:d.checkoutEnabled===true,boundCapacity:d.boundCapacity,renewal:d.renewal===true,
-     ...(url?{checkoutUrl:url}:{}),...(d.active?{source:d.source,total:d.total,expires:d.expires}:{})});
+    const result=await subscriptions.subscribe(app.locals.vspQaPool,tenantId,{action,capacity,coupon});
+    if(!result.ok)return fail(res,result.status,result.code);
+    return res.json(result);
    }catch{return fail(res,503,'SUBSCRIPTION_UNAVAILABLE')}
   });
   app.get(route+'/context',authenticate,access,load,(req,res)=>res.set('Cache-Control','no-store').json(req.cp16.context));

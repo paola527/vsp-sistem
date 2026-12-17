@@ -34,7 +34,13 @@ async function check(action='status'){
   location.assign(data.checkoutUrl);return;
  }
  active=data.active===true&&data.state==='active';
- const free=active&&data.source==='coupon';
+ const free=active&&data.source==='coupon'&&data.total===0;
+ const permanent=free&&data.permanent===true&&capacity===10&&data.expires===null;
+ if(active&&data.source==='coupon'&&(!free||!permanent&&!(Date.parse(data.expires)>Date.now()))) {
+  active=false;throw Error('No se pudo verificar la vigencia del cupón.');
+ }
+ $('discount').querySelector('dt').textContent=permanent?'Cupón permanente':'Cupón · 15 días';
+ if(permanent)$('chosen').textContent='COMUNITY V10 · Gratis para esta cuenta';
  $('step').textContent=active?'Plan activo':data.renewal?'Renovación':'Suscripción';
  $('amount').textContent=money(plan.mxn);
  $('total').textContent=money(free?0:plan.mxn);
@@ -44,9 +50,9 @@ async function check(action='status'){
  show('pay',!active&&data.checkoutEnabled);show('cancel',data.state==='open');
  $('pay').textContent=(data.renewal?'Renovar por ':'Pagar ')+money(plan.mxn)+' · Prueba';
  $('start').disabled=!active;
- $('terms').textContent=active?'Vigente hasta el '+new Date(data.expires).toLocaleString('es-MX')+'. '+(free?'Sin cobro automático. Tu trabajo se conserva al vencer.':'Pago de prueba confirmado.'):
- 'Solo pruebas. El cupón activa 15 días gratis sin tarjeta. El presupuesto publicitario se paga por separado.';
- message(active?(free?'Cupón aplicado · 15 días gratis':'Suscripción de prueba confirmada'):data.renewal?'Tu plan venció. Conservamos tu trabajo. Renueva para continuar.':data.state==='open'?'Pago pendiente. Puedes retomarlo o cancelarlo.':data.checkoutEnabled?'Revisa tu plan antes de continuar.':'Pago de prueba no disponible.');
+ $('terms').textContent=permanent?'Sin vencimiento, tarjeta, cobros ni renovación de pago.':active?'Vigente hasta el '+new Date(data.expires).toLocaleString('es-MX')+'. '+(free?'Sin cobro automático. Tu trabajo se conserva al vencer.':'Pago de prueba confirmado.'):
+ 'Ingresa tu cupón para confirmar su vigencia. El presupuesto publicitario se paga por separado.';
+ message(permanent?'V10 permanente activo · $0 MXN':active?(free?'Cupón aplicado · 15 días gratis':'Suscripción de prueba confirmada'):data.renewal?'Tu plan venció. Conservamos tu trabajo. Renueva para continuar.':data.state==='open'?'Pago pendiente. Puedes retomarlo o cancelarlo.':data.checkoutEnabled?'Revisa tu plan antes de continuar.':'Puedes aplicar tu cupón sin tarjeta.');
  if(active){
   $('coupon').value='';
  }

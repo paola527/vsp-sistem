@@ -37,4 +37,14 @@ async function stamp(image,logo){
  if(bytes.length>9000000)throw Error('IMAGE_TOO_LARGE');
  return {...image,base64:bytes.toString('base64'),mimeType};
 }
-module.exports={prepare,stamp};
+// Fully decode provider bytes before issuing a receipt, including images without a logo.
+async function verifyImage({mimeType,base64}){
+ if(typeof base64!=='string'||base64.length>12000000||base64.length%4)throw Error('INVALID_IMAGE');
+ const bytes=Buffer.from(base64,'base64');
+ const img=sharp(bytes,{limitInputPixels:18000000,failOn:'error'});
+ const {format,width,height,pages}=await img.metadata();
+ if('image/'+format!==mimeType||!width||!height||(pages||1)!==1)throw Error('INVALID_IMAGE');
+ await img.resize(8,8,{fit:'fill'}).raw().toBuffer();
+ return {width,height,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+}
+module.exports={prepare,stamp,verifyImage};

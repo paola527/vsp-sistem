@@ -1,0 +1,234 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {Pool}=require('pg');
+const {randomUUID,randomBytes}=require('node:crypto');
+const {ensure,subscribe,hashCode,issueV10}=require('./render-subscriptions');
+const {renderFlyer}=require('./render-flyers');
+const {generateWithPlan}=require('./stage-flyers');
+const {exercise}=require('./render-creative-check');
+const code=()=>randomBytes(16).toString('hex');
+async function setup(t){
+ const connectionString=process.env.DATABASE_URL;
+ assert.equal(process.env.NODE_ENV,'test');
+ assert.ok(['postgresql://comunity_test:local_ephemeral_ci_only@127.0.0.1:5432/comunity_test',
+  'postgresql://comunity_test@127.0.0.1:5461/postgres'].includes(connectionString));
+ const admin=new Pool({connectionString,max:1}),schema='creative_ci_'+randomUUID().replaceAll('-','');
+ await admin.query('CREATE SCHEMA '+schema);
+ const make=()=>new Pool({connectionString,options:'-c search_path='+schema,max:8});
+ const pool=make(),other=make();
+ t.after(async()=>{await pool.end();await other.end();await admin.query('DROP SCHEMA '+schema+' CASCADE');await admin.end()});
+ await Promise.all([ensure(pool),ensure(other)]);
+ const request=(tenant,capacity=10)=>pool.query('INSERT INTO vsp_cp16_plan_requests(tenant_id,capacity) VALUES($1,$2)',[tenant,capacity]);
+ return {pool,other,request};
+}
+test('Render: V10 grant is permanent, private, charge-free, single-use across competing owners and restarts',async t=>{
+ const {pool,other,request}=await setup(t);
+ const secret=code(),args={action:'redeem',capacity:10,coupon:secret};
+ await issueV10(pool,hashCode(secret));
+ assert.equal((await subscribe(pool,'1',args)).code,'PLAN_CHANGED');
+ await request('1');await request('2');await request('3',5);
+ assert.equal((await subscribe(pool,'1',{...args,coupon:'BAD-CODE'})).code,'COUPON_UNAVAILABLE');
+ assert.equal((await subscribe(pool,'3',{...args,capacity:5})).code,'COUPON_UNAVAILABLE');
+ let contacts=0;
+ const forbidden=async()=>{contacts++;throw Error('Coupon must never invoke payments')};
+ const pair=await Promise.all(['1','2'].map(id=>subscribe(pool,id,args,forbidden)));
+ assert.equal(pair.filter(x=>x.active).length,1);
+ assert.equal(pair.filter(x=>x.code==='COUPON_UNAVAILABLE').length,1);
+ const grant=pair.find(x=>x.active);
+ assert.equal(grant.total,0);assert.equal(grant.expires,null);assert.equal(grant.permanent,true);
+ assert.equal(grant.cardRequired,false);assert.equal(grant.charges,false);
+ assert.equal((await issueV10(other,hashCode(secret))).redeemed,true);
+ for(const action of ['status','checkout','cancel','redeem']){
+  assert.deepEqual(await subscribe(other,grant.tenantId,{...args,action},forbidden),grant);
+ }
+ assert.equal(contacts,0);
+ assert.equal((await subscribe(pool,grant.tenantId,{action:'status',capacity:5})).boundCapacity,10);
+ assert.equal((await pool.query('SELECT * FROM vsp_cp16_subscriptions')).rowCount,1);
+ await assert.rejects(pool.query('UPDATE vsp_cp16_subscriptions SET total_mxn=1'),{code:'23514'});
+ await assert.rejects(pool.query('UPDATE vsp_cp16_subscriptions SET expires_at=now()'),{code:'23514'});
+ const restricted=code();await issueV10(pool,hashCode(restricted),'9');
+ const target=grant.tenantId==='1'?'2':'1';
+ assert.equal((await subscribe(pool,target,{...args,coupon:restricted})).code,'COUPON_UNAVAILABLE');
+ assert.equal((await subscribe(pool,target,{...args,action:'checkout'})).code,'TEST_NOT_READY');
+});
+test('Render: actual PostgreSQL receipt, full image decode, readback and no duplicate provider request',async t=>{
+ const {pool}=await setup(t);
+ let count=0;
+ const bytes=await require('sharp')(randomBytes(512*512*3),{raw:{width:512,height:512,channels:3}}).png().toBuffer();
+ const result=await exercise(pool,{generateFlyerImage:async()=>{
+  count++;return {mimeType:'image/png',base64:bytes.toString('base64')};
+ }});
+ assert.equal(result.bytes,bytes.length);assert.equal(count,1);
+ assert.equal(result.sha256,require('node:crypto').createHash('sha256').update(bytes).digest('hex'));
+});
+test('Render: 15-day trial, brand and business isolation, five revisions, lease fencing, failures and atomic last save',async t=>{
+ const {pool,request}=await setup(t);
+ const secret=code();await request('5',1);
+ await pool.query('INSERT INTO vsp_cp16_coupons(code_hash,capacity) VALUES($1,1)',[hashCode(secret)]);
+ const grant=await subscribe(pool,'5',{action:'redeem',capacity:1,coupon:secret});
+ assert.equal(grant.permanent,false);
+ assert.ok(Math.abs(grant.expires-Date.now()-360*3600000)<10000);
+ const scope={tenantId:'5',brandId:'3',businessKey:'facebook:4'};
+ const run=body=>renderFlyer(pool,{...scope,...body});
+ const op=async(operation,body={})=>(await run({operation,...body})).data;
+ const input=()=>({...scope,idea:'Prueba',aspectRatio:'4:5',requestId:randomUUID()});
+ const b=input(),imageUrl='data:image/png;base64,AAAA';
+ const a=await op('flyer_lookup',b);
+ assert.equal(a.quota.remaining,2);
+ await pool.query("UPDATE vsp_cp16_flyer_jobs SET expires_at=now()-interval '1 second'");
+ const active=await op('flyer_lookup',b);
+ await op('flyer_release',{...b,leaseId:a.leaseId});
+ assert.equal((await op('flyer_commit',{...b,imageUrl,leaseId:a.leaseId})).code,'GENERATION_RESERVATION_EXPIRED');
+ assert.equal((await op('flyer_lookup',b)).code,'GENERATION_IN_PROGRESS');
+ let draft=await op('flyer_commit',{...b,imageUrl,leaseId:active.leaseId});
+ assert.equal((await op('flyer_lookup',{...b,idea:'Cambiada'})).code,'REQUEST_CONFLICT');
+ for(const change of [{tenantId:'1'},{brandId:'2'},{businessKey:''},{businessKey:'facebook:9'}]){
+  assert.equal((await op('flyer_recover',{...change,creationId:draft.id})).ok,false);
+ }
+ const make=async parentId=>{
+  const next={...input(),parentId};
+  const lease=await op('flyer_lookup',next);
+  if(parentId)assert.equal((await op('flyer_lookup',{...input(),parentId})).code,'GENERATION_IN_PROGRESS');
+  return op('flyer_commit',{...next,leaseId:lease.leaseId,imageUrl});
+ };
+ for(let i=1;i<=5;i++){
+  const previous=draft.id;draft=await make(previous);assert.equal(draft.revisions,i);
+  assert.equal((await op('flyer_approve',{creationId:previous})).ok,false);
+ }
+ assert.equal((await op('flyer_lookup',{...input(),parentId:draft.id})).code,'REVISION_LIMIT');
+ const save=id=>op('flyer_save',{creationId:id});
+ assert.equal((await save(draft.id)).code,'APPROVAL_REQUIRED');
+ await op('flyer_approve',{creationId:draft.id});
+ const saves=await Promise.all(Array.from({length:20},()=>save(draft.id)));
+ assert.equal(saves.filter(x=>x.replayed).length,19);
+ const broken=input();
+ for(const generateFlyerImage of [async()=>{throw Error('failed')},async()=>({mimeType:'image/png',base64:'AAAA'})]){
+  assert.equal((await generateWithPlan(run,{generateFlyerImage},broken)).data.code,'IMAGE_GENERATION_FAILED');
+  assert.equal((await pool.query('SELECT * FROM vsp_cp16_flyer_jobs')).rowCount,0);
+ }
+ const last=await Promise.all([make(),make()]);
+ for(const item of last)await op('flyer_approve',{creationId:item.id});
+ const result=await Promise.all(last.map(item=>save(item.id)));
+ assert.equal(result.filter(r=>r.saved).length,1);
+ assert.equal(result.filter(r=>r.code==='FLYER_QUOTA_EXHAUSTED').length,1);
+ assert.equal((await op('flyer_lookup',input())).code,'FLYER_QUOTA_EXHAUSTED');
+ await pool.query("UPDATE vsp_cp16_subscriptions SET activated_at=now()-interval '16 days',expires_at=now()-interval '1 day'");
+ assert.equal((await op('flyer_drafts')).quota.plan,null);
+ assert.equal((await op('flyer_lookup',input())).code,'SUBSCRIPTION_UNCONFIRMED');
+});
+
+test('Render: landing, owner-only subscription and authenticated generation through Express and PostgreSQL',async t=>{
+ const {pool}=await setup(t),secret=code();
+ await issueV10(pool,hashCode(secret));
+ const original=global.fetch,old={};
+ for(const k of ['VSP_SOCIAL_BRIDGE_SECRET','GEMINI_API_KEY','GROQ_API_KEY']){
+  old[k]=process.env[k];process.env[k]=k==='GROQ_API_KEY'?'':'only-for-http-integration-tests-2026';
+ }
+ const app=require('../vsp-stage-entrypoint').createStageApp();
+ const unused=app.locals.vspQaPool;app.locals.vspQaPool=pool;
+ const server=app.listen(0,'127.0.0.1');
+ t.after(async()=>{
+  server.close();global.fetch=original;await unused?.end();
+  for(const [k,v] of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;
+ });
+ await new Promise(r=>server.once('listening',r));
+ const root='http://127.0.0.1:'+server.address().port+'/api/comunity/';
+ const origin=process.env.RENDER_EXTERNAL_URL||'https://vsp-sistem-bridge-stage.onrender.com';
+ const headers={origin,'content-type':'application/json',cookie:'vsp_stage_session=comunity.floot_built_app_session=fixture.jwt.sig'};
+ const ask=async(path,method='GET',body)=>{
+  const response=await original(root+path,{headers,method,body:body&&JSON.stringify(body)});
+  const data=await response.json();
+  if(!response.ok)throw Object.assign(Error(data.code),{status:response.status});
+  return data;
+ };
+ let calls=0,role='owner';const unexpected=[];
+ const image=await require('sharp')({create:{width:600,height:600,channels:3,background:'#365b2b'}}).png().toBuffer();
+ global.fetch=async(url,options)=>{
+  if(url.startsWith('https://generativelanguage.googleapis.com/')){
+   calls++;return Response.json({candidates:[{content:{parts:[{inlineData:{mimeType:'image/png',data:image.toString('base64')}}]}}]});
+  }
+  const {operation}=JSON.parse(options.body);
+  if(operation==='overview')return Response.json({ok:true,tenants:[{id:'7',name:'Demo',role,brands:[{id:'20'}]}]});
+  if(operation==='flyer_gallery')return Response.json({ok:true,creations:[{id:'11'}]});
+  unexpected.push(operation);throw Error('Unexpected external dependency');
+ };
+ const path='tenants/7/',sub=path+'cp16/subscription',flyer=path+'creative/flyer';
+ const b={brandId:'20',requestId:randomUUID(),aspectRatio:'1:1',idea:'Taza',tenantId:'8',quota:{remaining:200}};
+ await assert.rejects(ask(flyer,'POST',b),/SUBSCRIPTION_UNCONFIRMED/);
+ assert.equal(calls,0);
+ await ask(path+'cp16/plan-request','POST',{capacity:10});
+ const redeem={capacity:10,action:'redeem',coupon:secret,tenantId:'8'};
+ role='admin';await assert.rejects(ask(sub,'POST',redeem),/OWNER_CONFIRMATION_REQUIRED/);
+ role='owner';await assert.rejects(ask('tenants/8/cp16/subscription','POST',redeem),/TENANT_NOT_AUTHORIZED/);
+ await assert.rejects(ask(sub,'POST',{...redeem,coupon:'BAD-CODE'}),/COUPON_UNAVAILABLE/);
+ const {JSDOM}=require('jsdom'),fs=require('node:fs'),join=require('node:path').join;
+ const read=name=>fs.readFileSync(join(__dirname,'landing',name),'utf8');
+ const dom=new JSDOM(read('index.html'),{url:origin+'/landing?capacity=10#registro',runScripts:'outside-only'});
+ t.after(()=>dom.window.close());
+ const win=dom.window,el=id=>win.document.getElementById(id);
+ win.HTMLElement.prototype.scrollIntoView=()=>{};
+ win.request=ask;win.plans=(await import('./cp16/prices.mjs')).plans;
+ win.eval(read('landing.mjs').replace(/^import .*;$/gm,''));
+ const until=async fn=>{for(let i=0;i<200&&!fn();i++)await new Promise(r=>setTimeout(r,10));assert.ok(fn(),el('status').textContent)};
+ await until(()=>!el('redeem').hidden);
+ el('coupon').value=secret;
+ el('redeem').dispatchEvent(new win.Event('submit',{cancelable:true}));
+ await until(()=>!el('start').disabled);
+ assert.match(el('chosen').textContent,/V10.*Gratis/);
+ assert.match(el('terms').textContent,/Sin vencimiento/);assert.equal(el('total').textContent,'$0 MXN');
+ assert.equal(el('pay').hidden,true);assert.equal(el('coupon').value,'');
+ const status=await ask(sub,'POST',{action:'status',capacity:10});
+ assert.equal(status.active,true);assert.equal(status.tenantId,'7');assert.equal(status.permanent,true);
+ assert.equal((await ask(flyer+'/drafts?brandId=20')).quota.remaining,20);
+ await assert.rejects(ask(flyer,'POST',{...b,brandId:'21'}),/BRAND_FORBIDDEN/);
+ const result=await ask(flyer,'POST',b);assert.equal(result.imageUrl,'data:image/png;base64,'+image.toString('base64'));
+ assert.equal((await ask(flyer,'POST',b)).replayed,true);assert.equal(calls,1);
+ const base=flyer+'/'+result.id;
+ await ask(base+'/approve','POST',{brandId:'20'});
+ assert.equal((await ask(base+'/save','POST',{brandId:'20'})).quota.remaining,19);
+ assert.deepEqual((await ask(path+'creations')).creations.map(r=>r.id),[result.id,'11']);
+ assert.deepEqual(unexpected,[]);
+});
+
+test('Render CP16 Stripe TEST prices, order replay, server-only payment, cancellation and rejection of altered amounts',async t=>{
+ const {pool,request}=await setup(t);
+ for(const [n,mxn] of [[1,300],[3,499],[5,699],[8,899],[10,1100]]){
+  const tenantId=String(100+n);
+  await request(tenantId,n);
+  const meta={vsp_tenant_id:tenantId,vsp_plan_id:'cp16-v'+n};
+  const s={id:'cs_test_'+n,livemode:false,mode:'subscription',currency:'mxn',status:'open',url:'https://checkout.stripe.com/c/pay/cs_test_'+n,
+   client_reference_id:tenantId,metadata:meta,amount_total:mxn*100,payment_status:'unpaid'};
+  const keys=new Set();
+  const stripe=async(path,fields,key)=>{
+   if(path==='checkout/sessions'){
+    assert.equal(fields.get('line_items[0][price_data][unit_amount]'),String(mxn*100));
+    assert.equal(fields.get('line_items[0][price_data][recurring][interval]'),'month');
+    assert.equal(fields.get('metadata[vsp_tenant_id]'),tenantId);
+    assert.match(fields.get('success_url'),/\/landing\?cuenta=/);
+    keys.add(key);
+   }
+   if(path.endsWith('/expire'))return {...s,status:'expired'};
+   return structuredClone(s);
+  };
+  const run=(action,provider=stripe)=>subscribe(pool,tenantId,{action,capacity:n,amount:1,confirmed:true},provider);
+  assert.equal((await run('status')).active,false);
+  assert.equal((await run('checkout',null)).status,503);
+  const starts=await Promise.all([run('checkout'),run('checkout')]);
+  assert.ok(starts.every(x=>x.state==='open'&&!x.active));assert.equal(keys.size,1);
+  assert.equal((await run('cancel')).state,'ready');assert.equal((await run('checkout')).state,'open');
+  s.status='complete';s.customer='cus_x';
+  s.subscription={id:'sub_'+n,metadata:meta,status:'active',customer:s.customer,livemode:false,
+   items:{data:[{current_period_end:Math.floor(Date.now()/1000)+900,quantity:1,price:{unit_amount:mxn*100,livemode:false,
+    currency:'mxn',recurring:{interval:'month',interval_count:1}}}],has_more:false},
+   latest_invoice:{status:'paid',livemode:false,amount_paid:mxn*100,currency:'mxn',customer:s.customer,subscription:'sub_'+n}};
+  assert.equal((await run('status')).code,'PAYMENT_UNCONFIRMED');
+  s.payment_status='paid';
+  for(const override of [{livemode:true},{amount_total:5},{client_reference_id:'1'},{metadata:{}},{currency:'usd'},{subscription:null}]){
+   assert.equal((await run('status',async()=>({...s,...override}))).ok,false);
+  }
+  assert.equal((await pool.query('SELECT 1 FROM vsp_cp16_test_checkouts WHERE tenant_id=$1 AND paid_until>now()',[tenantId])).rowCount,0);
+  const result=await run('status');assert.equal(result.active,true);assert.equal(result.total,mxn*100);
+  assert.equal((await run('status',null)).source,'stripe');
+  assert.equal((await pool.query('SELECT capacity FROM vsp_cp16_test_checkouts WHERE tenant_id=$1 AND paid_until>now()',[tenantId])).rows[0].capacity,n);
+ }
+});
