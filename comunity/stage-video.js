@@ -15,9 +15,27 @@ async function validateMp4(data){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-video-'));
  try{
   const file=path.join(dir,'result.mp4');await fs.writeFile(file,buf);
-  const {stdout}=await promisify(execFile)('ffprobe',['-v','error','-show_entries','format=duration,format_name:stream=codec_type,width,height,codec_name','-of','json',file],{timeout:10000,maxBuffer:65536});
-  const d=JSON.parse(stdout);
-  return Math.abs(Number(d.format?.duration)-5)<=0.15&&String(d.format?.format_name).split(',').includes('mp4')&&d.streams?.some(s=>s.codec_type==='video'&&s.width>0&&s.height>0);
+  const tool=name=>{
+   try{return path.join(path.dirname(require.resolve('@remotion/compositor-linux-x64-gnu')),name)}
+   catch{return name}
+  };
+  const opts={timeout:12000,maxBuffer:65536,env:{PATH:process.env.PATH}};
+  const input=['-v','error','-protocol_whitelist','file','-f','mov'];
+  const {stdout}=await promisify(execFile)(tool('ffprobe'),[...input,'-show_entries','format=duration,format_name:stream=codec_type,width,height,codec_name,duration','-of','json',file],opts);
+  const d=JSON.parse(stdout),stream=d.streams?.find(s=>s.codec_type==='video');
+  const five=value=>Math.abs(Number(value)-5)<=0.15;
+  if(!five(d.format?.duration)||!five(stream?.duration)||!String(d.format.format_name).split(',').includes('mp4')||
+     stream.codec_name!=='h264'||!(stream.width>0&&stream.height>0&&stream.width*stream.height<=3840*2160))return false;
+  // Decode small samples before charging. Container metadata alone also admits frozen videos.
+  const {stdout:pixels}=await promisify(execFile)(tool('ffmpeg'),[...input,'-xerror','-threads','2','-i',file,'-map','0:v:0','-vf','scale=32:32','-r','4','-frames:v','22','-c:v','rawvideo','-pix_fmt','gray','-f','image2pipe','pipe:1'],{...opts,encoding:'buffer'});
+  if(pixels.length<18*1024||pixels.length%1024)return false;
+  let changes=0;
+  for(let i=1024;i<pixels.length;i+=1024){
+   let count=0;
+   for(let j=i;j<i+1024;j++)if(Math.abs(pixels[j]-pixels[j-1024])>=5)count++;
+   if(count>=8)changes++;
+  }
+  return changes>=2;
  }catch{return false;}finally{await fs.rm(dir,{recursive:true,force:true});}
 }
 function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,provider=omniVideo,verify=validateMp4,readConfig=config,cp16}){
@@ -73,4 +91,5 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  }
 }
 module.exports={config,validateMp4,attachVideoRoutes};
+
 
