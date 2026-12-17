@@ -1,0 +1,20 @@
+name: Python offline integral QA
+on:
+  push:
+    branches: [qa/python-offline-integral-20261217]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate original files
+        working-directory: vendor/dramas-reales
+        run: |
+          set -euo pipefail
+          git hash-object validate_offline.py examples/guion_frutinovela.json
+          python3 --version
+          python3 validate_offline.py < examples/guion_frutinovela.json | tee /tmp/qa-result.json
+          python3 -c 'import json; assert json.load(open("/tmp/qa-result.json")) == dict(scenes=14,seconds=74,frames=2220,providerCalls=0)'
