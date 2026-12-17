@@ -222,7 +222,6 @@ function gallery(s) {
   const d = s.studio;
   if (!s.item) return `<div class="stack">
     ${d.busy?progress(d.busy):action('refresh','Actualizar galería','RefreshCw')}
-    ${fruitPanel(s)}
     <label class="est-search">${icon('Search',22)}
       <input type="search" data-field="search" placeholder="Buscar campaña..." aria-label="Buscar campaña" value="${esc(d.search)}">
     </label>
@@ -269,7 +268,9 @@ function gallery(s) {
 
 export function estudio(s) {
   s.studio ??= {  channels:[], targets:[], prompt:'', search:'', motion:'' };
-  return s.screen==='ads' ? creator(s) : gallery(s);
+  if(s.screen!=='ads')return gallery(s);
+  const panel=fruitPanel(s);
+  return creator(s)+(panel?'<div class="stack">'+panel+'</div>':'');
 }
 
 async function readFile(file) {
@@ -467,7 +468,10 @@ export function bindEstudio(root,s,ctx) {
       if(!create){
         const script=fruitScript(f);
         const {summary,fruitDirect}=await api.fruit({action:'validate',script});
-        const wallet=await api.fruitWallet('balance').catch(()=>null);
+        const [wallet]=await Promise.all([
+          api.fruitWallet('balance').catch(()=>null),
+          reload().catch(()=>{if(current())ctx.notice('No se pudieron actualizar los clips de Galería.')})
+        ]);
         if(same())Object.assign(f,{access:fruitDirect,wallet,walletNote:wallet?'':'Saldo VSP sin confirmar.',script,summary,clips:script.scenes.map(()=>null),requestId:null});
         return;
       }
@@ -499,7 +503,7 @@ export function bindEstudio(root,s,ctx) {
       if(!current())return;
       const {item}=await api.source(job.mediaId);
       if(current()&&item?.type==='video'&&String(job.mediaId)===String(item.id)){
-        s.item=item;f.open=false;ctx.notice('Frutanovela guardada en Galería.');
+        s.item=item;f.open=false;d.galleryLoaded=true;ctx.go('gallery');ctx.notice('Frutanovela guardada en Galería.');
       }
     });
   };
@@ -553,7 +557,7 @@ export function bindEstudio(root,s,ctx) {
           await reload();
           if(!current())return;
           const {item}=await api.source(r.mediaId);
-          if(current()){s.item=item;d.fruit.open=false;ctx.notice('Gemini Omni · '+(r.tokens||'—')+' tokens · Guardado en Galería.')}
+          if(current()){s.item=item;d.fruit.open=false;d.galleryLoaded=true;ctx.go('gallery');ctx.notice('Gemini Omni · '+(r.tokens||'—')+' tokens · Guardado en Galería.')}
         });
         case 'fruit-omni': return fruitTask(true,true);
         case 'fruit-create': return fruitTask(true);
