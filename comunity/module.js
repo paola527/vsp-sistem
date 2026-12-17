@@ -39,6 +39,16 @@ async function membership(req,res,next){
   },res);
 }
 function registerComunity(app){
+  app.post('/api/comunity/tenants/:tenantId/frutanovelas/validate',auth,membership,async(req,res)=>{
+    res.set('Cache-Control','no-store');
+    try {
+      const result=await require('./python-validator').validateScript(req.body?.script);
+      return res.json({ok:true,tenantId:req.params.tenantId,...result});
+    } catch(e) {
+      return fail(res,[400,413,422,429,503].includes(e.status)?e.status:503,e.status?e.message:'Validador no disponible');
+    }
+  });
+
   app.get('/api/comunity/status',(_req,res)=>res.json({ok:true,service:'comunity-vsp',databaseConfigured:Boolean(process.env.DATABASE_URL),features:{payments:false,ads:false,webhooks:false}}));
   app.post('/api/comunity/register',async(req,res)=>safe(async()=>{
     const name=requireString(req.body?.name,160),email=requireString(req.body?.email,254).toLowerCase();
