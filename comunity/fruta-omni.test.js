@@ -1,0 +1,27 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {scene,probe}=require('./fruta/omni');
+test('Omni makes a single bounded POST and reads model video only',async()=>{
+ let count=0;
+ const send=async(url,opts)=>{
+  count++;assert.equal(opts.method,'POST');
+  assert.deepEqual(JSON.parse(opts.body).response_format,{type:'video',duration:'3s',resolution:'360p',aspect_ratio:'9:16'});
+  return {ok:true,json:async()=>({status:'completed',steps:[{type:'model_output',content:[{type:'video',mime_type:'video/mp4',data:Buffer.from('0000ftyp').toString('base64')}]}],usage:{total_tokens:6010}})};
+ };
+ assert.equal((await scene('test','mock',send)).tokens,6010);
+ assert.equal(count,1);
+ await assert.rejects(scene('test','mock',async()=>{count++;return {ok:false,status:429}}),/HTTP_429/);
+ assert.equal(count,2);
+});
+test('One audit even on repeated starts and provider failure',async t=>{
+ t.mock.method(Date,'now',()=>Date.parse('2026-12-17T15:00:00Z'));
+ let claimed=false,n=0;
+ const pool={query:async sql=>{
+  if(sql.startsWith('INSERT')&&!claimed){claimed=true;return {rows:[{}]}}
+  return {rows:[]};
+ }};
+ const run=until=>probe(pool,{VSP_OMNI_PROBE_UNTIL:until,GEMINI_API_KEY:'mock'},async()=>{n++;throw Error('timeout')});
+ await run('2026-12-17T14:59:00Z');assert.equal(n,0);
+ await Promise.all([1,2].map(()=>run('2026-12-17T15:15:00Z')));
+ assert.equal(n,1);
+});

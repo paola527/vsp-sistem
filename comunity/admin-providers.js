@@ -30,7 +30,7 @@ const sections=[
   ['Stripe','Revisa pagos recibidos. Comprueba si estás en prueba o en producción.','Ver cobros','https://dashboard.stripe.com/payments']
  ]]
 ];
-function page(nonce,statuses={}){
+function page(nonce,statuses={},audit){
  const state=id=>({available:'Acceso al modelo confirmado',missing:'Sin clave configurada',unreachable:'Proveedor sin respuesta',unconfirmed:'Acceso al modelo sin confirmar'})[statuses[id]]||'Verificación pendiente';
  const cards=sections.map(([heading,rows],index)=>`<section${index===1?' id="compras"':''}><h2>${heading}</h2><div class="grid">${rows.map(([name,detail,action,url])=>`
  <article><small>${new URL(url).hostname}</small><h3>${name}</h3><p>${detail}</p><div class="actions">
@@ -57,6 +57,8 @@ function page(nonce,statuses={}){
  <strong>¿Dónde recargaste?</strong>
  <p>Para Gemini API o Groq, verifica que VSP utilice una clave del proyecto u organización que pagaste. Si es otra, enlázala en Render y comprueba el acceso después del despliegue. Guarda la clave solo en Render.</p>
  <p>Para Google One o Flow, revisa el saldo en Google One. VSP no transfiere ese saldo a Gemini API. La conexión al modelo no acredita un pago ni suma créditos a tus clientes.</p>
+ <h3>Frutanovelas · Gemini Omni</h3>
+ <p>${audit?.ready?'<a href="'+route+'/escena" target="_blank" rel="noopener noreferrer">Ver prueba de 3 segundos</a>':'Video pendiente de validación'} · ${Number.isSafeInteger(audit?.tokens)?audit.tokens+' tokens informados por Google':'Consumo sin confirmar'}. Consulta el importe en Facturación.</p>
  <a href="#compras">Ir a compras y saldos ↓</a></article>
  <p>Abre el proveedor en otra pestaña. Si tu sesión sigue abierta en este navegador, podrás usarla. Verifica la cuenta y el importe antes de pagar. Abrir un enlace no genera cargos.</p>
  ${cards}<output role="status"></output></main>
@@ -77,12 +79,20 @@ function page(nonce,statuses={}){
  </script></html>`;
 }
 function mount({app,authenticate,strictAdmin}){
- app.get(route,authenticate,strictAdmin,(req,res)=>{
+ const {id}=require('./fruta/omni');
+ app.get(route+'/escena',authenticate,strictAdmin,async(req,res)=>{
+  if(!allowed(req.vspSession))return res.sendStatus(403);
+  const row=await app.locals.vspQaPool?.query('SELECT video FROM vsp_omni_audit WHERE id=$1',[id]).catch(()=>null);
+  if(!row?.rows[0]?.video)return res.sendStatus(404);
+  return res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}).type('video/mp4').send(Buffer.from(row.rows[0].video));
+ });
+ app.get(route,authenticate,strictAdmin,async(req,res)=>{
   if(!allowed(req.vspSession))return res.sendStatus(403);
   const nonce=randomBytes(18).toString('base64');
   res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
    'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
-  return res.type('html').send(page(nonce,app.locals.creativeModelStatus));
+  const audit=await app.locals.vspQaPool?.query('SELECT tokens,video IS NOT NULL AS ready FROM vsp_omni_audit WHERE id=$1',[id]).catch(()=>null);
+  return res.type('html').send(page(nonce,app.locals.creativeModelStatus,audit?.rows[0]));
  });
 }
 module.exports={mount,allowed,route};
