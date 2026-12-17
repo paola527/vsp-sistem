@@ -70,6 +70,7 @@ export function studioClient(tenant,brandId,business){
   videoStart:({requestId,creationId,prompt,aspectRatio})=>send('video',{requestId,creationId,prompt,aspectRatio}),
   videoState:requestId=>send('video/'+encodeURIComponent(requestId)),
   fruitWallet:(action,cents,live=false)=>send('frutanovelas/credits',{action,cents,live}),
+  ring:()=>send('frutanovelas/ring',{}),
   fruit:body=>send('frutanovelas',body),
   fruitStatus:id=>send('frutanovelas/'+encodeURIComponent(id)),
   gallery:()=>send('gallery'),

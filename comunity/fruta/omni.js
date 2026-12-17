@@ -33,8 +33,8 @@ async function verify(video){
   return v.width+'x'+v.height+' '+v.duration+'s';
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 }
-const id='fruta-20261217-01';
-async function probe(pool,env=process.env,generate=scene,check=verify){
+const id='fruta-20261217-01',ring='fruta-anillo-20261217';
+async function probe(pool,env=process.env,generate=scene,check=verify,id=ring){
  const until=Date.parse(env.VSP_OMNI_PROBE_UNTIL);
  if(!pool||!env.GEMINI_API_KEY||!(until>Date.now()&&until-Date.now()<=1800000&&until<=Date.parse('2026-12-17T18:00:00Z')))return;
  await pool.query('CREATE TABLE IF NOT EXISTS vsp_omni_audit(id text PRIMARY KEY,created_at timestamptz DEFAULT now(),state text NOT NULL,tokens integer,video bytea)');
@@ -43,7 +43,7 @@ async function probe(pool,env=process.env,generate=scene,check=verify){
  console.info('[FRUTA-OMNI] claimed');
  let state='unconfirmed',tokens=null,video=null;
  try{
-  const r=await generate('A smiling red apple hands a gold ring to a surprised green pear on a kitchen table. Animated cartoon, vertical shot, no text.',env.GEMINI_API_KEY);
+  const r=await generate('Vertical cinematic 3D cartoon. A startled red apple searches a kitchen table and a mischievous green pear lifts a slice of cake to reveal a sparkling gold ring. Apple says in Mexican Spanish: ¿Quién se llevó mi anillo? No captions.',env.GEMINI_API_KEY);
   tokens=r.tokens;
   state=await check(r.video);
   video=r.video;
@@ -51,4 +51,4 @@ async function probe(pool,env=process.env,generate=scene,check=verify){
  await pool.query('UPDATE vsp_omni_audit SET state=$2,tokens=$3,video=$4 WHERE id=$1',[id,state,tokens,video]);
  console.info('[FRUTA-OMNI]',state,'tokens',tokens,'bytes',video?.length||0);
 }
-module.exports={probe,scene,verify,id};
+module.exports={probe,scene,verify,id,ring};

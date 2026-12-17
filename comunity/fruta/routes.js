@@ -67,16 +67,33 @@ function mount({app,cp16,guard,stageFail,run=render}){
  const fail=(res,status,code)=>stageFail(res,status,'frutanovelas',code);
  const reply=(res,data)=>res.set('Cache-Control','no-store').json({ok:true,...data});
  credits.mount({app,cp16,guard,base,reply,fail});
+ const admin=req=>require('../admin-providers').allowed(req.vspSession)&&req.flyer.businessKey&&req.flyer.brandId&&req.flyer.tenantId===req.cp16.tenantId;
+ app.post(base+'/ring',...cp16.guard,guard,async(req,res)=>{
+  if(!admin(req))return fail(res,403,'ADMIN_REQUIRED');
+  try{
+   const {ring}=require('./omni');
+   const r=await app.locals.vspQaPool.query('SELECT video,tokens FROM vsp_omni_audit WHERE id=$1',[ring]);
+   if(!r.rows[0]?.video)return fail(res,404,'FRUIT_JOB_NOT_FOUND');
+   const scope=req.flyer;
+   const hex=createHash('sha256').update(JSON.stringify([ring,scope.tenantId,scope.brandId,scope.businessKey])).digest('hex');
+   const requestId=[hex.slice(0,8),hex.slice(8,12),'4'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-');
+   const result=await app.locals.renderFlyer({...scope,operation:'cp16_save',requestId,name:'El anillo perdido · Gemini Omni',aspectRatio:'9:16',url:'data:video/mp4;base64,'+Buffer.from(r.rows[0].video).toString('base64')});
+   if(!result.data?.item?.id)throw Error();
+   return reply(res,{mediaId:result.data.item.id,tokens:r.rows[0].tokens});
+  }catch{return fail(res,503,'SAVE_FAILED')}
+ });
  app.post(base,...cp16.guard,guard,async(req,res)=>{
   const {script,clips=[],requestId,action}=req.body||{};
   if(!['validate','render'].includes(action)||!Array.isArray(script?.scenes)||!Array.isArray(clips))return fail(res,400,'INVALID_SCRIPT');
   if(action==='render'&&(!req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId))return fail(res,403,'BUSINESS_NOT_AUTHORIZED');
   const omni=req.body.omni===true;
-  if(omni&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
+  const direct=req.body.direct===true;
+  if(direct&&(!admin(req)||!omni||action!=='render'||req.body.confirm!=='GEMINI_3S'||!process.env.GEMINI_API_KEY))return fail(res,403,'ADMIN_REQUIRED');
+  if(omni&&!direct&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
   if(omni&&(script.metadata?.aspect_ratio!=='9:16'||script.scenes.length!==1||
      script.scenes[0]?.duration!=='3s'||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
   const id=key(req.flyer,requestId);
-  const hash=createHash('sha256').update(JSON.stringify([script,clips,omni])).digest('hex');
+  const hash=createHash('sha256').update(JSON.stringify([script,clips,omni,direct])).digest('hex');
   if(action==='render'){
    if(typeof requestId!=='string'||!uuid.test(requestId)||clips.length!==script.scenes.length||
      clips.some(x=>x!==null&&(typeof x!=='string'||!isLocal(x))))return fail(res,400,'INVALID_CLIP');
@@ -97,7 +114,17 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(summary.seconds>120||summary.scenes>30){
    busy=false;return fail(res,400,'FRUIT_LIMIT');
   }
-  const metered=omni||(!credits.live()&&credits.enabled());
+  if(direct){
+   try{
+    const claim=await credits.ledger(app.locals.vspQaPool,req.flyer,async db=>{
+     await db.query('CREATE TABLE IF NOT EXISTS vsp_fruta_direct(id uuid PRIMARY KEY, tenant_id text NOT NULL,created_at timestamptz NOT NULL DEFAULT now())');
+     const r=await db.query("INSERT INTO vsp_fruta_direct(id,tenant_id) SELECT $1,$2 WHERE NOT EXISTS(SELECT 1 FROM vsp_fruta_direct WHERE tenant_id=$2 AND created_at>now()-interval '1 minute') ON CONFLICT DO NOTHING RETURNING id",[requestId,req.flyer.tenantId]);
+     return r.rows.length===1;
+    });
+    if(claim!==true){busy=false;return fail(res,429,'FRUIT_BUSY')}
+   }catch{busy=false;return fail(res,503,'FRUIT_STORE_OFFLINE')}
+  }
+  const metered=!direct&&(omni||(!credits.live()&&credits.enabled()));
   if(metered){
    try{
     if(req.body.credits!==credits.charge(summary.seconds)){

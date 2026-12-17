@@ -156,6 +156,8 @@ if (require.main === module) {
     console.log(`STAGE listening on ${port}`);
     if(app.locals.vspQaPool)require('./comunity/render-creative-check').start(app.locals.vspQaPool)
       .catch(e=>console.error('[V10-RENDER] failed',e.code||'STORAGE_NOT_READY'));
+    if(process.env.VSP_RING_ONCE_UNTIL)require('./comunity/fruta/omni').probe(app.locals.vspQaPool,{GEMINI_API_KEY:process.env.GEMINI_API_KEY,VSP_OMNI_PROBE_UNTIL:process.env.VSP_RING_ONCE_UNTIL})
+      .catch(()=>console.error('[FRUTA-OMNI] storage unavailable'));
     void checkCreativeModels(app); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe();
   });
 }

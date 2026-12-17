@@ -33,3 +33,13 @@ test('The commercial quote covers margin and fees and requires all inputs',()=>{
  assert.equal(pricing({VSP_FRUTA_LIVE_CREDITS:'true'}),null);
  assert.equal(live({VSP_FRUTA_LIVE_CREDITS:'true',VSP_FRUTA_TEST_CREDITS:'true'}),false);
 });
+test('Only Super Admin has the real Google balance controls',async()=>{
+ const {estudio}=await import('./cp16/estudio.mjs');
+ const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'gallery'};
+ estudio(s);
+ Object.assign(s.studio.fruit,{summary:{scenes:1,seconds:3,frames:90},script:{metadata:{aspect_ratio:'9:16'},scenes:[{duration:'3s'}]}});
+ assert.doesNotMatch(estudio(s),/fruit-direct|fruit-ring/);
+ s.providerAdmin=true;
+ assert.match(estudio(s),/fruit-direct/);
+ assert.match(estudio(s),/fruit-ring/);
+});
