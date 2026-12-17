@@ -52,6 +52,8 @@ jobs:
           npm run migrate:comunity
       - name: Tests
         run: npm run test:comunity
+      - name: Frutanovelas local persistence, credit settlement and isolation (no paid API calls)
+        run: node --test --test-name-pattern='Frutanovelas nine-second' comunity/render-creative.ci.js
       - name: Calendar PostgreSQL 16 integration (isolated CI database)
         run: node --test comunity/stage-calendar-postgres.ci.js
       - name: Install isolated DOM and PostgreSQL test dependencies

@@ -281,3 +281,54 @@ test('Two account-bound V10 grants retain independent subscriptions and quotas',
   assert.equal(drafts.data.quota.remaining,20);
  }
 });
+
+test('Frutanovelas nine-second metered route persists locally, isolates scope and settles credits',async t=>{
+ const {pool,other}=await setup(t);
+ const credits=require('./fruta/credits'),provider=require('./fruta/omni'),express=require('express');
+ const oldLive=process.env.VSP_FRUTA_LIVE_CREDITS,oldTest=process.env.VSP_FRUTA_TEST_CREDITS;
+ process.env.VSP_FRUTA_LIVE_CREDITS='true';delete process.env.VSP_FRUTA_TEST_CREDITS;
+ t.after(()=>{if(oldLive===undefined)delete process.env.VSP_FRUTA_LIVE_CREDITS;else process.env.VSP_FRUTA_LIVE_CREDITS=oldLive;
+  if(oldTest===undefined)delete process.env.VSP_FRUTA_TEST_CREDITS;else process.env.VSP_FRUTA_TEST_CREDITS=oldTest;});
+ const scope={tenantId:'91',brandId:'92',businessKey:'facebook:93'};
+ await pool.query("INSERT INTO vsp_fruta_live_credits(tenant_id,brand_id,business_key,id,delta,state,cents,session_id,intent) VALUES($1,$2,$3,$4,6,'paid',1000,'fixture-session','fixture-intent')",
+  [scope.tenantId,scope.brandId,scope.businessKey,randomUUID()]);
+ t.mock.method(credits,'omniReady',()=>true);
+ // Synthetic bytes, mocked media verification; this test proves storage and billing, not live audio.
+ const video=Buffer.from('0000ftyp-local-storage-fixture');
+ let calls=0,shouldFail=false;
+ t.mock.method(provider,'scene',async(input,key,send,seconds)=>{
+  calls++;assert.equal(seconds,9);assert.ok(input.endsWith('Z'));
+  if(shouldFail)throw Error('fixture failure');return {video,tokens:1};
+ });
+ t.mock.method(provider,'verify',async(bytes,seconds)=>{assert.deepEqual(bytes,video);assert.equal(seconds,9);return '360x640 9s'});
+ const app=express();app.use(express.json());app.locals.vspQaPool=pool;app.locals.renderFlyer=b=>renderFlyer(pool,b);
+ const cp16={route:'/fixture',guard:[(req,res,next)=>{req.cp16={tenantId:req.get('x-tenant')||scope.tenantId};next()}]};
+ const guard=(req,res,next)=>{req.flyer={tenantId:req.cp16.tenantId,brandId:req.get('x-brand')||scope.brandId,businessKey:req.get('x-business')||scope.businessKey};next()};
+ require('./fruta/routes').mount({app,cp16,guard,stageFail:(res,status,stage,code)=>res.status(status).json({ok:false,code})});
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ t.after(()=>new Promise(r=>server.close(r)));
+ const base='http://127.0.0.1:'+server.address().port+'/fixture/creative/frutanovelas';
+ const call=async(body,id,headers={})=>{const r=await fetch(base+(id?'/'+id:''),{method:body?'POST':'GET',headers:{'content-type':'application/json',...headers},body:body?JSON.stringify(body):undefined});return {status:r.status,...await r.json()}};
+ const wait=async id=>{for(let i=0;i<100;i++){const r=await call(null,id);if(r.state!=='processing')return r;await new Promise(r=>setTimeout(r,20))}throw Error('job did not finish')};
+ const {fruitScript}=await import('./cp16/estudio.mjs');
+ const script=fruitScript({text:'a'.repeat(499)+'Z',visual:'Tarros',title:'Tarros',ratio:'9:16'});
+ const b={action:'render',omni:true,script,clips:[null],requestId:randomUUID(),credits:3};
+ assert.equal((await call({...b,credits:1})).code,'FRUIT_QUOTE_REQUIRED');assert.equal(calls,0);
+ assert.equal((await call(b)).status,200);
+ const saved=await wait(b.requestId);assert.equal(saved.state,'saved');assert.equal(calls,1);
+ assert.equal((await call(b)).mediaId,saved.mediaId);assert.equal(calls,1);
+ assert.equal((await call(null,b.requestId,{'x-business':'facebook:94'})).status,404);
+ const read=async(change={},operation='cp16_source')=>(await renderFlyer(other,{...scope,...change,operation,mediaId:saved.mediaId})).data;
+ assert.equal((await read()).item.url,'data:video/mp4;base64,'+video.toString('base64'));
+ assert.equal((await read({},'cp16_gallery')).items[0].id,saved.mediaId);
+ for(const change of [{tenantId:'99'},{brandId:'98'},{businessKey:'facebook:94'}]){
+  assert.equal((await read(change)).code,'MEDIA_NOT_FOUND');assert.deepEqual((await read(change,'cp16_gallery')).items,[]);
+ }
+ const ledger=async id=>(await other.query('SELECT delta,state FROM vsp_fruta_live_credits WHERE id=$1',[id])).rows[0];
+ assert.deepEqual(await ledger(b.requestId),{delta:-3,state:'spent'});
+ shouldFail=true;const failed={...b,requestId:randomUUID()};
+ assert.equal((await call(failed)).status,200);assert.equal((await wait(failed.requestId)).state,'failed');
+ assert.deepEqual(await ledger(failed.requestId),{delta:-3,state:'released'});
+ assert.equal((await read({},'cp16_gallery')).items.length,1);
+ assert.equal((await other.query('SELECT count(*)::int AS n FROM vsp_cp16_media WHERE tenant_id=$1',[scope.tenantId])).rows[0].n,1);
+});
