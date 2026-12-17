@@ -49,10 +49,10 @@ function verifiedPeriod(s:any,id:string,p:Plan,now=Date.now()){
  return until;
 }
 
-async function applyQuota(tx:Kysely<any>,id:string,n:number,until:number){
- if(!Number.isFinite(until)||until<=Date.now()/1000)throw Error("INVALID_PERIOD");
+async function applyQuota(tx:Kysely<any>,id:string,n:number,until:number|null){
+ if(until===null?n!==10:(!Number.isFinite(until)||until<=Date.now()/1000))throw Error("INVALID_PERIOD");
  const result=await sql`INSERT INTO comunity_tenant_page_limits(tenant_id,unlimited_pages,cp16_capacity,cp16_until)
-   VALUES(${id},false,${n},to_timestamp(${until}::double precision))
+   VALUES(${id},false,${n},CASE WHEN ${until===null} THEN 'infinity'::timestamptz ELSE to_timestamp(${until}::double precision) END)
    ON CONFLICT(tenant_id) DO UPDATE SET cp16_capacity=excluded.cp16_capacity,
      cp16_until=excluded.cp16_until,updated_at=now()
    RETURNING tenant_id`.execute(tx);
@@ -71,16 +71,21 @@ export async function subscribe(db:Kysely<any>,userId:string,input:Input,stripe:
    WHERE t.id=${id} AND m.user_id=${userId} AND m.role='owner' FOR UPDATE OF t,m`.execute(tx)).rows.length>0;
  const first=await db.transaction().execute(async tx=>{
   if(!await lock(tx))return fail(403,"OWNER_CONFIRMATION_REQUIRED");
-  const current=(await sql<{cp16_capacity:number;expires:string;coupon:boolean}>`
+  const current=(await sql<{cp16_capacity:number;expires:string|null;coupon:boolean;permanent:boolean}>`
    SELECT l.cp16_capacity,
-   to_char(l.cp16_until AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS expires,
+   CASE WHEN isfinite(l.cp16_until) THEN to_char(l.cp16_until AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') END AS expires,
+   l.cp16_until='infinity'::timestamptz AS permanent,
    EXISTS(SELECT 1 FROM comunity_cp16_coupons c WHERE c.tenant_id=l.tenant_id AND c.capacity=l.cp16_capacity
-    AND c.redeemed_at IS NOT NULL AND c.redeemed_at+interval '360 hours'>now()) AS coupon
+    AND c.redeemed_at IS NOT NULL AND (
+      (c.permanent_for_tenant=l.tenant_id AND l.cp16_capacity=10 AND l.cp16_until='infinity'::timestamptz)
+      OR (c.permanent_for_tenant IS NULL AND isfinite(l.cp16_until) AND c.redeemed_at+interval '360 hours'>now())
+    )) AS coupon
    FROM comunity_tenant_page_limits l WHERE l.tenant_id=${id} AND l.cp16_until>now() FOR UPDATE`.execute(tx)).rows[0];
   if(current){
+   if(current.permanent&&(!current.coupon||current.cp16_capacity!==10))return fail(409,"PAYMENT_UNCONFIRMED");
    if(current.cp16_capacity!==capacity)return ok("different",{boundCapacity:current.cp16_capacity});
    return ok("active",{source:current.coupon?"coupon":"stripe",total:current.coupon?0:plan.mxn*100,
-    expires:current.expires});
+    expires:current.expires,...(current.permanent?{permanent:true}:{})});
   }
   const binding=(await sql<Binding>`SELECT checkout_id,plan_id,request_id::text,created_at>now()-interval '20 hours' AS fresh
     FROM comunity_stripe_test_checkout_bindings WHERE tenant_id=${id} AND plan_id LIKE 'cp16-v%' FOR UPDATE`.execute(tx)).rows[0];
@@ -93,12 +98,15 @@ export async function subscribe(db:Kysely<any>,userId:string,input:Input,stripe:
    const code=typeof input.coupon==="string"?input.coupon.trim().toUpperCase():"";
    if(!/^[A-Z0-9-]{8,64}$/.test(code))return fail(400,"COUPON_UNAVAILABLE");
    const hash=createHash("sha256").update(code).digest("hex");
-   const row=(await sql<{until:string}>`UPDATE comunity_cp16_coupons SET tenant_id=${id},capacity=${capacity},redeemed_at=now()
+   const row=(await sql<{until:string|null;permanent:boolean}>`UPDATE comunity_cp16_coupons SET tenant_id=${id},capacity=${capacity},redeemed_at=now()
     WHERE code_hash=${hash} AND tenant_id IS NULL AND NOT EXISTS(SELECT 1 FROM comunity_cp16_coupons WHERE tenant_id=${id})
-    RETURNING extract(epoch FROM redeemed_at+interval '360 hours')::text AS until`.execute(tx)).rows[0];
+    AND (permanent_for_tenant IS NULL OR (permanent_for_tenant=${id} AND ${capacity}=10))
+    RETURNING permanent_for_tenant IS NOT NULL AS permanent,
+      CASE WHEN permanent_for_tenant IS NULL THEN extract(epoch FROM redeemed_at+interval '360 hours')::text END AS until`.execute(tx)).rows[0];
    if(!row)return fail(409,"COUPON_UNAVAILABLE");
-   await applyQuota(tx,id,capacity,Number(row.until));
-   return ok("active",{source:"coupon",total:0,expires:new Date(Number(row.until)*1000).toISOString()});
+   const until=row.permanent?null:Number(row.until);
+   await applyQuota(tx,id,capacity,until);
+   return ok("active",{source:"coupon",total:0,expires:until===null?null:new Date(until*1000).toISOString(),...(row.permanent?{permanent:true}:{})});
   }
   if(!binding&&action!=="checkout"){
    const previous=(await sql<{cp16_capacity:number}>`SELECT cp16_capacity FROM comunity_tenant_page_limits

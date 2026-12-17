@@ -402,3 +402,22 @@ test('ER09 permanent page identities survive attempted substitution, deletion an
  assert.deepEqual((await pool.query("SELECT fb_page_id FROM comunity_pages WHERE tenant_id=1 ORDER BY fb_page_id")).rows.map(x=>x.fb_page_id),['1','2','3']);
  assert.equal((await managePages({...a,ids:['1']})).added,0);
 });
+
+ test('CD01–03 permanent V10 coupon is restricted to preassigned tenant, owner and plan; ordinary billing remains untouched',async t=>{
+ const {pool,db,subscribe}=await isolate(t);
+ const code=randomUUID(),hash=require('node:crypto').createHash('sha256').update(code.toUpperCase()).digest('hex');
+ await pool.query("INSERT INTO comunity_tenants VALUES(3); INSERT INTO comunity_tenant_users VALUES(3,44,'owner')");
+ await pool.query('INSERT INTO comunity_cp16_coupons(code_hash,permanent_for_tenant) VALUES($1,1)',[hash]);
+ let stripeCalls=0;const stripe=async()=>{stripeCalls++;throw Error('unexpected Stripe call')};
+ const redeem=(userId,tenantId,capacity=10)=>subscribe(db,userId,{tenantId,capacity,action:'redeem',coupon:code},stripe);
+ assert.equal((await redeem('44','3')).code,'COUPON_UNAVAILABLE');
+ assert.equal((await redeem('33','1')).status,403);
+ assert.equal((await redeem('11','1',3)).code,'COUPON_UNAVAILABLE');
+ const r=await redeem('11','1');assert.equal(r.active,true);assert.equal(r.permanent,true);assert.equal(r.expires,null);assert.equal(r.total,0);
+ const status=await subscribe(db,'11',{tenantId:'1',capacity:10,action:'status'},null);
+ assert.equal(status.source,'coupon');assert.equal(status.permanent,true);assert.equal(status.expires,null);assert.equal(status.total,0);
+ assert.equal((await pool.query("SELECT cp16_until='infinity'::timestamptz AS permanent FROM comunity_tenant_page_limits WHERE tenant_id=1")).rows[0].permanent,true);
+ assert.equal((await pool.query('SELECT max_pages FROM comunity_cp16_page_limits WHERE tenant_id=1')).rows[0].max_pages,10);
+ assert.equal((await pool.query('SELECT * FROM comunity_stripe_test_checkout_bindings')).rowCount,0);
+ assert.equal(stripeCalls,0);
+ });
