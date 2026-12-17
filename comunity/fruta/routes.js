@@ -18,19 +18,26 @@ function render(dir){
   worker.once('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(Error(code===22?'INVALID_CLIP':'RENDER_FAILED'))});
  });
 }
+function omniScript(script){
+ const scenes=script.scenes;
+ if(script.metadata?.aspect_ratio!=='9:16'||!Array.isArray(scenes))return false;
+ if(!((scenes.length===1&&scenes[0]?.duration==='9s')||(scenes.length===3&&scenes.every(s=>s?.duration==='3s'))))return false;
+ const lines=scenes.map(s=>s.caption||s.motion_prompt);
+ return lines.every(v=>typeof v==='string'&&v.trim())&&lines.join('\n').length<=500;
+}
 function directPrompt(script){
  const lines=script.scenes.map(s=>String(s.caption||s.motion_prompt).trim());
  const visual=String(script.metadata.visual??script.scenes[0].media_prompt).trim().slice(0,70);
- return '3D cartoon. Show only: '+(visual||'subjects in script')+'. Mexican Spanish. 3s per line, follow actions: '+lines.join(' / ');
+ return '3D cartoon. Show only: '+(visual||'subjects in script')+'. Mexican Spanish, audible dialogue, 9 seconds. Follow: '+lines.join('\n');
 }
 async function produce({direct,omni,script,clips,summary,scope,requestId,media,run,metered}){
- if(direct){
+ if(omni){
   const provider=require('./omni');
   const input=directPrompt(script);
   const {video,tokens}=await provider.scene(input,undefined,undefined,summary.seconds);
   const info=await provider.verify(video,summary.seconds);
   console.info('[FRUTA-DIRECT]',info,'tokens',tokens);
-  const saved=await media({...scope,operation:'cp16_save',name:String(script.metadata.title||'Frutanovela').slice(0,120),aspectRatio:'9:16',requestId,url:'data:video/mp4;base64,'+video.toString('base64')});
+  const saved=await media({...scope,operation:'cp16_save',fruitDebit:metered,name:String(script.metadata.title||'Frutanovela').slice(0,120),aspectRatio:'9:16',requestId,url:'data:video/mp4;base64,'+video.toString('base64')});
   if(saved.status!==200||!saved.data?.item?.id)throw Error('SAVE_FAILED');
   return saved.data.item.id;
  }
@@ -47,12 +54,7 @@ async function produce({direct,omni,script,clips,summary,scope,requestId,media,r
    const dialogue=scene.motion_prompt.match(/Spanish:\s*["“]([^"”]+)["”]/i)?.[1];
    const line=scene.caption??(clips[i]&&!script.metadata.subtitulos?'':dialogue??scene.beat??'');
    const shot={start,frames,speaker:[0,1].includes(scene.speaker)?scene.speaker:i%2,line:typeof line==='string'?line.slice(0,140):''};
-   if(omni){
-    const prompt='Animated cartoon. Mexican Spanish. '+scene.media_prompt+' '+scene.motion_prompt;
-    const generated=await require('./omni').scene(prompt);
-    shot.clip='scene-0.mp4';
-    await fs.writeFile(path.join(dest,'public',shot.clip),generated.video);
-   }else if(clips[i]){
+   if(clips[i]){
     const r=await media({...scope,operation:'cp16_source',mediaId:clips[i]});
     const url=r.data?.item?.url;
     if(r.status!==200||!r.data.ok||typeof url!=='string'||!url.startsWith('data:video/mp4;base64,'))throw Error('CLIP_UNAVAILABLE');
@@ -103,10 +105,9 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(action==='render'&&(!req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId))return fail(res,403,'BUSINESS_NOT_AUTHORIZED');
   const omni=req.body.omni===true;
   const direct=req.body.direct===true;
-  if(direct&&(!canGenerate(req)||!omni||action!=='render'||req.body.confirm!=='GEMINI_'+(script.scenes.length*3)+'S'||!process.env.GEMINI_API_KEY))return fail(res,403,'ADMIN_REQUIRED');
+  if(direct&&(!canGenerate(req)||!omni||action!=='render'||req.body.confirm!=='GEMINI_9S'||!process.env.GEMINI_API_KEY))return fail(res,403,'ADMIN_REQUIRED');
   if(omni&&!direct&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
-  if(omni&&(script.metadata?.aspect_ratio!=='9:16'||!script.scenes.length||script.scenes.length>(direct?3:1)||
-     script.scenes.some(s=>s?.duration!=='3s'||(direct&&String(s.caption||s.motion_prompt).length>140))||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
+  if(omni&&(!omniScript(script)||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
   const id=key(req.flyer,requestId);
   const hash=createHash('sha256').update(JSON.stringify([script,clips,omni,direct])).digest('hex');
   if(action==='render'){
@@ -170,4 +171,4 @@ function mount({app,cp16,guard,stageFail,run=render}){
   return job?reply(res,job.result):fail(res,404,'FRUIT_JOB_NOT_FOUND');
  });
 }
-module.exports={mount,directPrompt};
+module.exports={mount,directPrompt,omniScript};

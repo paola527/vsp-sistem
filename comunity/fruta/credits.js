@@ -34,7 +34,7 @@ function pricing(env=process.env){
  if(!Number.isSafeInteger(cost)||cost<1||cost>500000||!Number.isInteger(markup)||markup<0||markup>100)return null;
  return {units,cents:Math.ceil(cost*units*(100+markup)/100),seconds:5};
 }
-const charge=seconds=>Math.ceil(seconds/5);
+const charge=(seconds,real=live())=>Math.ceil(seconds/(real?3:5));
 const enabled=()=>live()||process.env.VSP_FRUTA_TEST_CREDITS==='true';
 const omniReady=()=>live()&&!!pricing()&&!!checkout();
 function ledger(pool,scope,fn){

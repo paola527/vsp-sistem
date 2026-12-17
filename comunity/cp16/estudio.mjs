@@ -116,17 +116,17 @@ function fruitPanel(s){
   <a class="est-act" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Ver saldo de Gemini en Google ↗</a>
   <small>Google muestra tu saldo en pesos. Puedes generar con Gemini aunque la tienda VSP esté desactivada.</small>
   ${action('fruit-ring','Ver y guardar El anillo perdido · IA real · 3 s','Video',{disabled:busy})}
-  <small>Recuperar la prueba no genera otro cargo. Para un video nuevo escribe de una a tres líneas en 9:16, valida y elige Usar saldo de Google.</small>`:''}
+  <small>Recuperar la prueba no genera otro cargo. Para un video nuevo escribe hasta 500 caracteres en 9:16, valida y elige Usar saldo de Google.</small>`:''}
   ${action('fruit-balance',f.checking?'Consultando créditos VSP…':'Consultar créditos VSP del negocio','RefreshCw',{disabled:busy})}
   <div data-wallet-status role="status" aria-live="polite">${f.checking?'Consultando…':esc(f.walletNote||'')}</div>
-  ${f.wallet?.enabled?`<strong role="status">${f.wallet.live?'Frutanovelas IA':'Prueba'} · ${f.wallet.available} créditos disponibles · ${f.wallet.live?'1 por escena IA vertical de 3 s':'1 por cada 5 s o fracción'}</strong>
+  ${f.wallet?.enabled?`<strong role="status">${f.wallet.live?'Frutanovelas IA':'Prueba'} · ${f.wallet.available} créditos disponibles · ${f.wallet.live?'1 por cada 3 s de IA vertical (3 créditos por 9 s)':'1 por cada 5 s o fracción'}</strong>
    ${action('fruit-buy',(f.wallet.pending?'Continuar':'Comprar')+' · '+f.wallet.price.units+' créditos por $'+(f.wallet.price.cents/100).toFixed(2)+(f.wallet.live?' MXN':' MXN de prueba'),'Video',{disabled:busy})}
    <small>${f.wallet.live?'Pago real en Stripe. Los créditos son exclusivos de este negocio y marca.':'Sin cargos reales.'} Al volver de Stripe, consulta el saldo para confirmar el pago.</small>`:f.wallet?'<small>La tienda VSP está desactivada. El saldo de este negocio no está disponible.</small>':''}
-  <p>Escribe el diálogo como un mensaje. Pulsa Enter después de cada frase. Cada línea dura 3 segundos.</p>
+  <p>Describe personajes, acciones y diálogo en hasta 500 caracteres. Gemini genera un video de 9 segundos con sonido.</p>
   <label>Título<input data-fruit="title" maxlength="120" value="${esc(f.title)}" ${locked}></label>
   <label>Formato<select data-fruit="ratio" ${locked}>${['9:16','16:9','1:1','3:4','4:3'].map(r=>`<option ${r===f.ratio?'selected':''}>${r}</option>`).join('')}</select></label>
   <label>Personajes y escena para Gemini (opcional)<input data-fruit="visual" maxlength="70" placeholder="Una pizza con un tenedor en una pizzería" value="${esc(f.visual||'')}" ${locked}></label>
-  <label>Guion<textarea rows="5" data-fruit="text" maxlength="180000" ${locked}>${esc(f.text)}</textarea></label>
+  <label>Guion<textarea rows="5" data-fruit="text" maxlength="180000" aria-describedby="fruit-count" ${locked}>${esc(f.text)}</textarea><small id="fruit-count" data-fruit-count aria-live="polite">${f.text.trimStart().startsWith('{')?'Guion importado':f.text.length+'/500 caracteres'}</small></label>
   <small>Pulsa Validar guion para ver las opciones. Para usar tus personajes elige Gemini. El montaje local con texto solo muestra Manzana y Pera y es silencioso.</small>
   ${action('fruit-check','Validar guion','FileText',{disabled:busy})}
   ${f.summary?`<strong data-fruit-summary role="status">${f.summary.scenes} escenas · ${f.summary.seconds} s · ${f.summary.frames} fotogramas</strong>
@@ -135,22 +135,25 @@ function fruitPanel(s){
      <select data-fruit-clip="${i}" ${locked}><option value="">Sin clip de Galería</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
     (custom&&!f.requestId?'<small>Los personajes personalizados requieren Gemini. El montaje local está desactivado para este guion.</small>':action('fruit-create',f.requestId?'Consultar video':'Montaje local · guardar MP4'+(f.wallet?.enabled&&!f.wallet.live?' · '+Math.ceil(f.summary.seconds/5)+' créditos de prueba':''),'Video',{disabled:busy,primary:true}))}
     ${custom&&!direct&&!f.wallet?.live?'<strong role="status">Esta cuenta no tiene acceso a Gemini en este negocio. Revisa tu cuenta y vuelve a validar.</strong>':''}
-    ${custom&&direct&&(f.summary.scenes>3||f.script.metadata.aspect_ratio!=='9:16'||f.script.scenes.some(x=>x.duration!=='3s'))?'<strong>Usa formato 9:16 y de una a tres líneas de 3 segundos.</strong>':''}
-    ${direct&&f.summary.scenes<=3&&f.script.scenes.every(x=>x.duration==='3s')&&f.script.metadata.aspect_ratio==='9:16'&&!f.requestId?action('fruit-direct','Usar saldo de Google · Gemini Omni · '+f.summary.seconds+' s','Video',{disabled:busy,primary:true}):''}
-    ${f.wallet?.live&&f.summary.seconds===3&&f.summary.scenes===1&&f.script.metadata.aspect_ratio==='9:16'&&!f.requestId?action('fruit-omni','Crear con Gemini Omni · 1 crédito · 3 s','Video',{disabled:busy||!f.wallet.available}):''}` :''}
+    ${custom&&direct&&(!fruitOmniReady(f))?'<strong>Usa formato 9:16, 9 segundos y hasta 500 caracteres.</strong>':''}
+    ${direct&&fruitOmniReady(f)&&!f.requestId?action('fruit-direct','Usar saldo de Google · Gemini Omni · '+f.summary.seconds+' s','Video',{disabled:busy,primary:true}):''}
+    ${f.wallet?.live&&fruitOmniReady(f)&&!f.requestId?action('fruit-omni','Crear con Gemini Omni · 3 créditos · 9 s','Video',{disabled:busy||f.wallet.available<3}):''}` :''}
   </div></details>`;
+}
+function fruitOmniReady(f){
+ const scenes=f.script?.scenes||[];
+ return f.summary?.seconds===9&&f.script?.metadata?.aspect_ratio==='9:16'&&((scenes.length===1&&scenes[0].duration==='9s')||(scenes.length===3&&scenes.every(s=>s.duration==='3s')))&&scenes.map(s=>String(s.caption||s.motion_prompt||'').trim()).join('\n').length<=500;
 }
 export function fruitScript(f){
  const value=f.text.trim();
  if(value.startsWith('{')){
   try{const script=JSON.parse(value);if(f.visual?.trim()&&script?.metadata)script.metadata.visual=f.visual.trim();return script}catch{throw Error('Revisa el guion importado o escribe una frase por línea sin llaves.')}
  }
- const lines=value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- if(!lines.length||lines.some(x=>x.length>140))throw Error('Escribe líneas de 1 a 140 caracteres.');
+ if(!value||f.text.length>500)throw Error('Escribe un guion de 1 a 500 caracteres.');
  const visual=f.visual?.trim()||(value==='¿Quién se llevó mi anillo?\n¡Lo guardé dentro de la tarta!\n¿Y quién se comió la tarta?'?'Manzana y Pera':'');
  return {metadata:{visual,title:f.title.trim()||'Frutanovela',aspect_ratio:f.ratio},
-  scenes:lines.map((caption,i)=>({scene:i+1,duration:'3s',caption,speaker:i%2,
-   media_prompt:visual||caption,motion_prompt:caption}))};
+  scenes:[{scene:1,duration:'9s',caption:value,speaker:0,
+   media_prompt:visual||value,motion_prompt:value}]};
 }
 
 function videoExport(root,s,current){
@@ -434,6 +437,10 @@ export function bindEstudio(root,s,ctx) {
     panel.querySelectorAll('[data-fruit]').forEach(input=>{
       input.oninput=()=>{
         f[input.dataset.fruit]=input.value;f.open=true;f.summary=null;f.requestId=null;
+        if(input.dataset.fruit==='text'){
+          const count=panel.querySelector('[data-fruit-count]');
+          if(count)count.textContent=input.value.trimStart().startsWith('{')?'Guion importado':input.value.length+'/500 caracteres';
+        }
         panel.querySelector('[data-studio="fruit-direct"]')?.remove();
         panel.querySelector('[data-studio="fruit-omni"]')?.remove();
         const create=panel.querySelector('[data-studio="fruit-create"]');
@@ -479,12 +486,12 @@ export function bindEstudio(root,s,ctx) {
       if(!omni&&!f.requestId&&f.visual?.trim())throw Error('Para usar tus personajes elige Gemini.');
       if(omni&&(f.clips.some(Boolean)||(!direct&&!f.wallet?.live)))throw Error('Para usar IA, elige Sin clip de Galería.');
       if(direct&&!confirm('Generar un video nuevo de '+f.summary.seconds+' segundos a 360p con el saldo real de Gemini API. Google puede cobrar incluso si falla el guardado. ¿Autorizar este consumo?'))return;
-      if(omni&&!direct&&!confirm('Enviar esta escena a Gemini Omni y descontar 1 crédito al guardarla en Galería. ¿Continuar?'))return;
+      if(omni&&!direct&&!confirm('Enviar esta escena a Gemini Omni y descontar 3 créditos al guardarla en Galería. ¿Continuar?'))return;
       const retry=!!f.requestId;
       f.requestId??=crypto.randomUUID();
       let job;
       try{
-        job=retry?await api.fruitStatus(f.requestId):await api.fruit({action:'render',omni,direct,confirm:direct?'GEMINI_'+f.summary.seconds+'S':undefined,credits:f.wallet?.enabled?Math.ceil(f.summary.seconds/5):undefined,script:f.script,clips:f.clips,requestId:f.requestId});
+        job=retry?await api.fruitStatus(f.requestId):await api.fruit({action:'render',omni,direct,confirm:direct?'GEMINI_'+f.summary.seconds+'S':undefined,credits:f.wallet?.enabled?Math.ceil(f.summary.seconds/(f.wallet.live?3:5)):undefined,script:f.script,clips:f.clips,requestId:f.requestId});
         for(let i=0;i<155&&job.state==='processing';i++){
           await new Promise(resolve=>setTimeout(resolve,3000));
           if(!current())return;

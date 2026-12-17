@@ -37,7 +37,7 @@ test('Ordinary accounts lack the Google balance controls by default',async()=>{
  const {estudio}=await import('./cp16/estudio.mjs');
  const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'ads'};
  estudio(s);
- Object.assign(s.studio.fruit,{summary:{scenes:1,seconds:3,frames:90},script:{metadata:{aspect_ratio:'9:16'},scenes:[{duration:'3s'}]}});
+ Object.assign(s.studio.fruit,{summary:{scenes:1,seconds:9,frames:270},script:{metadata:{aspect_ratio:'9:16'},scenes:[{duration:'9s',caption:'Hola'}]}});
  assert.doesNotMatch(estudio(s),/fruit-direct|fruit-ring/);
  s.providerAdmin=true;
  assert.match(estudio(s),/fruit-direct/);
@@ -72,7 +72,7 @@ test('Pizza and fork reach Gemini without forced fruit characters',async()=>{
   assert.match(input,/pizza/);
   if(visual)assert.match(input,/tenedor/);
   assert.doesNotMatch(input,/Manzana|Pera|apple|pear/i);
-  assert.equal((await require('./frutanovelas-offline').validateScript(script)).seconds,3);
+  assert.equal((await require('./frutanovelas-offline').validateScript(script)).seconds,9);
  }
 });
 test('A scoped owner can use Gemini without global admin or cross-tenant access',async()=>{
@@ -89,9 +89,29 @@ test('A scoped owner can use Gemini without global admin or cross-tenant access'
  const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner',fruitDirect:true},screen:'ads'};
  estudio(s);
  const f=s.studio.fruit;
- f.visual='Pizza y tenedor';f.script=fruitScript(f);f.summary={seconds:9,scenes:3,frames:270};
+ f.visual='Pizza y tenedor';f.script=fruitScript(f);f.summary={seconds:9,scenes:1,frames:270};
  assert.match(estudio(s),/fruit-direct/);
  assert.doesNotMatch(estudio(s),/fruit-create|Súper Admin/);
  f.access=false;
  assert.doesNotMatch(estudio(s),/fruit-direct|fruit-create/);
+});
+
+test('Nine seconds and 500 characters reach the original provider without truncation',async()=>{
+ const {fruitScript,estudio}=await import('./cp16/estudio.mjs');
+ const {directPrompt,omniScript}=require('./fruta/routes');
+ const {charge}=require('./fruta/credits');
+ const input={text:'a'.repeat(499)+'Z',title:'Prueba',ratio:'9:16',visual:'x'.repeat(70)};
+ const script=fruitScript(input);
+ assert.equal(omniScript(script),true);
+ assert.equal((await require('./frutanovelas-offline').validateScript(script)).frames,270);
+ assert.throws(()=>fruitScript({...input,text:input.text+'x'}),/500/);
+ assert.equal(omniScript({...script,scenes:[{...script.scenes[0],caption:input.text+'x'}]}),false);
+ assert.equal(omniScript({...script,scenes:[{...script.scenes[0],duration:'3s'}]}),false);
+ assert.equal(charge(9,true),3);assert.equal(charge(9,false),2);assert.equal(charge(3,true),1);
+ const prompt=directPrompt(script);assert.ok(prompt.endsWith(input.text));
+ let calls=0;await assert.rejects(scene(prompt,'mock',async(url,opts)=>{
+  calls++;const body=JSON.parse(opts.body);assert.equal(body.input,prompt);assert.equal(body.response_format.duration,'9s');return {ok:false,status:429};
+ },9),/HTTP_429/);assert.equal(calls,1);
+ const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'ads'};estudio(s);
+ s.studio.fruit.text=input.text;assert.match(estudio(s),/500\\/500 caracteres/);
 });
