@@ -3,11 +3,12 @@ const {promisify}=require('node:util'),path=require('node:path'),fs=require('nod
 const endpoint='https://generativelanguage.googleapis.com/v1beta/interactions';
 const model='gemini-omni-1.2-flash';
 // Exactly one text-to-video request. Never resubmit on timeout, missing data or provider error.
-async function scene(input,key=process.env.GEMINI_API_KEY,send=fetch){
+async function scene(input,key=process.env.GEMINI_API_KEY,send=fetch,seconds=3){
+ if(![3,6,9].includes(seconds))throw Error("OMNI_INPUT");
  if(!key||typeof input!=='string'||!input.trim()||input.length>600)throw Error('OMNI_INPUT');
  const response=await send(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
   headers:{'Content-Type':'application/json','x-goog-api-key':key},
-  body:JSON.stringify({model,input,response_format:{type:'video',duration:'3s',resolution:'360p',aspect_ratio:'9:16'}})});
+  body:JSON.stringify({model,input,response_format:{type:'video',duration:seconds+'s',resolution:'360p',aspect_ratio:'9:16'}})});
  if(!response.ok)throw Error('OMNI_HTTP_'+response.status);
  const d=await response.json();
  if(d.status!=='completed')throw Error('OMNI_INCOMPLETE');
@@ -19,7 +20,7 @@ async function scene(input,key=process.env.GEMINI_API_KEY,send=fetch){
  const tokens=d.usage?.total_tokens;
  return {video,tokens:Number.isSafeInteger(tokens)&&tokens>0?tokens:null};
 }
-async function verify(video){
+async function verify(video,seconds=3){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'omni-'));
  try{
   const file=path.join(dir,'scene.mp4');
@@ -29,7 +30,7 @@ async function verify(video){
    ['-v','error','-protocol_whitelist','file','-f','mov','-select_streams','v:0','-show_entries','stream=codec_name,width,height,duration','-of','json',file],
    {timeout:8000,maxBuffer:65536,env:{PATH:process.env.PATH}});
   const v=JSON.parse(stdout).streams[0];
-  if(!(v?.codec_name==='h264'&&v.width<v.height&&v.width<=400&&v.height<=720&&Math.abs(v.duration-3)<0.1))throw Error('OMNI_INVALID_MP4');
+  if(!(v?.codec_name==='h264'&&v.width<v.height&&v.width<=400&&v.height<=720&&Math.abs(v.duration-seconds)<0.1))throw Error('OMNI_INVALID_MP4');
   return v.width+'x'+v.height+' '+v.duration+'s';
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 }

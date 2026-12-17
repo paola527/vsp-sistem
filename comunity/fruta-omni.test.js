@@ -43,3 +43,12 @@ test('Only Super Admin has the real Google balance controls',async()=>{
  assert.match(estudio(s),/fruit-direct/);
  assert.match(estudio(s),/fruit-ring/);
 });
+test('Three dialogue lines request one 9s video without retries',async()=>{
+ let calls=0;
+ await assert.rejects(scene('a / b / c','mock',async(url,opts)=>{
+  calls++;assert.equal(JSON.parse(opts.body).response_format.duration,'9s');
+  return {ok:false,status:429};
+ },9),/HTTP_429/);
+ assert.equal(calls,1);
+ await assert.rejects(scene('x','mock',null,12),/OMNI_INPUT/);
+});

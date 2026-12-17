@@ -18,7 +18,18 @@ function render(dir){
   worker.once('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(Error(code===22?'INVALID_CLIP':'RENDER_FAILED'))});
  });
 }
-async function produce({omni,script,clips,summary,scope,requestId,media,run,metered}){
+async function produce({direct,omni,script,clips,summary,scope,requestId,media,run,metered}){
+ if(direct){
+  const provider=require('./omni');
+  const lines=script.scenes.map(s=>String(s.caption||s.motion_prompt).trim());
+  const input='Vertical 3D cartoon. Red apple and green pear alternate in Mexican Spanish. One line every 3 seconds, in order. '+lines.join(' / ');
+  const {video,tokens}=await provider.scene(input,undefined,undefined,summary.seconds);
+  const info=await provider.verify(video,summary.seconds);
+  console.info('[FRUTA-DIRECT]',info,'tokens',tokens);
+  const saved=await media({...scope,operation:'cp16_save',name:String(script.metadata.title||'Frutanovela').slice(0,120),aspectRatio:'9:16',requestId,url:'data:video/mp4;base64,'+video.toString('base64')});
+  if(saved.status!==200||!saved.data?.item?.id)throw Error('SAVE_FAILED');
+  return saved.data.item.id;
+ }
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-fruta-'));
  try{
   const dest=path.join(dir,'bundle');
@@ -88,10 +99,10 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(action==='render'&&(!req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId))return fail(res,403,'BUSINESS_NOT_AUTHORIZED');
   const omni=req.body.omni===true;
   const direct=req.body.direct===true;
-  if(direct&&(!admin(req)||!omni||action!=='render'||req.body.confirm!=='GEMINI_3S'||!process.env.GEMINI_API_KEY))return fail(res,403,'ADMIN_REQUIRED');
+  if(direct&&(!admin(req)||!omni||action!=='render'||req.body.confirm!=='GEMINI_'+(script.scenes.length*3)+'S'||!process.env.GEMINI_API_KEY))return fail(res,403,'ADMIN_REQUIRED');
   if(omni&&!direct&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
-  if(omni&&(script.metadata?.aspect_ratio!=='9:16'||script.scenes.length!==1||
-     script.scenes[0]?.duration!=='3s'||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
+  if(omni&&(script.metadata?.aspect_ratio!=='9:16'||!script.scenes.length||script.scenes.length>(direct?3:1)||
+     script.scenes.some(s=>s?.duration!=='3s'||(direct&&String(s.caption||s.motion_prompt).length>140))||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
   const id=key(req.flyer,requestId);
   const hash=createHash('sha256').update(JSON.stringify([script,clips,omni,direct])).digest('hex');
   if(action==='render'){
@@ -137,7 +148,7 @@ function mount({app,cp16,guard,stageFail,run=render}){
   }
   const job={hash,result:{state:'processing',summary}};
   jobs.set(id,job);
-  produce({omni,metered,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
+  produce({direct,omni,metered,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
    .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
    .catch(async e=>{
     if(metered)await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false)).catch(()=>{});
