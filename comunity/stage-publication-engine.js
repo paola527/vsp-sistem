@@ -23,7 +23,8 @@ async function ensureWhatsapp(pool){
 }
 function whatsappEvents(body){
  const events=[];
- for(const entry of body?.entry||[]){
+ if(!Array.isArray(body?.entry))return events;
+ for(const entry of body.entry){
   if(!numeric(entry?.id)||!Array.isArray(entry.changes))continue;
   for(const change of entry.changes){
    const value=change?.value,phoneId=value?.metadata?.phone_number_id;

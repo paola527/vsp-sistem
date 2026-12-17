@@ -134,3 +134,11 @@ test('VP03/09: blocked schedules and accepted WhatsApp messages never imply disp
  const accepted=publishedPreviewSlides(s,[{target:'whatsapp:123',mediaId:'1',externalId:'wamid.test',status:'submitted'}],'1')[0];
  assert.equal(accepted.status,'Aceptado por Meta · entrega no confirmada');assert.equal(accepted.published,false);assert.equal(accepted.receipt,true);
 });
+
+test('CD10 malformed WhatsApp entry containers are ignored without blocking valid callbacks',()=>{
+ const {whatsappEvents}=require('./stage-publication-engine');
+ for(const body of [null,{}, {entry:{}},{entry:42},{entry:'invalid'},{entry:[null,{}, {id:'123',changes:{}}]}]) assert.deepEqual(whatsappEvents(body),[]);
+ const timestamp=String(Math.floor(Date.now()/1000));
+ const valid={id:'123',changes:[{field:'messages',value:{messaging_product:'whatsapp',metadata:{phone_number_id:'456'},statuses:[null,{id:'wamid.test',status:'sent',timestamp}]}}]};
+ assert.equal(whatsappEvents({entry:[null,{},valid]}).length,1);
+});
