@@ -103,6 +103,46 @@ export function brandMedia(creations,brandId){
    .map(c=>({id:String(c.id),creationId:String(c.id),name:splitStyledIdea(c.idea||c.fb_caption||'Flyer').idea,
      type:c.video_url?'video':'image',url:c.video_url||c.image_url,motion:c.motion}));
 }
+const creativeModes=[
+ {name:'Flyer promocional',label:'Imagen con oferta',style:'Publicitario moderno',idea:'Hamburguesa artesanal con queso y papas sobre fondo rojo. Titular grande «2×1». Sin más texto.'},
+ {name:'Foto de producto',label:'Imagen sin texto',style:'Fotografía hiperrealista',idea:'Solo una hamburguesa artesanal con queso sobre fondo beige liso. Luz de estudio y sombra suave. Sin textos, logos, personas ni acompañamientos.'},
+ {name:'Video corto',label:'Solo ejemplo',info:'Anuncio realista en movimiento. La generación de este formato sigue en pruebas.'},
+ {name:'Historia para redes',label:'Imagen vertical',style:'Lifestyle natural HD',idea:'Historia vertical 9:16 para redes. Una mujer adulta sonriente sostiene una hamburguesa con queso en una cafetería. Deja márgenes superior e inferior libres. Sin texto.'},
+ {name:'Animación IA',label:'Solo ejemplo',info:'Para animar una imagen guardada se necesita un motor activo y una tarifa confirmada. Esta opción sigue pendiente de validación.'},
+ {name:'Frutanovelas IA',label:'Guion y personajes',info:'Escribe un diálogo y describe la escena. Valida el guion para consultar las opciones de video disponibles en tu cuenta.'}
+];
+function creativeChoices(d){
+ const mode=creativeModes[d.creativeChoice];
+ const locked=d.busy?'disabled':'';
+ return `<p>Elige cómo anunciar tu producto. Explorar los ejemplos no consume créditos.</p>
+ <div class="ev-grid" role="group" aria-label="Formatos creativos">${creativeModes.map((m,i)=>`<button type="button" data-ev="${i}" aria-pressed="${mode===m}" ${locked}><span aria-hidden="true"></span><b>${m.name}</b><small>${m.label}</small></button>`).join('')}</div>
+ <div class="ev-card" tabindex="-1" aria-live="polite" ${mode?'':'hidden'}>${mode?`<strong>${mode.name}</strong><p>${mode.idea||mode.info}</p>
+ ${mode.idea?(d.preview?'<small>Termina tu diseño actual y elige Nueva imagen para usar esta plantilla.</small>':`<button type="button" data-ev-use ${locked}>${d.prompt.trim()?'Aplicar estilo vertical a mi idea':'Personalizar ejemplo'}</button>`):mode===creativeModes[5]?`<button type="button" data-ev-use ${locked}>Ir al guion</button>`:''}`:''}</div>`;
+}
+function bindCreativeChoices(root,panel,d,ctx){
+ const field=key=>root.querySelector(key);
+ panel.querySelectorAll('[data-ev]').forEach(button=>button.onclick=()=>{
+  if(d.busy)return;
+  d.creativeChoice=Number(button.dataset.ev);
+  d.fruit.open=true;
+  ctx.render();
+  const card=field('.ev-card');
+  card?.focus({preventScroll:true});card?.scrollIntoView({block:'nearest'});
+ });
+ const use=panel.querySelector('[data-ev-use]');
+ if(use)use.onclick=()=>{
+  if(d.busy)return;
+  const mode=creativeModes[d.creativeChoice];
+  if(mode===creativeModes[5])return panel.querySelector('[data-fruit="text"]')?.focus();
+  if(!mode?.idea||d.preview)return;
+  if(!d.prompt.trim())d.prompt=mode.idea;
+  d.visualStyle=mode.style;
+  d.ratio='9:16';
+  ctx.render();
+  field('[data-field="prompt"]')?.focus();
+ };
+}
+
 function fruitPanel(s){
  if(!s.active||s.guest||!['owner','admin'].includes(s.tenant?.role))return '';
  const d=s.studio,busy=!!d.busy,locked=busy?'disabled':'';
@@ -111,11 +151,12 @@ function fruitPanel(s){
  const custom=!!f.visual?.trim();
  const videos=(s.items||[]).filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
  return `<details data-fruit-panel ${f.open!==false?'open':''}><summary>Espacio Creativo Visual</summary>
+  ${creativeChoices(d)}
   <div class="stack">
   <strong>Frutanovelas IA</strong>
   ${direct?`<strong>Gemini Omni · ${s.providerAdmin?'Súper Admin':'Acceso autorizado'}</strong>
   <a class="est-act" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Ver saldo de Gemini en Google ↗</a>
-  <small>Google muestra tu saldo en pesos. Puedes generar con Gemini aunque la tienda VSP esté desactivada.</small>
+  <small>El saldo de Google es independiente de los créditos VSP. Generar con Google puede tener costo.</small>
   ${action('fruit-ring','Ver y guardar El anillo perdido · IA real · 3 s','Video',{disabled:busy})}
   <small>Recuperar la prueba no genera otro cargo. Para un video nuevo escribe hasta 500 caracteres en 9:16, valida y elige Usar saldo de Google.</small>`:''}
   ${action('fruit-balance',f.checking?'Consultando créditos VSP…':'Consultar créditos VSP del negocio','RefreshCw',{disabled:busy})}
@@ -123,14 +164,14 @@ function fruitPanel(s){
   ${f.wallet?.enabled?`<strong role="status">${f.wallet.live?'Frutanovelas IA':'Prueba'} · ${f.wallet.available} créditos disponibles · ${f.wallet.live?'1 por cada 3 s de IA vertical (3 créditos por 9 s)':'1 por cada 5 s o fracción'}</strong>
    ${action('fruit-buy',(f.wallet.pending?'Continuar':'Comprar')+' · '+f.wallet.price.units+' créditos por $'+(f.wallet.price.cents/100).toFixed(2)+(f.wallet.live?' MXN':' MXN de prueba'),'Video',{disabled:busy})}
    <small>${f.wallet.live?'Pago real en Stripe. Los créditos son exclusivos de este negocio y marca.':'Sin cargos reales.'} Al volver de Stripe, consulta el saldo para confirmar el pago.</small>`:f.wallet?'<small>La tienda VSP está desactivada. El saldo de este negocio no está disponible.</small>':''}
-  <p>Describe personajes, acciones y diálogo en hasta 500 caracteres. Gemini genera un video de 9 segundos con sonido.</p>
+  <p>Describe personajes, acciones y diálogo en hasta 500 caracteres. Con acceso a Gemini puedes solicitar 9 segundos de video vertical con sonido.</p>
   <label>Título<input data-fruit="title" maxlength="120" value="${esc(f.title)}" ${locked}></label>
   <label>Formato<select data-fruit="ratio" ${locked}>${['9:16','16:9','1:1','3:4','4:3'].map(r=>`<option ${r===f.ratio?'selected':''}>${r}</option>`).join('')}</select></label>
   <label>Personajes y escena para Gemini (opcional)<input data-fruit="visual" maxlength="70" placeholder="Una pizza con un tenedor en una pizzería" value="${esc(f.visual||'')}" ${locked}></label>
   <label>Guion<textarea rows="5" data-fruit="text" maxlength="180000" aria-describedby="fruit-count" ${locked}>${esc(f.text)}</textarea><small id="fruit-count" data-fruit-count aria-live="polite">${f.text.trimStart().startsWith('{')?'Guion importado':f.text.length+'/500 caracteres'}</small></label>
   <small>Pulsa Validar guion para ver las opciones. Para usar tus personajes elige Gemini. El montaje local con texto solo muestra Manzana y Pera y es silencioso.</small>
   ${action('fruit-check','Validar guion','FileText',{disabled:busy})}
-  ${f.summary?`<strong data-fruit-summary role="status">${f.summary.scenes} escenas · ${f.summary.seconds} s · ${f.summary.frames} fotogramas</strong>
+  ${f.summary?`<strong data-fruit-summary role="status">${f.summary.scenes} ${f.summary.scenes===1?"escena":"escenas"} · ${f.summary.seconds} s · ${f.summary.frames} fotogramas previstos en el guion</strong>
    ${f.summary.seconds>120||f.summary.scenes>30?'<small>Para exportar, divide el guion en episodios de hasta 30 escenas y 120 segundos.</small>':
     f.script.scenes.map((v,i)=>`<label>Escena ${i+1} · ${esc(v.duration)} · ${esc(String(v.caption??v.beat??'').slice(0,60))}
      <select data-fruit-clip="${i}" ${locked}><option value="">Sin clip de Galería</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
@@ -434,6 +475,7 @@ export function bindEstudio(root,s,ctx) {
   const panel=root.querySelector('[data-fruit-panel]');
   if(panel){
     const f=d.fruit;
+    bindCreativeChoices(root,panel,d,ctx);
     panel.ontoggle=()=>{if(panel.isConnected)f.open=panel.open};
     panel.querySelectorAll('[data-fruit]').forEach(input=>{
       input.oninput=()=>{
@@ -665,3 +707,4 @@ export function bindEstudio(root,s,ctx) {
     };
   });
 }
+
