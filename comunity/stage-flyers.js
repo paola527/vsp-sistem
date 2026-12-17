@@ -48,7 +48,7 @@ function mountFlyers({app,base,authenticate,access,cp16,parse,call,stageFail,has
   let image;
   try{
    const {sourceImage,kit}=lookup.data;
-   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage:b.regenerate===true||b.mode==='style_transform'?undefined:sourceImage,photo,mode:b.mode});
+   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage:b.regenerate===true||b.mode==='style_transform'?undefined:sourceImage,photo,mode:b.mode,optimize:!!req.cp16});
    image=await stamp(image,kit?.logo);
   }catch(e){
    await call('comunity',{operation:'flyer_release',...input});
