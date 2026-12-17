@@ -53,7 +53,7 @@ async function telegramRead(token,method,body,request=fetch){
  if(!providers.telegram.tokenValid(token))throw error('NETWORK_REAUTHORIZE');
  const r=await request('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});
  const d=await r.json();
- if(!r.ok||d?.ok!==true||!d.result)throw error('TELEGRAM_CHANNEL_UNCONFIRMED');
+ if(!r.ok||d?.ok!==true||d.result==null)throw error('TELEGRAM_CHANNEL_UNCONFIRMED');
  return d.result;
 }
 // VP08: read-only channel authority; a historical send receipt is not a live view count.
@@ -71,9 +71,12 @@ async function telegramPublicationRead(args,{request=fetch,loadGrant=storedGrant
  ]);
  if(bot.is_bot!==true||String(bot.id)!==grant.accountId||String(chat.id)!==chatId||chat.type!=='channel'||String(member.user?.id)!==grant.accountId||member.status!=='administrator')throw error('TELEGRAM_CHANNEL_UNCONFIRMED');
  // Bot API can return the pinned message via getChat, but not arbitrary posts.
+ let channelMembers=null;
+ // Channel audience is not post reach, views or reactions. Failure cannot erase a verified receipt.
+ try{const count=await telegramRead(grant.accessToken,'getChatMemberCount',{chat_id:chatId},request);if(Number.isSafeInteger(count)&&count>=0)channelMembers=count;}catch{}
  const p=chat.pinned_message;
  const exact=p&&String(p.chat?.id)===chatId&&String(p.message_id)===m[2];
- return {status:'verified',metrics:{views:null,reactions:null},text:exact?(typeof p.caption==='string'?p.caption:typeof p.text==='string'?p.text:null):null,receiptOnly:!exact,checkedAt:new Date().toISOString()};
+ return {status:'verified',metrics:{views:null,reactions:null},channelMembers,text:exact?(typeof p.caption==='string'?p.caption:typeof p.text==='string'?p.text:null):null,receiptOnly:!exact,checkedAt:new Date().toISOString()};
 }
 async function preflight(args){
  const {b,item,target,env=process.env,request=fetch}=args;

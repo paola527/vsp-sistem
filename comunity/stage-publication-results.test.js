@@ -88,18 +88,21 @@ test('VP11: title only from verified provider, never from unverified data',async
  assert.equal(verifiedProviderTitle({status:'verified',title:'Original'}),'Original');
 });
 
-test('VP08 Telegram reads only the exact tenant-bound channel; counters remain unavailable',async()=>{
+test('CD09 Telegram reads only the exact tenant-bound channel; audience is separate from post metrics',async()=>{
  const row={target:'telegram:123',externalId:'-100123:7',status:'published'};
  const business={key:'telegram:123',brandId:'2',accounts};
  const env={VSP_TELEGRAM_CHANNEL_BINDINGS:JSON.stringify([{tenantId:'1',brandId:'2',businessKey:business.key,botId:'123',chatId:'-100123'}])};
  const networkGrant=async()=>({platform:'telegram',accountId:'123',accessToken:'123:'+ 'a'.repeat(24)});
  let calls=0;
- const request=async(url,opts)=>{calls++;const method=url.split('/').pop();assert.ok(['getMe','getChat','getChatMember'].includes(method));const result=method==='getMe'?{id:123,is_bot:true}:method==='getChat'?{id:-100123,type:'channel',pinned_message:{chat:{id:-100123},message_id:7,caption:'Original'}}:{user:{id:123},status:'administrator'};return {ok:true,json:async()=>({ok:true,result})}};
+ const request=async(url,opts)=>{calls++;const method=url.split('/').pop();assert.ok(['getMe','getChat','getChatMember','getChatMemberCount'].includes(method));if(method==='getChatMemberCount'){assert.deepEqual(JSON.parse(opts.body),{chat_id:'-100123'});return {ok:true,json:async()=>({ok:true,result:0})}}const result=method==='getMe'?{id:123,is_bot:true}:method==='getChat'?{id:-100123,type:'channel',pinned_message:{chat:{id:-100123},message_id:7,caption:'Original'}}:{user:{id:123},status:'administrator'};return {ok:true,json:async()=>({ok:true,result})}};
  const args={row,business,tenantId:'1',env,networkGrant,request};
- const r=await publicationResults(args);assert.equal(r.status,'verified');assert.equal(r.text,'Original');assert.equal(r.receiptOnly,false);assert.deepEqual(r.metrics,{views:null,reactions:null});assert.equal(calls,3);
- assert.equal((await publicationResults({...args,tenantId:'9'})).status,'unavailable');assert.equal(calls,3);
- assert.equal((await publicationResults({...args,row:{...row,externalId:'-100124:7'}})).status,'unavailable');assert.equal(calls,3);
+ const r=await publicationResults(args);assert.equal(r.status,'verified');assert.equal(r.text,'Original');assert.equal(r.receiptOnly,false);assert.deepEqual(r.metrics,{views:null,reactions:null});assert.equal(r.channelMembers,0);assert.equal(calls,4);
+ assert.equal((await publicationResults({...args,tenantId:'9'})).status,'unavailable');assert.equal(calls,4);
+ assert.equal((await publicationResults({...args,row:{...row,externalId:'-100124:7'}})).status,'unavailable');assert.equal(calls,4);
  const unpinned=await publicationResults({...args,row:{...row,externalId:'-100123:8'}});assert.equal(unpinned.receiptOnly,true);assert.equal(unpinned.text,null);
+ for(const value of [-1,'12',1.5,null]){const invalid=await publicationResults({...args,request:async(url,opts)=>url.endsWith('/getChatMemberCount')?{ok:true,json:async()=>({ok:true,result:value})}:request(url,opts)});assert.equal(invalid.status,'verified');assert.equal(invalid.channelMembers,null);}
+ const denied=await publicationResults({...args,request:async(url,opts)=>url.endsWith('/getChatMemberCount')?{ok:false,json:async()=>({ok:false})}:request(url,opts)});assert.equal(denied.status,'verified');assert.equal(denied.channelMembers,null);
+ const {verifiedChannelMembers}=await import('./cp16/pautar.mjs');assert.equal(verifiedChannelMembers({status:'verified',channelMembers:0}),0);assert.equal(verifiedChannelMembers({status:'unavailable',channelMembers:4}),null);assert.equal(verifiedChannelMembers({status:'verified',channelMembers:-1}),null);
 });
 
 test('VP09 WhatsApp: only confirmed receipt events count, acceptance never means publication',async()=>{
