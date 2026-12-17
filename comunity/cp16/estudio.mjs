@@ -110,7 +110,7 @@ function fruitPanel(s){
  const direct=f.access??(s.providerAdmin===true||s.tenant?.fruitDirect===true);
  const custom=!!f.visual?.trim();
  const videos=(s.items||[]).filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
- return `<details data-fruit-panel ${f.open?'open':''}><summary>Frutanovelas</summary>
+ return `<details data-fruit-panel ${f.open!==false?'open':''}><summary>Frutanovelas</summary>
   <div class="stack">
   ${direct?`<strong>Gemini Omni · ${s.providerAdmin?'Súper Admin':'Acceso autorizado'}</strong>
   <a class="est-act" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Ver saldo de Gemini en Google ↗</a>
@@ -503,7 +503,7 @@ export function bindEstudio(root,s,ctx) {
       if(!current())return;
       const {item}=await api.source(job.mediaId);
       if(current()&&item?.type==='video'&&String(job.mediaId)===String(item.id)){
-        s.item=item;f.open=false;d.galleryLoaded=true;ctx.go('gallery');ctx.notice('Frutanovela guardada en Galería.');
+        s.item=item;f.open=true;d.galleryLoaded=true;ctx.go('gallery');ctx.notice('Frutanovela guardada en Galería.');
       }
     });
   };
@@ -557,7 +557,7 @@ export function bindEstudio(root,s,ctx) {
           await reload();
           if(!current())return;
           const {item}=await api.source(r.mediaId);
-          if(current()){s.item=item;d.fruit.open=false;d.galleryLoaded=true;ctx.go('gallery');ctx.notice('Gemini Omni · '+(r.tokens||'—')+' tokens · Guardado en Galería.')}
+          if(current()){s.item=item;d.fruit.open=true;d.galleryLoaded=true;ctx.go('gallery');ctx.notice('Gemini Omni · '+(r.tokens||'—')+' tokens · Guardado en Galería.')}
         });
         case 'fruit-omni': return fruitTask(true,true);
         case 'fruit-create': return fruitTask(true);
