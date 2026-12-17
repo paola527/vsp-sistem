@@ -1,6 +1,11 @@
 import {splitStyledIdea} from './design.mjs';
 export {bindDesign,formatFor,kitFields,toolsRow,shareImage,stopVoice} from './design.mjs';
 const messages={
+  VIDEO_PRICE_CHANGED:'Cambió el costo de animación. Consulta la tarifa y confirma de nuevo.',
+  VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED:'La animación está desactivada. Conservamos tu flyer.',
+  INSUFFICIENT_CREDITS:'No hay suficientes créditos para animar este flyer.',
+  VIDEO_SCOPE_FORBIDDEN:'Elige un flyer guardado en el negocio activo.',
+  VIDEO_JOB_NOT_FOUND:'No se encontró la animación de este negocio.',
   FRUIT_INSUFFICIENT:'Créditos insuficientes. Actualiza tu saldo.',
   FRUIT_QUOTE_REQUIRED:'Consulta el saldo y confirma el costo antes de continuar.',
   FRUIT_STORE_OFFLINE:'La tienda de créditos no está disponible.',
@@ -67,7 +72,7 @@ export function studioClient(tenant,brandId,business){
    return send('flyer/'+item.id+'/save',{motion:item.motion,name});
   },
   videoConfig:()=>send('video/config'),
-  videoStart:({requestId,creationId,prompt,aspectRatio})=>send('video',{requestId,creationId,prompt,aspectRatio}),
+  videoStart:({requestId,creationId,prompt,aspectRatio,confirmedCost})=>send('video',{requestId,creationId,prompt,aspectRatio,confirmedCost}),
   videoState:requestId=>send('video/'+encodeURIComponent(requestId)),
   fruitWallet:(action,cents,live=false)=>send('frutanovelas/credits',{action,cents,live}),
   ring:()=>send('frutanovelas/ring',{}),
@@ -166,7 +171,12 @@ export async function animate(url,host){
 export function guestStudioClient(onSave,transport=fetch){
  const base='/api/comunity/landing-creative';
  let attempt,items=[];
- const messages={...guestMessages};
+ const messages={
+  VIDEO_PRICE_CHANGED:'Cambió el costo de animación. Consulta la tarifa y confirma de nuevo.',
+  VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED:'La animación está desactivada. Conservamos tu flyer.',
+  INSUFFICIENT_CREDITS:'No hay suficientes créditos para animar este flyer.',
+  VIDEO_SCOPE_FORBIDDEN:'Elige un flyer guardado en el negocio activo.',
+  VIDEO_JOB_NOT_FOUND:'No se encontró la animación de este negocio.',...guestMessages};
  async function send(path='',body){
   const r=await transport(base+path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(125000)});
   const d=await r.json().catch(()=>null);
@@ -202,3 +212,4 @@ export function guestStudioClient(onSave,transport=fetch){
  };
 }
 const guestMessages={INVALID_BRAND_STYLE:'Revisa el logo, el color y el estilo.',INVALID_PHOTO:'No se pudo usar la foto. Elige un JPG o PNG compatible.',GUEST_QUOTA_EXHAUSTED:'Ya utilizaste tus tres generaciones. Guarda tus diseños.',GUEST_DAILY_LIMIT:'Se alcanzó el límite de prueba de hoy. Tus diseños se conservan.',IMAGE_GENERATION_FAILED:'El motor no entregó una imagen. No se descontó una generación.',GENERATION_IN_PROGRESS:'Hay una generación en curso. Actualiza la página para recuperar el resultado.',GUEST_CLAIM_RETRY:'Tus diseños siguen guardados temporalmente. Intenta confirmar de nuevo.',RETRY_NEW_REQUEST:'La generación anterior falló. Intenta de nuevo.'};
+
