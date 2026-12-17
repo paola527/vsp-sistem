@@ -110,8 +110,9 @@ function fruitPanel(s){
  const direct=f.access??(s.providerAdmin===true||s.tenant?.fruitDirect===true);
  const custom=!!f.visual?.trim();
  const videos=(s.items||[]).filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
- return `<details data-fruit-panel ${f.open!==false?'open':''}><summary>Frutanovelas</summary>
+ return `<details data-fruit-panel ${f.open!==false?'open':''}><summary>Espacio Creativo Visual</summary>
   <div class="stack">
+  <strong>Frutanovelas IA</strong>
   ${direct?`<strong>Gemini Omni · ${s.providerAdmin?'Súper Admin':'Acceso autorizado'}</strong>
   <a class="est-act" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Ver saldo de Gemini en Google ↗</a>
   <small>Google muestra tu saldo en pesos. Puedes generar con Gemini aunque la tienda VSP esté desactivada.</small>
