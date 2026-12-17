@@ -87,10 +87,35 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     };
     const operation=mode==='style_transform'?'style_transform':sourceImage?'content_edit':mode==='fresh_regeneration'?'fresh_regeneration':'create';
     const direction=operation==='style_transform'?'Crea un diseño totalmente nuevo en el estilo elegido. Mantén la información comercial vigente de la idea, no la estética anterior.':sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior; conserva solamente lo que corresponda a la edición.':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente.';
+    // Groq is an advisory classifier, never an authority to invent new subjects.
+    // The complete original brief remains the authoritative text sent to Gemini.
+    let classifier='original', subject='unspecified';
+    const groqKey=process.env.GROQ_API_KEY;
+    if(groqKey){
+      try{
+        const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+          method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
+          headers:{'Content-Type':'application/json',Authorization:'Bearer '+groqKey},
+          body:JSON.stringify({model:'openai/gpt-oss-120b',temperature:0,
+            messages:[{role:'system',content:'Classify the supplied visual brief only. Reply with one word: object, product, dish, scene, person, or unspecified. Choose scene if the user explicitly requests a setting or multiple interacting subjects. Never add a subject or rewrite the brief.'},
+            {role:'user',content:originalIdea}],max_completion_tokens:256})
+        });
+        if(r.ok){
+          const d=await r.json();
+          const choice=d?.choices?.[0]?.message?.content?.trim().toLowerCase();
+          if(['object','product','dish','scene','person','unspecified'].includes(choice)){
+            subject=choice; classifier='groq';
+          }
+        }
+      }catch{/* Gemini still receives the original brief; no invented replacement. */}
+    }
+    const subjectDirection=['object','product','dish'].includes(subject)
+      ? 'Si la idea solicita un único objeto, producto o platillo, muestra únicamente ese sujeto. Fondo limpio, luz fotográfica y textura física; no agregues personas, utilería, bebidas ni escenas no solicitadas. Si la idea solicita contexto explícito, respétalo.'
+      : 'Representa solamente los sujetos, objetos y contexto explícitamente solicitados. No conviertas un objeto o platillo aislado en una escena social.';
     parts.push({text:direction+'\nIdea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\nDirección visual: '+styleGuide[selection.visualStyle]+'\n':'')+
-      'Proporción: '+aspectRatio+'. No añadas textos no solicitados.'});
+      'Proporción: '+aspectRatio+'. '+subjectDirection+' La idea original prevalece sobre el estilo y la dirección visual. No inventes marcas, nombres, precios, textos ni elementos no solicitados.'});
     console.info('[GF-CREATIVE]',JSON.stringify({operation,style:selection.visualStyle||'auto',sourceImage:!!sourceImage,photo:!!photo,aspectRatio,model}));
-    const classifier='original';
+
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
