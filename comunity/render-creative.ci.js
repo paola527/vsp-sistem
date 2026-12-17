@@ -316,7 +316,9 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  assert.equal((await call({...b,credits:1})).code,'FRUIT_QUOTE_REQUIRED');assert.equal(calls,0);
  assert.equal((await call(b)).status,200);
  const saved=await wait(b.requestId);assert.equal(saved.state,'saved');assert.equal(calls,1);
- assert.equal((await call(b)).mediaId,saved.mediaId);assert.equal(calls,1);
+ const retries=await Promise.all(Array.from({length:8},()=>call(b)));
+ for(const retry of retries){assert.equal(retry.status,200);assert.equal(retry.mediaId,saved.mediaId)}
+ assert.equal(calls,1);
  assert.equal((await call(null,b.requestId,{'x-business':'facebook:94'})).status,404);
  const read=async(change={},operation='cp16_source')=>(await renderFlyer(other,{...scope,...change,operation,mediaId:saved.mediaId})).data;
  assert.equal((await read()).item.url,'data:video/mp4;base64,'+video.toString('base64'));
@@ -326,9 +328,12 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  }
  const ledger=async id=>(await other.query('SELECT delta,state FROM vsp_fruta_live_credits WHERE id=$1',[id])).rows[0];
  assert.deepEqual(await ledger(b.requestId),{delta:-3,state:'spent'});
+ const spent=async()=>(await other.query("SELECT count(*)::int AS charges,sum(delta)::int AS delta FROM vsp_fruta_live_credits WHERE state='spent'")).rows[0];
+ assert.deepEqual(await spent(),{charges:1,delta:-3});
  shouldFail=true;const failed={...b,requestId:randomUUID()};
  assert.equal((await call(failed)).status,200);assert.equal((await wait(failed.requestId)).state,'failed');
  assert.deepEqual(await ledger(failed.requestId),{delta:-3,state:'released'});
+ assert.deepEqual(await spent(),{charges:1,delta:-3});
  assert.equal((await read({},'cp16_gallery')).items.length,1);
  assert.equal((await other.query('SELECT count(*)::int AS n FROM vsp_cp16_media WHERE tenant_id=$1',[scope.tenantId])).rows[0].n,1);
 });
