@@ -195,6 +195,30 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
  const key=v=>JSON.stringify([v.target,v.externalId,v.createdAt]);
  const modes=[['now','Publicar ahora'],['scheduled','Programadas'],['published','Publicadas']];
  let loadError=false,inFlight=null;
+ let records=[],page=0,pages=1,network='',from='',until='';
+ function paginate(){
+  const filtered=records.filter(v=>{
+   if(network&&network!==v.platform)return false;
+   if(!from&&!until)return true;
+   const date=new Date(v.scheduledAt||v.createdAt||NaN);
+   if(!Number.isFinite(date.getTime()))return false;
+   const day=[date.getFullYear(),String(date.getMonth()+1).padStart(2,'0'),String(date.getDate()).padStart(2,'0')].join('-');
+   return (!from||day>=from)&&(!until||day<=until);
+  });
+  pages=Math.max(1,Math.ceil(filtered.length/6));
+  page=Math.max(0,Math.min(page,pages-1));
+  slides=filtered.slice(page*6,page*6+6);
+  index=0;
+ }
+ function controls(){
+  if(loading||loadError||!records.length)return '';
+  return '<div class="vp-modes"><label>Red<select data-vp-filter="network">'+option('','Todas',network)+
+   [...new Set(records.map(v=>v.platform))].map(n=>option(n,previewLabel(n),network)).join('')+'</select></label>'+
+   (mode==='now'?'':'<label>Desde<input type="date" data-vp-filter="from" value="'+esc(from)+'"></label><label>Hasta<input type="date" data-vp-filter="until" value="'+esc(until)+'"></label><small>Hora local del dispositivo</small>')+
+   '<button type="button" data-vp-reset>Limpiar filtros</button></div>'+
+   (from&&until&&from>until?'<small role="alert">La fecha inicial supera la final.</small>':'')+
+   (pages>1?'<div class="row vp-between"><button type="button" data-vp-page="-1" '+(page?'':'disabled')+'>Página anterior</button><span aria-live="polite">'+(page+1)+' / '+pages+'</span><button type="button" data-vp-page="1" '+(page+1<pages?'':'disabled')+'>Página siguiente</button></div>':'');
+ }
  function draw(){
   if(!usable())return;
   const url=safeMedia(currentItem);
@@ -202,7 +226,7 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
    '<div class="vp-body"><div role="group" aria-label="Modalidad" class="vp-modes">'+modes.map(([m,l])=>'<button type="button" data-preview-mode="'+m+'" aria-pressed="'+(m===mode)+'" >'+l+'</button>').join('')+'</div>'+
    (mode==='scheduled'&&schedules?.length?'<label>Programación<select data-preview-schedule>'+(p.view==='schedule'&&String(p.mediaId)===String(item.id)?option('','Borrador actual',selected?.id||''):'')+schedules.map(r=>option(r.id,r.title+' · '+r.localTime,selected?.id)).join('')+'</select></label>':'')+
    (loading?'<small role="status">Consultando registros…</small>':loadError?'<small role="alert">No se pudieron consultar los registros. Actualiza para reintentar.</small>':'')+
-   '<div data-preview-track class="vp-track">'+slides.map(v=>{
+   controls()+ '<div data-preview-track class="vp-track">'+slides.map(v=>{
     const net=previewNetworks[v.platform];if(!net)return '';
     const result=results.get(key(v)),metrics=verifiedPreviewMetrics(result),providerText=result?.status==='verified'&&typeof result.text==='string';
     const picture=url?(currentItem.type==='video'?'<video controls playsinline preload="none" class="vp-media" src="'+esc(url)+'"></video>':'<img alt="Contenido de galería" class="vp-media" src="'+esc(url)+'">'):'<small>Contenido de galería no disponible.</small>';
@@ -245,20 +269,33 @@ function openPreview(el,s,p,item,initialMode,{loadHistory,loadSchedules,loadResu
     }else{selected=selected||schedules[0]||null;slides=selected?previewSlides(s,p,selected):[];}currentItem=item;
    }else{currentItem=item;slides=String(p.mediaId)===String(item.id)?previewSlides(s,p):[];}
    if(!usable()||rev!==revision)return;
-   loading=false;draw();
+   records=slides;paginate();loading=false;draw();
    void fetchVisibleResult();
   }catch{if(usable()&&rev===revision){loading=false;loadError=true;draw();}}
  }
  d.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.vpPage||b.hasAttribute('data-vp-reset')){
+   if(b.dataset.vpPage)page+=Number(b.dataset.vpPage);
+   else{page=0;network=from=until='';}
+   paginate();draw();void fetchVisibleResult();return;
+  }
   if(b.hasAttribute('data-preview-close'))d.close();
-  else if(b.dataset.previewMode){mode=b.dataset.previewMode;void refresh();}
+  else if(b.dataset.previewMode){page=0;network=from=until='';mode=b.dataset.previewMode;void refresh();}
   else if(b.hasAttribute('data-preview-refresh'))void refresh();
   else if(b.hasAttribute('data-preview-prev')||b.hasAttribute('data-preview-next')){
    const track=d.querySelector('[data-preview-track]');if(!slides.length)return;
    index=Math.max(0,Math.min(slides.length-1,index+(b.hasAttribute('data-preview-next')?1:-1)));track.scrollTo({left:index*(track.clientWidth+10),behavior:'smooth'});void fetchVisibleResult();
   }
  });
- d.addEventListener('change',e=>{if(e.target.matches('[data-preview-schedule]')){selected=schedules?.find(r=>r.id===e.target.value)||null;void refresh();}});
+ d.addEventListener('change',e=>{
+  const field=e.target.dataset.vpFilter;
+  if(field){
+   if(field==='network')network=e.target.value;
+   if(field==='from')from=e.target.value;
+   if(field==='until')until=e.target.value;
+   page=0;paginate();draw();void fetchVisibleResult();return;
+  }
+  if(e.target.matches('[data-preview-schedule]')){page=0;network=from=until='';selected=schedules?.find(r=>r.id===e.target.value)||null;void refresh();}});
  d.addEventListener('close',()=>{closed=true;revision++;d.remove()},{once:true});
  if(el.querySelector('dialog[data-vsp-preview]'))return;d.dataset.vspPreview='true';el.append(d);d.showModal();void refresh();
 }
