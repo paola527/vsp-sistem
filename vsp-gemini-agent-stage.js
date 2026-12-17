@@ -58,7 +58,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
   });
 
   // Internal provider, not a public route: credit authority must settle each request.
-  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage, photo, identity={}, mode}) => {
+  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage, photo, identity={}, mode, optimize=false}) => {
     if (typeof idea !== 'string' || !idea.trim() || idea.length > 2000 || !['1:1','4:5','9:16','16:9'].includes(aspectRatio))
       throw Object.assign(new Error('INVALID_FLYER_INPUT'), {status:400});
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -87,10 +87,12 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     };
     const operation=mode==='style_transform'?'style_transform':sourceImage?'content_edit':mode==='fresh_regeneration'?'fresh_regeneration':'create';
     const direction=operation==='style_transform'?'Crea un diseño totalmente nuevo en el estilo elegido. Mantén la información comercial vigente de la idea, no la estética anterior.':sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior; conserva solamente lo que corresponda a la edición.':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente.';
+    const guidance=optimize===true?await require('./comunity/flyer-prompt-guidance').creativeGuidance({idea:originalIdea,style:selection.visualStyle,key:process.env.GROQ_API_KEY}):null;
     parts.push({text:direction+'\nIdea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\nDirección visual: '+styleGuide[selection.visualStyle]+'\n':'')+
-      'Proporción: '+aspectRatio+'. No añadas textos no solicitados.'});
+      'Proporción: '+aspectRatio+'. No añadas textos no solicitados.'+(guidance?'\n'+guidance.instructions:'')});
     console.info('[GF-CREATIVE]',JSON.stringify({operation,style:selection.visualStyle||'auto',sourceImage:!!sourceImage,photo:!!photo,aspectRatio,model}));
-    const classifier='original';
+    const classifier=guidance?.optimizer||'original';
+    if(guidance)console.info('[GF-OPTIMIZER]',JSON.stringify({optimizer:classifier,subject:guidance.subject}));
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
