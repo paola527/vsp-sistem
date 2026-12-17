@@ -62,3 +62,16 @@ test('Gallery separates Google billing from VSP credits and accepts plain dialog
  assert.match(estudio(s),/tienda VSP está desactivada/);
  assert.match(estudio(s),/Consultar créditos VSP del negocio/);
 });
+test('Pizza and fork reach Gemini without forced fruit characters',async()=>{
+ const {fruitScript}=await import('./cp16/estudio.mjs');
+ const {directPrompt}=require('./fruta/routes');
+ const f={visual:'Una pizza con un tenedor',text:'La pizza pregunta ¿Quién tiene hambre?',title:'Cena',ratio:'9:16'};
+ for(const visual of [f.visual,'']){
+  const script=fruitScript({...f,visual});
+  const input=directPrompt(script);
+  assert.match(input,/pizza/);
+  if(visual)assert.match(input,/tenedor/);
+  assert.doesNotMatch(input,/Manzana|Pera|apple|pear/i);
+  assert.equal((await require('./frutanovelas-offline').validateScript(script)).seconds,3);
+ }
+});

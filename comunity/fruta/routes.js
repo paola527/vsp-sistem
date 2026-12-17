@@ -18,11 +18,15 @@ function render(dir){
   worker.once('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(Error(code===22?'INVALID_CLIP':'RENDER_FAILED'))});
  });
 }
+function directPrompt(script){
+ const lines=script.scenes.map(s=>String(s.caption||s.motion_prompt).trim());
+ const visual=String(script.metadata.visual??script.scenes[0].media_prompt).trim().slice(0,70);
+ return '3D cartoon. Show only: '+(visual||'subjects in script')+'. Mexican Spanish. 3s per line, follow actions: '+lines.join(' / ');
+}
 async function produce({direct,omni,script,clips,summary,scope,requestId,media,run,metered}){
  if(direct){
   const provider=require('./omni');
-  const lines=script.scenes.map(s=>String(s.caption||s.motion_prompt).trim());
-  const input='Vertical 3D cartoon. Red apple and green pear alternate in Mexican Spanish. One line every 3 seconds, in order. '+lines.join(' / ');
+  const input=directPrompt(script);
   const {video,tokens}=await provider.scene(input,undefined,undefined,summary.seconds);
   const info=await provider.verify(video,summary.seconds);
   console.info('[FRUTA-DIRECT]',info,'tokens',tokens);
@@ -44,7 +48,7 @@ async function produce({direct,omni,script,clips,summary,scope,requestId,media,r
    const line=scene.caption??(clips[i]&&!script.metadata.subtitulos?'':dialogue??scene.beat??'');
    const shot={start,frames,speaker:[0,1].includes(scene.speaker)?scene.speaker:i%2,line:typeof line==='string'?line.slice(0,140):''};
    if(omni){
-    const prompt='Animated cartoon apple and pear. '+scene.media_prompt+' '+scene.motion_prompt;
+    const prompt='Animated cartoon. Mexican Spanish. '+scene.media_prompt+' '+scene.motion_prompt;
     const generated=await require('./omni').scene(prompt);
     shot.clip='scene-0.mp4';
     await fs.writeFile(path.join(dest,'public',shot.clip),generated.video);
@@ -163,4 +167,4 @@ function mount({app,cp16,guard,stageFail,run=render}){
   return job?reply(res,job.result):fail(res,404,'FRUIT_JOB_NOT_FOUND');
  });
 }
-module.exports={mount};
+module.exports={mount,directPrompt};

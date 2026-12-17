@@ -123,28 +123,30 @@ function fruitPanel(s){
   <p>Escribe el diálogo como un mensaje. Pulsa Enter después de cada frase. Cada línea dura 3 segundos.</p>
   <label>Título<input data-fruit="title" maxlength="120" value="${esc(f.title)}" ${locked}></label>
   <label>Formato<select data-fruit="ratio" ${locked}>${['9:16','16:9','1:1','3:4','4:3'].map(r=>`<option ${r===f.ratio?'selected':''}>${r}</option>`).join('')}</select></label>
+  <label>Personajes y escena para Gemini (opcional)<input data-fruit="visual" maxlength="70" placeholder="Una pizza con un tenedor en una pizzería" value="${esc(f.visual||'')}" ${locked}></label>
   <label>Guion<textarea rows="5" data-fruit="text" maxlength="180000" ${locked}>${esc(f.text)}</textarea></label>
-  <small>Pulsa Validar guion para ver las opciones. El montaje local con texto es silencioso.</small>
+  <small>Pulsa Validar guion para ver las opciones. Para usar tus personajes elige Gemini. El montaje local con texto solo muestra Manzana y Pera y es silencioso.</small>
   ${action('fruit-check','Validar guion','FileText',{disabled:busy})}
   ${f.summary?`<strong data-fruit-summary role="status">${f.summary.scenes} escenas · ${f.summary.seconds} s · ${f.summary.frames} fotogramas</strong>
    ${f.summary.seconds>120||f.summary.scenes>30?'<small>Para exportar, divide el guion en episodios de hasta 30 escenas y 120 segundos.</small>':
     f.script.scenes.map((v,i)=>`<label>Escena ${i+1} · ${esc(v.duration)} · ${esc(String(v.caption??v.beat??'').slice(0,60))}
-     <select data-fruit-clip="${i}" ${locked}><option value="">Manzana y Pera</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
+     <select data-fruit-clip="${i}" ${locked}><option value="">Sin clip de Galería</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
     action('fruit-create',f.requestId?'Consultar video':'Montaje local · guardar MP4'+(f.wallet?.enabled&&!f.wallet.live?' · '+Math.ceil(f.summary.seconds/5)+' créditos de prueba':''),'Video',{disabled:busy,primary:true})}
     ${s.providerAdmin&&f.summary.scenes<=3&&f.script.scenes.every(x=>x.duration==='3s')&&f.script.metadata.aspect_ratio==='9:16'&&!f.requestId?action('fruit-direct','Usar saldo de Google · Gemini Omni · '+f.summary.seconds+' s','Video',{disabled:busy,primary:true}):''}
     ${f.wallet?.live&&f.summary.seconds===3&&f.summary.scenes===1&&f.script.metadata.aspect_ratio==='9:16'&&!f.requestId?action('fruit-omni','Crear con Gemini Omni · 1 crédito · 3 s','Video',{disabled:busy||!f.wallet.available}):''}` :''}
   </div></details>`;
 }
-function fruitScript(f){
+export function fruitScript(f){
  const value=f.text.trim();
  if(value.startsWith('{')){
-  try{return JSON.parse(value)}catch{throw Error('Revisa el guion importado o escribe una frase por línea sin llaves.')}
+  try{const script=JSON.parse(value);if(f.visual?.trim()&&script?.metadata)script.metadata.visual=f.visual.trim();return script}catch{throw Error('Revisa el guion importado o escribe una frase por línea sin llaves.')}
  }
  const lines=value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  if(!lines.length||lines.some(x=>x.length>140))throw Error('Escribe líneas de 1 a 140 caracteres.');
- return {metadata:{title:f.title.trim()||'Frutanovela',aspect_ratio:f.ratio,characters:[{label:'Manzana'},{label:'Pera'}]},
-  scenes:lines.map((caption,i)=>({scene:i+1,duration:'3s',caption,speaker:i%2,characters_in_scene:['Manzana','Pera'],
-   media_prompt:'Manzana y Pera',motion_prompt:caption}))};
+ const visual=f.visual?.trim()||(value==='¿Quién se llevó mi anillo?\n¡Lo guardé dentro de la tarta!\n¿Y quién se comió la tarta?'?'Manzana y Pera':'');
+ return {metadata:{visual,title:f.title.trim()||'Frutanovela',aspect_ratio:f.ratio},
+  scenes:lines.map((caption,i)=>({scene:i+1,duration:'3s',caption,speaker:i%2,
+   media_prompt:visual||caption,motion_prompt:caption}))};
 }
 
 function gallery(s) {
@@ -395,7 +397,7 @@ export function bindEstudio(root,s,ctx) {
         return;
       }
       if(!f.summary)return;
-      if(omni&&(f.clips.some(Boolean)||(!direct&&!f.wallet?.live)))throw Error('Para usar IA, selecciona Manzana y Pera sin clips de Galería.');
+      if(omni&&(f.clips.some(Boolean)||(!direct&&!f.wallet?.live)))throw Error('Para usar IA, elige Sin clip de Galería.');
       if(direct&&!confirm('Generar un video nuevo de '+f.summary.seconds+' segundos a 360p con el saldo real de Gemini API. Google puede cobrar incluso si falla el guardado. ¿Autorizar este consumo?'))return;
       if(omni&&!direct&&!confirm('Enviar esta escena a Gemini Omni y descontar 1 crédito al guardarla en Galería. ¿Continuar?'))return;
       const retry=!!f.requestId;
