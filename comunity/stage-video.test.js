@@ -33,3 +33,27 @@ test('Animar rejects a changed quote and reuses the same video request',async()=
  assert.equal(jobs,1);
  assert.equal(calls,0);
 });
+
+test('Omni accepts video in model steps, never a user input or a mismatched interaction',async()=>{
+ const {omniVideo}=require('./omni-video-provider');
+ const clip={type:'video',data:'AAAA',mime_type:'video/mp4'};
+ const read=(type,id='job')=>omniVideo({operation:'status',enabled:true,id:'job',key:'test',
+   performFetch:async()=>({ok:true,json:async()=>({id,status:'completed',steps:[{type,content:[clip]}]})})});
+ assert.equal((await read('model_output')).video.data,clip.data);
+ assert.equal((await read('user_input')).code,'VIDEO_PROVIDER_NO_MP4');
+ assert.equal((await read('model_output','other')).code,'VIDEO_PROVIDER_INVALID_ID');
+});
+test('Animar rejects an unverified business and invalid video before settlement',async()=>{
+ const {attachVideoRoutes}=require('./stage-video');
+ let status,scopeVerified=false,calls=0,settlements=0;
+ const app={post(){},get(path,...handlers){if(path.endsWith('/:requestId'))status=handlers.at(-1)}};
+ attachVideoRoutes({app,base:'/test',cp16:{route:'/cp',guard:[]},parse:()=>({session:'test'}),
+  call:async(_,body)=>{if(body.operation==='video_settle')settlements++;return {status:200,data:{ok:true,state:'processing',providerId:'example',scopeVerified}}},
+  readConfig:()=>({enabled:true,cost:1}),provider:async()=>{calls++;return {status:200,video:{data:'AAAA'}}},stageFail:(_,code,stage,reason)=>reason});
+ const req={vspSession:{source:'comunity'},params:{tenantId:'1',requestId:require('node:crypto').randomUUID()},cp16:{business:{brandId:'12',key:'tiktok:123'}}};
+ assert.equal(await status(req,{}),'VIDEO_SCOPE_UNVERIFIED');
+ assert.equal(calls,0);
+ scopeVerified=true;
+ assert.equal(await status(req,{}),'MP4_DURATION_OR_INTEGRITY_UNVERIFIED');
+ assert.equal(calls,1);assert.equal(settlements,0);
+});
