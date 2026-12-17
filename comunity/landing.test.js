@@ -21,7 +21,14 @@ test('both public landing addresses serve one white subscription flow, with a se
  const faq=html.split('<section id="faq">')[1];
  assert.ok(faq);
  assert.equal((faq.match(/<details>/g)||[]).length,10);
- assert.equal((html.match(/<details(?:\s[^>]*)?>/g)||[]).length,10); // Original studio renders its options dynamically.
+ assert.equal((faq.match(/<details(?:\s[^>]*)?>/g)||[]).length,10);
+ const demo=html.match(/<section id="frutanovelas-demo"[^>]*>[\s\S]*?<\/section>/)?.[0];
+ assert.ok(demo,'Frutanovelas section exists');
+ assert.equal((demo.match(/<details(?:\s[^>]*)?>/g)||[]).length,1);
+ assert.match(demo,/<details[^>]*id="frutanovelas-example"/);
+ assert.equal((html.match(/<details(?:\s[^>]*)?>/g)||[]).length,11);
+ assert.ok(html.indexOf('id="guest-studio"')<html.indexOf('id="frutanovelas-demo"'));
+ assert.ok(html.indexOf('id="frutanovelas-demo"')<html.indexOf('id="beneficios"'));
  assert.equal((html.match(/class="benefitrow"/g)||[]).length,6);
  assert.equal(html,await (await fetch(url+'/landing/visual.html')).text());
  assert.match(html,/id="coupon"/);
