@@ -82,9 +82,9 @@ function mount({app,cp16,guard,stageFail,run=render}){
  const fail=(res,status,code)=>stageFail(res,status,'frutanovelas',code);
  const reply=(res,data)=>res.set('Cache-Control','no-store').json({ok:true,...data});
  credits.mount({app,cp16,guard,base,reply,fail});
- const admin=req=>require('../admin-providers').allowed(req.vspSession)&&req.flyer.businessKey&&req.flyer.brandId&&req.flyer.tenantId===req.cp16.tenantId;
+ const {canGenerate}=require('./access');
  app.post(base+'/ring',...cp16.guard,guard,async(req,res)=>{
-  if(!admin(req))return fail(res,403,'ADMIN_REQUIRED');
+  if(!canGenerate(req))return fail(res,403,'ADMIN_REQUIRED');
   try{
    const {ring}=require('./omni');
    const r=await app.locals.vspQaPool.query('SELECT video,tokens FROM vsp_omni_audit WHERE id=$1',[ring]);
@@ -103,7 +103,7 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(action==='render'&&(!req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId))return fail(res,403,'BUSINESS_NOT_AUTHORIZED');
   const omni=req.body.omni===true;
   const direct=req.body.direct===true;
-  if(direct&&(!admin(req)||!omni||action!=='render'||req.body.confirm!=='GEMINI_'+(script.scenes.length*3)+'S'||!process.env.GEMINI_API_KEY))return fail(res,403,'ADMIN_REQUIRED');
+  if(direct&&(!canGenerate(req)||!omni||action!=='render'||req.body.confirm!=='GEMINI_'+(script.scenes.length*3)+'S'||!process.env.GEMINI_API_KEY))return fail(res,403,'ADMIN_REQUIRED');
   if(omni&&!direct&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
   if(omni&&(script.metadata?.aspect_ratio!=='9:16'||!script.scenes.length||script.scenes.length>(direct?3:1)||
      script.scenes.some(s=>s?.duration!=='3s'||(direct&&String(s.caption||s.motion_prompt).length>140))||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
@@ -125,7 +125,10 @@ function mount({app,cp16,guard,stageFail,run=render}){
    if(action==='render')busy=false;
    return e.message.startsWith('INVALID_SCRIPT')?fail(res,400,'INVALID_SCRIPT'):fail(res,503,'PYTHON_UNAVAILABLE');
   }finally{validating--}
-  if(action==='validate')return reply(res,{summary});
+  if(action==='validate')return reply(res,{summary,fruitDirect:canGenerate(req)});
+  if(!omni&&String(script.metadata?.visual||'').trim()&&script.metadata.visual!=='Manzana y Pera'&&!clips.every(Boolean)){
+   busy=false;return fail(res,400,'CUSTOM_REQUIRES_GEMINI');
+  }
   if(summary.seconds>120||summary.scenes>30){
    busy=false;return fail(res,400,'FRUIT_LIMIT');
   }

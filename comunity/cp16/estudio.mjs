@@ -107,10 +107,12 @@ function fruitPanel(s){
  if(!s.active||s.guest||!['owner','admin'].includes(s.tenant?.role))return '';
  const d=s.studio,busy=!!d.busy,locked=busy?'disabled':'';
  const f=d.fruit??={text:'¿Quién se llevó mi anillo?\n¡Lo guardé dentro de la tarta!\n¿Y quién se comió la tarta?',title:'El anillo perdido',ratio:'9:16',clips:[]};
+ const direct=f.access??(s.providerAdmin===true||s.tenant?.fruitDirect===true);
+ const custom=!!f.visual?.trim();
  const videos=s.items.filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
  return `<details data-fruit-panel ${f.open?'open':''}><summary>Frutanovelas</summary>
   <div class="stack">
-  ${s.providerAdmin?`<strong>Gemini Omni · Súper Admin</strong>
+  ${direct?`<strong>Gemini Omni · ${s.providerAdmin?'Súper Admin':'Acceso autorizado'}</strong>
   <a class="est-act" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Ver saldo de Gemini en Google ↗</a>
   <small>Google muestra tu saldo en pesos. Puedes generar con Gemini aunque la tienda VSP esté desactivada.</small>
   ${action('fruit-ring','Ver y guardar El anillo perdido · IA real · 3 s','Video',{disabled:busy})}
@@ -131,8 +133,10 @@ function fruitPanel(s){
    ${f.summary.seconds>120||f.summary.scenes>30?'<small>Para exportar, divide el guion en episodios de hasta 30 escenas y 120 segundos.</small>':
     f.script.scenes.map((v,i)=>`<label>Escena ${i+1} · ${esc(v.duration)} · ${esc(String(v.caption??v.beat??'').slice(0,60))}
      <select data-fruit-clip="${i}" ${locked}><option value="">Sin clip de Galería</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
-    action('fruit-create',f.requestId?'Consultar video':'Montaje local · guardar MP4'+(f.wallet?.enabled&&!f.wallet.live?' · '+Math.ceil(f.summary.seconds/5)+' créditos de prueba':''),'Video',{disabled:busy,primary:true})}
-    ${s.providerAdmin&&f.summary.scenes<=3&&f.script.scenes.every(x=>x.duration==='3s')&&f.script.metadata.aspect_ratio==='9:16'&&!f.requestId?action('fruit-direct','Usar saldo de Google · Gemini Omni · '+f.summary.seconds+' s','Video',{disabled:busy,primary:true}):''}
+    (custom&&!f.requestId?'<small>Los personajes personalizados requieren Gemini. El montaje local está desactivado para este guion.</small>':action('fruit-create',f.requestId?'Consultar video':'Montaje local · guardar MP4'+(f.wallet?.enabled&&!f.wallet.live?' · '+Math.ceil(f.summary.seconds/5)+' créditos de prueba':''),'Video',{disabled:busy,primary:true}))}
+    ${custom&&!direct&&!f.wallet?.live?'<strong role="status">Esta cuenta no tiene acceso a Gemini en este negocio. Revisa tu cuenta y vuelve a validar.</strong>':''}
+    ${custom&&direct&&(f.summary.scenes>3||f.script.metadata.aspect_ratio!=='9:16'||f.script.scenes.some(x=>x.duration!=='3s'))?'<strong>Usa formato 9:16 y de una a tres líneas de 3 segundos.</strong>':''}
+    ${direct&&f.summary.scenes<=3&&f.script.scenes.every(x=>x.duration==='3s')&&f.script.metadata.aspect_ratio==='9:16'&&!f.requestId?action('fruit-direct','Usar saldo de Google · Gemini Omni · '+f.summary.seconds+' s','Video',{disabled:busy,primary:true}):''}
     ${f.wallet?.live&&f.summary.seconds===3&&f.summary.scenes===1&&f.script.metadata.aspect_ratio==='9:16'&&!f.requestId?action('fruit-omni','Crear con Gemini Omni · 1 crédito · 3 s','Video',{disabled:busy||!f.wallet.available}):''}` :''}
   </div></details>`;
 }
@@ -391,12 +395,13 @@ export function bindEstudio(root,s,ctx) {
     return task(omni?'Generando con Gemini Omni…':create?'Preparando el video…':'Validando el guion…',async()=>{
       if(!create){
         const script=fruitScript(f);
-        const {summary}=await api.fruit({action:'validate',script});
+        const {summary,fruitDirect}=await api.fruit({action:'validate',script});
         const wallet=await api.fruitWallet('balance').catch(()=>null);
-        if(same())Object.assign(f,{wallet,walletNote:wallet?'':'Saldo VSP sin confirmar.',script,summary,clips:script.scenes.map(()=>null),requestId:null});
+        if(same())Object.assign(f,{access:fruitDirect,wallet,walletNote:wallet?'':'Saldo VSP sin confirmar.',script,summary,clips:script.scenes.map(()=>null),requestId:null});
         return;
       }
       if(!f.summary)return;
+      if(!omni&&!f.requestId&&f.visual?.trim())throw Error('Para usar tus personajes elige Gemini.');
       if(omni&&(f.clips.some(Boolean)||(!direct&&!f.wallet?.live)))throw Error('Para usar IA, elige Sin clip de Galería.');
       if(direct&&!confirm('Generar un video nuevo de '+f.summary.seconds+' segundos a 360p con el saldo real de Gemini API. Google puede cobrar incluso si falla el guardado. ¿Autorizar este consumo?'))return;
       if(omni&&!direct&&!confirm('Enviar esta escena a Gemini Omni y descontar 1 crédito al guardarla en Galería. ¿Continuar?'))return;

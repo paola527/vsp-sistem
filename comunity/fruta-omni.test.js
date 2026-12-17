@@ -33,7 +33,7 @@ test('The commercial quote covers margin and fees and requires all inputs',()=>{
  assert.equal(pricing({VSP_FRUTA_LIVE_CREDITS:'true'}),null);
  assert.equal(live({VSP_FRUTA_LIVE_CREDITS:'true',VSP_FRUTA_TEST_CREDITS:'true'}),false);
 });
-test('Only Super Admin has the real Google balance controls',async()=>{
+test('Ordinary accounts lack the Google balance controls by default',async()=>{
  const {estudio}=await import('./cp16/estudio.mjs');
  const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'gallery'};
  estudio(s);
@@ -74,4 +74,24 @@ test('Pizza and fork reach Gemini without forced fruit characters',async()=>{
   assert.doesNotMatch(input,/Manzana|Pera|apple|pear/i);
   assert.equal((await require('./frutanovelas-offline').validateScript(script)).seconds,3);
  }
+});
+test('A scoped owner can use Gemini without global admin or cross-tenant access',async()=>{
+ const {eligible}=require('./fruta/access');
+ const session={source:'comunity',roleAuthority:'floot',role:'tenant',viewerId:'123',tenants:[{id:'45',role:'owner'},{id:'46',role:'owner'}]};
+ const env={VSP_FRUTA_OWNER_SCOPE:'123:45'};
+ assert.equal(eligible(session,'45',env),true);
+ assert.equal(require('./admin-providers').allowed(session),false);
+ assert.equal(eligible(session,'45',{}),false);
+ assert.equal(eligible(session,'46',env),false);
+ for(const patch of [{source:'qa'},{roleAuthority:null},{viewerId:'124'},{tenants:[{id:'45',role:'admin'}]}])
+  assert.equal(eligible({...session,...patch},'45',env),false);
+ const {estudio,fruitScript}=await import('./cp16/estudio.mjs');
+ const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner',fruitDirect:true},screen:'gallery'};
+ estudio(s);
+ const f=s.studio.fruit;
+ f.visual='Pizza y tenedor';f.script=fruitScript(f);f.summary={seconds:9,scenes:3,frames:270};
+ assert.match(estudio(s),/fruit-direct/);
+ assert.doesNotMatch(estudio(s),/fruit-create|Súper Admin/);
+ f.access=false;
+ assert.doesNotMatch(estudio(s),/fruit-direct|fruit-create/);
 });

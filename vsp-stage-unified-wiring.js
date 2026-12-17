@@ -178,6 +178,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     const tenants=r.data.tenants.slice();
     if(p.source==='qa'&&!tenants.some(t=>String(t.id)==='qa-ommi-001'))tenants.push({id:'qa-ommi-001',name:'Ommi — Agente QA',brands:[],pages:[{fbPageId:'qa-ommi-001',pageName:'Ommi — Agente QA'}],creations:[]});
     req.vspSession={tenantId:null,role:r.data.role==='super_admin'?'super_admin':'tenant',roleAuthority:r.data.roleAuthority==='floot'?'floot':null,source:p.source,tenants};
+    req.vspSession.viewerId=typeof r.data.viewerId==='string'?r.data.viewerId:null;
     req.vspSession.viewer=typeof r.data.viewer==='string'?r.data.viewer.slice(0,140):null;
     req.vspToken=getToken(req);
     next();
@@ -359,7 +360,10 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       return res.set('Cache-Control','no-store').json({ok:true,alreadyLoggedOut:r.status===401});
     return stageFail(res,502,'logout','UPSTREAM_SESSION_REVOCATION_UNCONFIRMED');
   });
-  app.get('/api/comunity/tenants',authenticate,(req,res)=>res.set('Cache-Control','private, no-store').json({ok:true,...(require('./comunity/admin-providers').allowed(req.vspSession)?{providerAdmin:true}:{}),tenants:req.vspSession.tenants,...(req.vspSession.viewer?{viewer:req.vspSession.viewer}:{})}));
+  app.get('/api/comunity/tenants',authenticate,(req,res)=>res.set('Cache-Control','private, no-store').json({ok:true,...(require('./comunity/admin-providers').allowed(req.vspSession)?{providerAdmin:true}:{}),tenants:req.vspSession.tenants.map(t=>{
+    const {fruitDirect,...tenant}=t;
+    return require('./comunity/fruta/access').eligible(req.vspSession,t.id)?{...tenant,fruitDirect:true}:tenant;
+  }),...(req.vspSession.viewer?{viewer:req.vspSession.viewer}:{})}));
   for(const key of ['brands','pages','creations']) {
     app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,async(req,res)=>{
       if(key==='creations'&&req.vspSession.source==='comunity'){
