@@ -5,9 +5,10 @@ const {createStageApp}=require('../vsp-stage-entrypoint');
 const imageUrl='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous image, quota, refusal and retry without automatic fallback',async t=>{
  const original=global.fetch;
- const keys=['GROQ_API_KEY','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
+ const keys=['GROQ_API_KEY','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET','VSP_GROQ_PROMPT_ENABLED','VSP_GROQ_PROMPT_MODEL'];
  const old=keys.map(k=>process.env[k]);
  keys.forEach(k=>process.env[k]='test-fixture-not-a-key-0123456789abcdef');
+ process.env.VSP_GROQ_PROMPT_ENABLED='false';
  const steps=[];let mode='',body,input;
  const sharp=require('sharp');
  const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
@@ -20,7 +21,7 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  global.fetch=async(url,init)=>{
   if(url.startsWith('https://api.groq.com/')){
    steps.push('groq');
-   return Response.json({choices:[{finish_reason:'stop',message:{content:'Usa luz de tarde'}}]});
+   return Response.json({choices:[{finish_reason:'stop',message:{content:mode==='groq'?'platillo':'Usa luz de tarde'}}]});
   }
   if(url.startsWith('https://generativelanguage.googleapis.com/')){
    steps.push('gemini');body=JSON.parse(init.body);
@@ -113,6 +114,15 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
   assert.doesNotMatch(prompt,/Usa luz de tarde|Tipo de sujeto detectado|CONTRATO DE FIDELIDAD|sin personas, manos/);
   assert.doesNotMatch(prompt,/#176563|Cálido|Preferencias de marca/);
  }
+ mode='groq';steps.length=0;process.env.VSP_GROQ_PROMPT_ENABLED='true';
+ const dish='Camarones a la plancha por $250';
+ const optimized=await (await request({...post,idea:dish,requestId:randomUUID(),parentId:undefined})).json();
+ assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+ assert.equal(optimized.optimizer,'groq');assert.equal(input.idea,dish);
+ assert.ok(body.contents[0].parts.at(-1).text.includes(dish));
+ assert.match(body.contents[0].parts.at(-1).text,/platillo solicitado como protagonista/);
+ assert.doesNotMatch(body.contents[0].parts.at(-1).text,/Usa luz de tarde/);
+ process.env.VSP_GROQ_PROMPT_ENABLED='false';
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_release']);
  mode='replay';steps.length=0;assert.equal((await (await request(post)).json()).replayed,true);
