@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node vsp-meta-login-server.js",
     "migrate:comunity": "node comunity/migrate.js",
-    "test:comunity": "node --test comunity/*.test.js"
+    "test:comunity": "node --test comunity/*.test.js",
+    "test:dramas:offline": "python3 vendor/dramas-reales/validate_offline.py < vendor/dramas-reales/examples/guion_frutinovela.json"
   },
   "dependencies": {
     "google-auth-library": "^9.15.1",
