@@ -9,6 +9,20 @@ CREATE TABLE IF NOT EXISTS comunity_cp16_coupons (
       OR (tenant_id IS NOT NULL AND redeemed_at IS NOT NULL AND capacity IS NOT NULL))
 );
 
+-- Permanent V10 is an explicitly preassigned, one-tenant exception. Ordinary coupons remain 15 days.
+ALTER TABLE comunity_cp16_coupons
+  ADD COLUMN IF NOT EXISTS permanent_for_tenant bigint REFERENCES comunity_tenants(id);
+DO $ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='comunity_cp16_coupons'::regclass
+   AND conname='cp16_permanent_coupon_scope') THEN
+  ALTER TABLE comunity_cp16_coupons ADD CONSTRAINT cp16_permanent_coupon_scope CHECK (
+   permanent_for_tenant IS NULL OR ((tenant_id IS NULL OR tenant_id=permanent_for_tenant)
+    AND (capacity IS NULL OR capacity=10)));
+ END IF;
+END $;
+CREATE UNIQUE INDEX IF NOT EXISTS cp16_one_permanent_coupon_per_tenant
+ ON comunity_cp16_coupons(permanent_for_tenant) WHERE permanent_for_tenant IS NOT NULL;
+
 -- Keep Stripe's original tenant binding and its unique subscription and request IDs.
 ALTER TABLE comunity_stripe_test_checkout_bindings
   DROP CONSTRAINT IF EXISTS comunity_stripe_test_checkout_bindings_plan_id_check,

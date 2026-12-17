@@ -35,6 +35,7 @@ async function check(action='status'){
  }
  active=data.active===true&&data.state==='active';
  const free=active&&data.source==='coupon';
+ const permanent=free&&capacity===10&&data.permanent===true&&data.expires===null;
  $('step').textContent=active?'Plan activo':data.renewal?'Renovación':'Suscripción';
  $('amount').textContent=money(plan.mxn);
  $('total').textContent=money(free?0:plan.mxn);
@@ -44,9 +45,9 @@ async function check(action='status'){
  show('pay',!active&&data.checkoutEnabled);show('cancel',data.state==='open');
  $('pay').textContent=(data.renewal?'Renovar por ':'Pagar ')+money(plan.mxn)+' · Prueba';
  $('start').disabled=!active;
- $('terms').textContent=active?'Vigente hasta el '+new Date(data.expires).toLocaleString('es-MX')+'. '+(free?'Sin cobro automático. Tu trabajo se conserva al vencer.':'Pago de prueba confirmado.'):
+ $('terms').textContent=permanent?'V10 permanente · sin tarjeta ni cobro automático. El presupuesto publicitario se paga por separado.':active?'Vigente hasta el '+new Date(data.expires).toLocaleString('es-MX')+'. '+(free?'Sin cobro automático. Tu trabajo se conserva al vencer.':'Pago de prueba confirmado.'):
  'Solo pruebas. El cupón activa 15 días gratis sin tarjeta. El presupuesto publicitario se paga por separado.';
- message(active?(free?'Cupón aplicado · 15 días gratis':'Suscripción de prueba confirmada'):data.renewal?'Tu plan venció. Conservamos tu trabajo. Renueva para continuar.':data.state==='open'?'Pago pendiente. Puedes retomarlo o cancelarlo.':data.checkoutEnabled?'Revisa tu plan antes de continuar.':'Pago de prueba no disponible.');
+ message(active?(free?(permanent?'Cupón V10 permanente aplicado':'Cupón aplicado · 15 días gratis'):'Suscripción de prueba confirmada'):data.renewal?'Tu plan venció. Conservamos tu trabajo. Renueva para continuar.':data.state==='open'?'Pago pendiente. Puedes retomarlo o cancelarlo.':data.checkoutEnabled?'Revisa tu plan antes de continuar.':'Pago de prueba no disponible.');
  if(active){
   $('coupon').value='';
  }

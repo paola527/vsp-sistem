@@ -110,13 +110,14 @@
      'CHECKOUT_REVIEW_REQUIRED','OWNER_CONFIRMATION_REQUIRED'].includes(d?.code)?d.code:'SUBSCRIPTION_UNAVAILABLE');
     if(d.tenantId!==tenantId||d.capacity!==capacity||d.mode!=='test'||d.currency!=='mxn'||
       !Number.isSafeInteger(d.amount)||d.amount<=0||!['ready','pending','open','active','different'].includes(d.state)||
-      d.active!==(d.state==='active')||(d.active&&!(d.source==='coupon'&&d.total===0||d.source==='stripe'&&d.total===d.amount)))
+      d.active!==(d.state==='active')||(d.active&&!(d.source==='coupon'&&d.total===0||d.source==='stripe'&&d.total===d.amount))||
+      (d.permanent===true&&(!d.active||d.source!=='coupon'||capacity!==10||d.total!==0||d.expires!==null)))
      return fail(res,502,'SUBSCRIPTION_UNCONFIRMED');
     const url=d.checkoutUrl&&require('./stripe-test').safeStripeUrl(d.checkoutUrl);
     if(d.checkoutUrl&&(!url||action!=='checkout'||d.state!=='open'))return fail(res,502,'INVALID_CHECKOUT');
     return res.json({ok:true,tenantId,capacity,mode:'test',state:d.state,active:d.active,currency:d.currency,
      amount:d.amount,checkoutEnabled:d.checkoutEnabled===true,boundCapacity:d.boundCapacity,renewal:d.renewal===true,
-     ...(url?{checkoutUrl:url}:{}),...(d.active?{source:d.source,total:d.total,expires:d.expires}:{})});
+     ...(url?{checkoutUrl:url}:{}),...(d.active?{source:d.source,total:d.total,expires:d.expires,...(d.permanent===true?{permanent:true}:{})}:{})});
    }catch{return fail(res,503,'SUBSCRIPTION_UNAVAILABLE')}
   });
   app.get(route+'/context',authenticate,access,load,(req,res)=>res.set('Cache-Control','no-store').json(req.cp16.context));
