@@ -41,7 +41,8 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
   const active=s.active?tile(['active',s.active.name,'Building2']):'<button type="button" data-action="active" disabled aria-label="Sin negocio activo"></button>';
   return '<nav id="panel" aria-label="Panel principal"><div class="grid3">'+
    [['net','Redes','Share2'],['business','Mis negocios','Store']].map(tile).join('')+active+
-   '</div><div class="grid4">'+[['ads','Publicidad','Megaphone'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']].map(tile).join('')+'</div></nav>';
+   '</div><div class="grid4">'+[['ads','Publicidad','Megaphone'],['gallery','Galería','Images'],['pautar','Pautar','CalendarDays'],['agent','Agente IA','Bot']].map(tile).join('')+'</div></nav>'+
+    (s.signed&&s.providerAdmin===true&&['home','net'].includes(s.screen)?'<a class="box row" target="_blank" rel="noopener noreferrer" href="/api/comunity/super-admin/proveedores#enlazar">Súper Admin · Enlazar créditos y proveedores ↗</a>':'');
  }
  export function homeView(s){
   return `<section class="box stack"><h2>${esc(s.active?.name||s.tenant?.name||'Mi negocio')}</h2>

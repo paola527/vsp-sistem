@@ -3,6 +3,12 @@ const {randomBytes}=require('node:crypto');
 const route='/api/comunity/super-admin/proveedores';
 const allowed=s=>s?.source==='comunity'&&s.role==='super_admin'&&s.roleAuthority==='floot';
 const sections=[
+ ['Conectar el proyecto de pago',[
+  ['Google AI Studio · Proyectos','Identifica el proyecto de Gemini que tiene la facturación activa.','Ver proyectos','https://aistudio.google.com/projects'],
+  ['Gemini · Claves','Comprueba a qué proyecto pertenece la clave que utilizas en VSP.','Ver claves','https://aistudio.google.com/apikey'],
+  ['Groq · Claves','Verifica la organización que recibió la recarga.','Ver claves','https://console.groq.com/keys'],
+  ['Render · Conexión de VSP','En Environment, revisa GEMINI_API_KEY o GROQ_API_KEY. Una recarga en la misma cuenta de facturación no requiere cambiar la clave.','Abrir servicio','https://dashboard.render.com/web/srv-dc9a6qk9v7es739nugag/env']
+ ]],
  ['Generación y créditos',[
   ['Gemini API','Imágenes y video de VSP. Comprueba el proyecto antes de recargar.','Facturación','https://aistudio.google.com/billing'],
   ['Google AI Studio','Consumo del proyecto de la API.','Ver consumo','https://aistudio.google.com/usage'],
@@ -24,8 +30,9 @@ const sections=[
   ['Stripe','Revisa pagos recibidos. Comprueba si estás en prueba o en producción.','Ver cobros','https://dashboard.stripe.com/payments']
  ]]
 ];
-function page(nonce){
- const cards=sections.map(([heading,rows])=>`<section><h2>${heading}</h2><div class="grid">${rows.map(([name,detail,action,url])=>`
+function page(nonce,statuses={}){
+ const state=id=>({available:'Acceso al modelo confirmado',missing:'Sin clave configurada',unreachable:'Proveedor sin respuesta',unconfirmed:'Acceso al modelo sin confirmar'})[statuses[id]]||'Verificación pendiente';
+ const cards=sections.map(([heading,rows],index)=>`<section${index===1?' id="compras"':''}><h2>${heading}</h2><div class="grid">${rows.map(([name,detail,action,url])=>`
  <article><small>${new URL(url).hostname}</small><h3>${name}</h3><p>${detail}</p><div class="actions">
  <a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${action} · ${name}">${action} ↗</a>
  <button type="button" aria-label="Copiar enlace · ${name}">Copiar</button></div></article>`).join('')}</div></section>`).join('');
@@ -44,7 +51,13 @@ function page(nonce){
  input{width:100%;font-size:16px;padding:10px;margin-top:10px}output{display:block;position:sticky;bottom:12px;width:fit-content;margin:12px auto;background:#193c2d;color:white;border-radius:12px;padding:12px}output:empty{display:none}
  </style>
  <header><div><strong>COMUNITY VSP® · Súper Admin</strong><a href="/cp-ui-16">Carátula 2</a></div></header>
- <main><h1>Compras y proveedores</h1>
+ <main id="enlazar"><h1>Compras y proveedores</h1>
+ <article><h3>Enlazar créditos</h3><small>Acceso comprobado al arrancar el servidor</small>
+ <p>Gemini · ${state('gemini')}<br>Groq · ${state('groq')}</p>
+ <strong>¿Dónde recargaste?</strong>
+ <p>Para Gemini API o Groq, verifica que VSP utilice una clave del proyecto u organización que pagaste. Si es otra, enlázala en Render y comprueba el acceso después del despliegue. Guarda la clave solo en Render.</p>
+ <p>Para Google One o Flow, revisa el saldo en Google One. VSP no transfiere ese saldo a Gemini API. La conexión al modelo no acredita un pago ni suma créditos a tus clientes.</p>
+ <a href="#compras">Ir a compras y saldos ↓</a></article>
  <p>Abre el proveedor en otra pestaña. Si tu sesión sigue abierta en este navegador, podrás usarla. Verifica la cuenta y el importe antes de pagar. Abrir un enlace no genera cargos.</p>
  ${cards}<output role="status"></output></main>
  <script nonce="${nonce}">
@@ -69,7 +82,7 @@ function mount({app,authenticate,strictAdmin}){
   const nonce=randomBytes(18).toString('base64');
   res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
    'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
-  return res.type('html').send(page(nonce));
+  return res.type('html').send(page(nonce,app.locals.creativeModelStatus));
  });
 }
 module.exports={mount,allowed,route};

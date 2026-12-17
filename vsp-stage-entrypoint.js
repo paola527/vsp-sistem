@@ -129,7 +129,8 @@ function runCalendarProbe() {
 }
 
 // Read model metadata only. Never submit content, credentials to logs or paid test jobs.
-async function checkCreativeModels(){
+async function checkCreativeModels(app){
+  const statuses=app.locals.creativeModelStatus=Object.create(null);
   const model=process.env.VSP_GEMINI_IMAGE_MODEL||'gemini-2.5-flash-image';
   const key=process.env.GEMINI_API_KEY||process.env.GOOGLE_API_KEY;
   const groq=process.env.GROQ_API_KEY;
@@ -137,13 +138,14 @@ async function checkCreativeModels(){
     ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model),key&&{'x-goog-api-key':key}],
     ['groq','https://api.groq.com/openai/v1/models/openai/gpt-oss-120b',groq&&{Authorization:'Bearer '+groq}]
   ]){
-    if(!headers)continue;
+    if(!headers){statuses[provider]='missing';continue;}
     try{
       const r=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(9000)});
       const data=r.ok?await r.json():null;
       const available=provider==='gemini'?data?.supportedGenerationMethods?.includes('generateContent'):data?.active;
+      statuses[provider]=available===true?'available':'unconfirmed';
       console.info('[GF-MODEL]',provider,r.status,available===true?'available':'unconfirmed');
-    }catch{console.info('[GF-MODEL]',provider,'unreachable')}
+    }catch{statuses[provider]='unreachable';console.info('[GF-MODEL]',provider,'unreachable')}
   }
 }
 
@@ -154,7 +156,7 @@ if (require.main === module) {
     console.log(`STAGE listening on ${port}`);
     if(app.locals.vspQaPool)require('./comunity/render-creative-check').start(app.locals.vspQaPool)
       .catch(e=>console.error('[V10-RENDER] failed',e.code||'STORAGE_NOT_READY'));
-    void checkCreativeModels(); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe();
+    void checkCreativeModels(app); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe();
   });
 }
 

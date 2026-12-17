@@ -21,15 +21,19 @@ test('Provider page denies absent, tenant, QA and unauthoritative sessions',asyn
   assert.match(response.headers.get('cache-control'),/no-store/);
   assert.match(response.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   const links=[...body.matchAll(/href="(https:[^"]+)" target="_blank" rel="noopener noreferrer"/g)].map(m=>m[1]);
-  assert.equal(new Set(links).size,14);
+  assert.equal(new Set(links).size,18);
   for(const link of links){const u=new URL(link);assert.equal(u.search+u.username+u.password+u.hash,'')}
   assert.ok(links.includes('https://aistudio.google.com/billing'));
   assert.ok(links.includes('https://one.google.com/ai/activity'));
  }
 });
 test('CP16 only shows provider management to a signed-in admin',async()=>{
- const {menu}=await import('./cp16/views.mjs');
+ const {menu,panel}=await import('./cp16/views.mjs');
  for(const s of [{signed:false,providerAdmin:true},{signed:true},{signed:true,providerAdmin:false}])
   assert.equal(menu(s).includes(route),false);
+ for(const screen of ['home','net']){
+  assert.ok(panel({screen,accounts:[],signed:true,providerAdmin:true}).includes(route));
+  assert.ok(!panel({screen,accounts:[],signed:true}).includes(route));
+ }
  assert.equal(menu({signed:true,providerAdmin:true}).includes(route),true);
 });
