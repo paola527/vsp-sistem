@@ -125,10 +125,10 @@ def _render_video(output_mp4: Path, log) -> None:
         shutil.rmtree(webpack_cache, ignore_errors=True)
         log.info("  Cache de Webpack limpiada")
 
-    cmd_gpu = f'npx remotion render src/index.ts "{COMPOSITION_ID}" "{output_mp4}"'
+    cmd_gpu = ["npx", "--no-install", "remotion", "render", "src/index.ts", COMPOSITION_ID, str(output_mp4)]
     log.info(f"  [GPU] Renderizando: {cmd_gpu}")
     result = subprocess.run(
-        cmd_gpu, cwd=config.REMOTION_DIR, shell=True,
+        cmd_gpu, cwd=config.REMOTION_DIR, shell=False,
         capture_output=True, text=True, timeout=1800,
         encoding="utf-8", errors="replace",
     )
@@ -137,10 +137,10 @@ def _render_video(output_mp4: Path, log) -> None:
         return
 
     log.warn(f"  [Fallback] GPU fallo (codigo {result.returncode}). Reintentando con CPU (swangle)...")
-    cmd_cpu = f'npx remotion render src/index.ts "{COMPOSITION_ID}" "{output_mp4}" --gl=swangle'
+    cmd_cpu = [*cmd_gpu, "--gl=swangle"]
     log.info(f"  [CPU] Ejecutando: {cmd_cpu}")
     result_cpu = subprocess.run(
-        cmd_cpu, cwd=config.REMOTION_DIR, shell=True,
+        cmd_cpu, cwd=config.REMOTION_DIR, shell=False,
         capture_output=True, text=True, timeout=1800,
         encoding="utf-8", errors="replace",
     )
