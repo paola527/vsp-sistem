@@ -11,12 +11,16 @@ test('Frutanovelas: reject invalid order, duration, character and oversized scri
  }
  await assert.rejects(validateScript({text:'a'.repeat(262145)}),/INVALID_SCRIPT_SIZE/);
 });
-test('Frutanovelas: gallery editor requires active business and management role',async()=>{
+test('Frutanovelas: editor below flyer requires active business and management role',async()=>{
  const {estudio}=await import('./cp16/estudio.mjs');
- const s={items:[],tenant:{role:'owner'},screen:'gallery'};
+ const s={items:[],tenant:{role:'owner'},screen:'ads'};
  assert.doesNotMatch(estudio(s),/data-fruit-panel/);
  s.active={key:'telegram:1',brandId:'1'};
- assert.match(estudio(s),/data-fruit-panel/);
+ const html=estudio(s);
+ assert.match(html,/Crear imagen[\s\S]*data-fruit-panel/);
+ assert.equal(html.split('data-fruit-panel').length,2);
+ assert.doesNotMatch(estudio({...s,screen:'gallery'}),/data-fruit-panel/);
+ assert.doesNotMatch(estudio({...s,guest:true}),/data-fruit-panel/);
  s.tenant.role='viewer';
  assert.doesNotMatch(estudio(s),/data-fruit-panel/);
 });
