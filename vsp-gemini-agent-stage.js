@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const {classifyIdea,fidelityDirection}=require('./comunity/creative-fidelity');
 
 function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
   const router = express.Router();
@@ -87,10 +88,11 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     };
     const operation=mode==='style_transform'?'style_transform':sourceImage?'content_edit':mode==='fresh_regeneration'?'fresh_regeneration':'create';
     const direction=operation==='style_transform'?'Crea un diseño totalmente nuevo en el estilo elegido. Mantén la información comercial vigente de la idea, no la estética anterior.':sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior; conserva solamente lo que corresponda a la edición.':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente.';
+    const optimization=await classifyIdea(originalIdea);
     parts.push({text:direction+'\nIdea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\nDirección visual: '+styleGuide[selection.visualStyle]+'\n':'')+
-      'Proporción: '+aspectRatio+'. No añadas textos no solicitados.'});
-    console.info('[GF-CREATIVE]',JSON.stringify({operation,style:selection.visualStyle||'auto',sourceImage:!!sourceImage,photo:!!photo,aspectRatio,model}));
-    const classifier='original';
+      'Proporción: '+aspectRatio+'. No añadas textos no solicitados. '+fidelityDirection(optimization.category)});
+    console.info('[GF-CREATIVE]',JSON.stringify({operation,style:selection.visualStyle||'auto',sourceImage:!!sourceImage,photo:!!photo,aspectRatio,model,optimizer:optimization.source,category:optimization.category,optimizerReason:optimization.reason}));
+    const classifier=optimization.source;
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(60000),
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
