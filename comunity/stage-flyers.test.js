@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {createStageApp}=require('../vsp-stage-entrypoint');
 const imageUrl='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous image, quota, refusal and retry without automatic fallback',async t=>{
+test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini, previous image, quota, refusal and retry without automatic fallback',async t=>{
  const original=global.fetch;
  const keys=['GROQ_API_KEY','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
  const old=keys.map(k=>process.env[k]);
@@ -20,7 +20,9 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  global.fetch=async(url,init)=>{
   if(url.startsWith('https://api.groq.com/')){
    steps.push('groq');
-   return Response.json({choices:[{finish_reason:'stop',message:{content:'Usa luz de tarde'}}]});
+   const brief=JSON.parse(init.body).messages.at(-1).content;
+   const category=brief.includes('amigos')?'escena':brief.includes('pizza')?'platillo':'indeterminado';
+   return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({category})}}]});
   }
   if(url.startsWith('https://generativelanguage.googleapis.com/')){
    steps.push('gemini');body=JSON.parse(init.body);
@@ -52,15 +54,15 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  assert.equal(input.operation,'flyer_drafts');
  steps.length=0;
  const result=await (await request(post)).json();
- assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
  assert.equal(input.businessKey,undefined);assert.equal(input.quota,undefined);assert.equal(input.parentId,'7');
- assert.equal(result.imageUrl,imageUrl);assert.equal(result.optimizer,'original');assert.equal(result.revisions,1);assert.equal(result.quota.remaining,2);
+ assert.equal(result.imageUrl,imageUrl);assert.equal(result.optimizer,'groq');assert.equal(result.revisions,1);assert.equal(result.quota.remaining,2);
  assert.doesNotMatch(body.contents[0].parts[1].text,/Usa luz de tarde/);
  assert.equal(body.contents[0].parts[0].inlineData.data,imageUrl.split(',')[1]);
  assert.equal(body.generationConfig.imageConfig.aspectRatio,'4:5');
  steps.length=0;
  assert.equal((await request({...post,requestId:randomUUID(),regenerate:true})).status,200);
- assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
  assert.equal(input.parentId,'7');
  assert.equal(body.contents[0].parts.length,1);
  assert.match(body.contents[0].parts[0].text,/Desarrolla creativamente/);
@@ -75,7 +77,7 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  assert.equal((await request({...style,brandId:'99'},'1','/style')).status,403);
  steps.length=0;mode='brand';
  const created=await (await request({...post,parentId:undefined,photo:logo})).json();
- assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
  assert.equal(input.photo,undefined);assert.match(input.photoHash,/^[a-f0-9]{64}$/);
  assert.equal(body.contents[0].parts[0].inlineData.mimeType,'image/jpeg');
  assert.doesNotMatch(body.contents[0].parts.at(-1).text,/#176563|Cálido|Preferencias de marca/);
@@ -93,11 +95,11 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
   const stored=idea+(style?'\nEstilo visual solicitado: '+style:'');
   const response=await request({...post,idea:stored,requestId:randomUUID()});
   assert.equal(response.status,200);
-  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
   if(style)assert.ok(prompt.includes('Estilo: '+style));else assert.doesNotMatch(prompt,/Estilo:/);assert.ok(prompt.includes(idea));
   assert.match(prompt,/No añadas textos no solicitados/);
-  assert.doesNotMatch(prompt,/Tipo de sujeto detectado|CONTRATO DE FIDELIDAD/);
+  assert.match(prompt,/CONTRATO DE FIDELIDAD/);
   assert.doesNotMatch(prompt,/Usa luz de tarde/);
   assert.doesNotMatch(prompt,/Estilo visual solicitado:/);
   assert.equal(input.idea,stored);
@@ -105,16 +107,16 @@ test('Flyer HTTP: authenticated scope, Gemini directly without Groq, previous im
  for(const [idea,category] of [['pizza hiperrealista','platillo'],['pizza con amigos en restaurante','escena'],['retrato de mujer','persona'],['botella de perfume','producto'],['silla','objeto']]){
   mode='brand';steps.length=0;
   assert.equal((await request({...post,idea,parentId:undefined,requestId:randomUUID()})).status,200);
-  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
   assert.ok(prompt.includes(idea));
   assert.match(prompt,/No añadas textos no solicitados/);
   assert.match(prompt,/Desarrolla creativamente/);
-  assert.doesNotMatch(prompt,/Usa luz de tarde|Tipo de sujeto detectado|CONTRATO DE FIDELIDAD|sin personas, manos/);
+  assert.match(prompt,/CONTRATO DE FIDELIDAD/);assert.doesNotMatch(prompt,/Usa luz de tarde/);if(category==='platillo')assert.match(prompt,/exclusivamente ese sujeto/);
   assert.doesNotMatch(prompt,/#176563|Cálido|Preferencias de marca/);
  }
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
- assert.deepEqual(steps,['flyer_lookup','gemini','flyer_release']);
+ assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_release']);
  mode='replay';steps.length=0;assert.equal((await (await request(post)).json()).replayed,true);
  assert.deepEqual(steps,['flyer_lookup']);
  mode='blocked';steps.length=0;assert.equal((await request(post)).status,409);
