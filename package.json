@@ -7,15 +7,26 @@
     "start": "node vsp-meta-login-server.js",
     "migrate:comunity": "node comunity/migrate.js",
     "test:comunity": "node --test comunity/*.test.js",
-    "test:dramas:offline": "python3 vendor/dramas-reales/validate_offline.py < vendor/dramas-reales/examples/guion_frutinovela.json"
+    "test:dramas:offline": "python3 vendor/dramas-reales/validate_offline.py < vendor/dramas-reales/examples/guion_frutinovela.json",
+    "postinstall": "node comunity/fruta/build.js",
+    "test:frutanovelas": "node comunity/fruta/check.cjs"
   },
   "dependencies": {
     "google-auth-library": "^9.15.1",
     "express": "^4.21.2",
     "sharp": "0.34.5",
-    "pg": "^8.16.3"
+    "pg": "^8.16.3",
+    "@remotion/renderer": "4.0.538",
+    "@remotion/bundler": "4.0.538",
+    "remotion": "4.0.538",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "@sparticuz/chromium": "138.0.2"
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3"
   }
 }

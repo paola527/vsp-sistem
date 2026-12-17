@@ -1,6 +1,10 @@
 import {splitStyledIdea} from './design.mjs';
 export {bindDesign,formatFor,kitFields,toolsRow,shareImage,stopVoice} from './design.mjs';
 const messages={
+  FRUIT_BUSY:'Ya hay un montaje activo. Vuelve a intentar en unos minutos.',
+  INVALID_SCRIPT:'Revisa el orden de escenas, personajes, tiempos e indicaciones del guion.',
+  FRUIT_JOB_NOT_FOUND:'No se encontró la tarea. Actualiza primero la galería.',
+  PYTHON_UNAVAILABLE:'El validador de Python no está disponible.',
   INVALID_BRAND_STYLE:'Revisa el logo, el color y el estilo del negocio.',
   INVALID_PHOTO:'No se pudo usar la foto. Elige un JPG o PNG más pequeño.',
   SUBSCRIPTION_UNCONFIRMED:'No hay una suscripción activa confirmada. Puedes abrir tus borradores.',
@@ -61,6 +65,8 @@ export function studioClient(tenant,brandId,business){
   videoConfig:()=>send('video/config'),
   videoStart:({requestId,creationId,prompt,aspectRatio})=>send('video',{requestId,creationId,prompt,aspectRatio}),
   videoState:requestId=>send('video/'+encodeURIComponent(requestId)),
+  fruit:body=>send('frutanovelas',body),
+  fruitStatus:id=>send('frutanovelas/'+encodeURIComponent(id)),
   gallery:()=>send('gallery'),
   source:id=>send('gallery/'+encodeURIComponent(id)),
   upload:(item,name)=>send('gallery',{requestId:item.requestId??=crypto.randomUUID(),url:item.url,name})

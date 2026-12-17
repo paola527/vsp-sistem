@@ -60,6 +60,7 @@ function mountFlyers({app,base,authenticate,access,cp16,creative,stageFail,hasBr
    });
   }
  }
+ require('./fruta/routes').mount({app,cp16,guard,stageFail});
  const gallery=cp16.route+'/creative/gallery';
  app.get(gallery,...cp16.guard,guard,(req,res)=>forward(req,res,'cp16_gallery'));
  app.get(gallery+'/:mediaId',...cp16.guard,guard,(req,res)=>forward(req,res,'cp16_source',{mediaId:req.params.mediaId}));

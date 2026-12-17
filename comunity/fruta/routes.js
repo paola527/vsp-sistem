@@ -1,0 +1,105 @@
+'use strict';
+const {validateScript}=require('../frutanovelas-offline');
+const {isLocal}=require('../render-flyers');
+const {createHash}=require('node:crypto');
+const {spawn}=require('node:child_process');
+const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os');
+const formats={'9:16':[540,960],'16:9':[960,540],'1:1':[720,720],'3:4':[540,720],'4:3':[720,540]};
+const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+function render(dir){
+ return new Promise((resolve,reject)=>{
+  // No application keys, database credentials or provider tokens in the renderer.
+  const worker=spawn(process.execPath,[path.join(__dirname,'worker.js')],{
+   detached:true,cwd:dir,stdio:'ignore',env:{PATH:process.env.PATH,HOME:dir,LANG:'C.UTF-8',NODE_ENV:'production'}
+  });
+  const timer=setTimeout(()=>{try{process.kill(-worker.pid,'SIGKILL')}catch{}},420000);
+  worker.once('error',()=>{clearTimeout(timer);reject(Error('RENDER_FAILED'))});
+  worker.once('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(Error(code===22?'INVALID_CLIP':'RENDER_FAILED'))});
+ });
+}
+async function produce({script,clips,summary,scope,requestId,media,run}){
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-fruta-'));
+ try{
+  const dest=path.join(dir,'bundle');
+  await fs.cp(path.join(__dirname,'.bundle'),dest,{recursive:true});
+  await fs.mkdir(path.join(dest,'public'),{recursive:true});
+  const shots=[],aspectRatio=script.metadata.aspect_ratio;
+  const [width,height]=formats[aspectRatio];
+  let start=0,total=0;
+  for(const [i,scene] of script.scenes.entries()){
+   const frames=Number(scene.duration.slice(0,-1))*30;
+   const dialogue=scene.motion_prompt.match(/Spanish:\s*["“]([^"”]+)["”]/i)?.[1];
+   const line=scene.caption??(clips[i]&&!script.metadata.subtitulos?'':dialogue??scene.beat??'');
+   const shot={start,frames,speaker:[0,1].includes(scene.speaker)?scene.speaker:i%2,line:typeof line==='string'?line.slice(0,140):''};
+   if(clips[i]){
+    const r=await media({...scope,operation:'cp16_source',mediaId:clips[i]});
+    const url=r.data?.item?.url;
+    if(r.status!==200||!r.data.ok||typeof url!=='string'||!url.startsWith('data:video/mp4;base64,'))throw Error('CLIP_UNAVAILABLE');
+    total+=url.length;
+    if(total>56000000)throw Error('CLIPS_TOO_LARGE');
+    shot.clip='scene-'+i+'.mp4';
+    await fs.writeFile(path.join(dest,'public',shot.clip),Buffer.from(url.split(',')[1],'base64'));
+   }
+   shots.push(shot);start+=frames;
+  }
+  if(start!==summary.frames)throw Error('INVALID_SCRIPT');
+  await fs.writeFile(path.join(dir,'job.json'),JSON.stringify({shots,format:{width,height,durationInFrames:start}}));
+  await run(dir);
+  const file=path.join(dir,'out.mp4'),size=(await fs.stat(file)).size;
+  if(!size||size>10400000)throw Error('OUTPUT_TOO_LARGE');
+  const url='data:video/mp4;base64,'+await fs.readFile(file,'base64');
+  const saved=await media({...scope,operation:'cp16_save',name:String(script.metadata.title||'Frutanovela').slice(0,120),aspectRatio,requestId,url});
+  if(saved.status!==200||!saved.data?.item?.id)throw Error('SAVE_FAILED');
+  return saved.data.item.id;
+ }finally{await fs.rm(dir,{recursive:true,force:true})}
+}
+function mount({app,cp16,guard,stageFail,run=render}){
+ const base=cp16.route+'/creative/frutanovelas';
+ const jobs=new Map();
+ let busy=false,validating=0;
+ const key=(scope,id)=>JSON.stringify([scope.tenantId,scope.businessKey,scope.brandId,id]);
+ const fail=(res,status,code)=>stageFail(res,status,'frutanovelas',code);
+ const reply=(res,data)=>res.set('Cache-Control','no-store').json({ok:true,...data});
+ app.post(base,...cp16.guard,guard,async(req,res)=>{
+  const {script,clips=[],requestId,action}=req.body||{};
+  if(!['validate','render'].includes(action)||!Array.isArray(script?.scenes)||!Array.isArray(clips))return fail(res,400,'INVALID_SCRIPT');
+  if(action==='render'&&(!req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId))return fail(res,403,'BUSINESS_NOT_AUTHORIZED');
+  const id=key(req.flyer,requestId);
+  const hash=createHash('sha256').update(JSON.stringify([script,clips])).digest('hex');
+  if(action==='render'){
+   if(typeof requestId!=='string'||!uuid.test(requestId)||clips.length!==script.scenes.length||
+     clips.some(x=>x!==null&&(typeof x!=='string'||!isLocal(x))))return fail(res,400,'INVALID_CLIP');
+   const old=jobs.get(id);
+   if(old)return old.hash===hash?reply(res,old.result):fail(res,409,'REQUEST_CONFLICT');
+   if(busy)return fail(res,429,'FRUIT_BUSY');
+   busy=true;
+  }
+  if(validating>=2){if(action==='render')busy=false;return fail(res,429,'FRUIT_BUSY')}
+  validating++;
+  let summary;
+  try{summary=await validateScript(script)}
+  catch(e){
+   if(action==='render')busy=false;
+   return e.message.startsWith('INVALID_SCRIPT')?fail(res,400,'INVALID_SCRIPT'):fail(res,503,'PYTHON_UNAVAILABLE');
+  }finally{validating--}
+  if(action==='validate')return reply(res,{summary});
+  if(summary.seconds>120||summary.scenes>30){
+   busy=false;return fail(res,400,'FRUIT_LIMIT');
+  }
+  const job={hash,result:{state:'processing',summary}};
+  jobs.set(id,job);
+  produce({script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
+   .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
+   .catch(e=>{
+    const known=['INVALID_CLIP','CLIP_UNAVAILABLE','CLIPS_TOO_LARGE','OUTPUT_TOO_LARGE','SAVE_FAILED'];
+    job.result={state:'failed',code:known.includes(e.message)?e.message:'RENDER_FAILED'};
+    console.warn('[frutanovelas]',job.result.code);
+   }).finally(()=>{busy=false;setTimeout(()=>jobs.delete(id),1800000).unref()});
+  return reply(res,job.result);
+ });
+ app.get(base+'/:requestId',...cp16.guard,guard,(req,res)=>{
+  const job=jobs.get(key(req.flyer,req.params.requestId));
+  return job?reply(res,job.result):fail(res,404,'FRUIT_JOB_NOT_FOUND');
+ });
+}
+module.exports={mount};

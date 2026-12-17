@@ -103,10 +103,43 @@ export function brandMedia(creations,brandId){
    .map(c=>({id:String(c.id),creationId:String(c.id),name:splitStyledIdea(c.idea||c.fb_caption||'Flyer').idea,
      type:c.video_url?'video':'image',url:c.video_url||c.image_url,motion:c.motion}));
 }
+function fruitPanel(s){
+ if(!s.active||s.guest||!['owner','admin'].includes(s.tenant?.role))return '';
+ const d=s.studio,busy=!!d.busy,locked=busy?'disabled':'';
+ const f=d.fruit??={text:'¿Quién se llevó mi anillo?\n¡Lo guardé dentro de la tarta!\n¿Y quién se comió la tarta?',title:'El anillo perdido',ratio:'9:16',clips:[]};
+ const videos=s.items.filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
+ return `<details data-fruit-panel ${f.open?'open':''}><summary>Frutanovelas</summary>
+  <div class="stack">
+  <p>Escribe una línea por escena. Manzana y Pera se alternan cada 3 segundos. También puedes pegar un guion JSON original.</p>
+  <label>Título<input data-fruit="title" maxlength="120" value="${esc(f.title)}" ${locked}></label>
+  <label>Formato<select data-fruit="ratio" ${locked}>${['9:16','16:9','1:1','3:4','4:3'].map(r=>`<option ${r===f.ratio?'selected':''}>${r}</option>`).join('')}</select></label>
+  <label>Guion<textarea rows="5" data-fruit="text" maxlength="180000" ${locked}>${esc(f.text)}</textarea></label>
+  <small>Los guiones JSON conservan su título, formato y duración. La animación con texto es silenciosa. Los clips MP4 de Galería conservan su audio. No se generan escenas con IA ni se gastan créditos.</small>
+  ${action('fruit-check','Validar guion','FileText',{disabled:busy})}
+  ${f.summary?`<strong role="status">${f.summary.scenes} escenas · ${f.summary.seconds} s · ${f.summary.frames} fotogramas</strong>
+   ${f.summary.seconds>120||f.summary.scenes>30?'<small>Para exportar, divide el guion en episodios de hasta 30 escenas y 120 segundos.</small>':
+    f.script.scenes.map((v,i)=>`<label>Escena ${i+1} · ${esc(v.duration)} · ${esc(String(v.caption??v.beat??'').slice(0,60))}
+     <select data-fruit-clip="${i}" ${locked}><option value="">Manzana y Pera</option>${videos.map(x=>`<option value="${esc(x.id)}" ${f.clips[i]===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>`).join('')+
+    action('fruit-create',f.requestId?'Consultar video':'Crear MP4 y guardar en Galería','Video',{disabled:busy,primary:true})}` :''}
+  </div></details>`;
+}
+function fruitScript(f){
+ const value=f.text.trim();
+ if(value.startsWith('{')){
+  try{return JSON.parse(value)}catch{throw Error('Revisa el formato JSON del guion.')}
+ }
+ const lines=value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ if(!lines.length||lines.some(x=>x.length>140))throw Error('Escribe líneas de 1 a 140 caracteres.');
+ return {metadata:{title:f.title.trim()||'Frutanovela',aspect_ratio:f.ratio,characters:[{label:'Manzana'},{label:'Pera'}]},
+  scenes:lines.map((caption,i)=>({scene:i+1,duration:'3s',caption,speaker:i%2,characters_in_scene:['Manzana','Pera'],
+   media_prompt:'Manzana y Pera',motion_prompt:caption}))};
+}
+
 function gallery(s) {
   const d = s.studio;
   if (!s.item) return `<div class="stack">
     ${d.busy?progress(d.busy):action('refresh','Actualizar galería','RefreshCw')}
+    ${fruitPanel(s)}
     <label class="est-search">${icon('Search',22)}
       <input type="search" data-field="search" placeholder="Buscar campaña..." aria-label="Buscar campaña" value="${esc(d.search)}">
     </label>
@@ -304,6 +337,59 @@ export function bindEstudio(root,s,ctx) {
   if(s.screen==='gallery'&&!d.galleryLoaded&&!d.busy){
     d.galleryLoaded=true;void task('Abriendo galería…',reload);return;
   }
+  const panel=root.querySelector('[data-fruit-panel]');
+  if(panel){
+    const f=d.fruit;
+    panel.ontoggle=()=>{if(panel.isConnected)f.open=panel.open};
+    panel.querySelectorAll('[data-fruit]').forEach(input=>{
+      input.oninput=()=>{
+        f[input.dataset.fruit]=input.value;f.open=true;f.summary=null;f.requestId=null;
+        const create=panel.querySelector('[data-studio="fruit-create"]');
+        if(create)create.disabled=true;
+        panel.querySelectorAll('[data-fruit-clip],strong').forEach(el=>el.hidden=true);
+      };
+    });
+    panel.querySelectorAll('[data-fruit-clip]').forEach(input=>{
+      input.onchange=()=>{f.clips[input.dataset.fruitClip]=input.value||null;f.requestId=null};
+    });
+  }
+  const fruitTask=create=>{
+    const f=d.fruit;
+    f.open=true;
+    return task(create?'Preparando el video…':'Validando el guion…',async()=>{
+      if(!create){
+        const script=fruitScript(f);
+        const {summary}=await api.fruit({action:'validate',script});
+        if(same())Object.assign(f,{script,summary,clips:script.scenes.map(()=>null),requestId:null});
+        return;
+      }
+      if(!f.summary)return;
+      const retry=!!f.requestId;
+      f.requestId??=crypto.randomUUID();
+      let job;
+      try{
+        job=retry?await api.fruitStatus(f.requestId):await api.fruit({action:'render',script:f.script,clips:f.clips,requestId:f.requestId});
+        for(let i=0;i<155&&job.state==='processing';i++){
+          await new Promise(resolve=>setTimeout(resolve,3000));
+          if(!current())return;
+          job=await api.fruitStatus(f.requestId);
+        }
+      }catch(e){if([400,403,404,429].includes(e.status))f.requestId=null;throw e}
+      if(!current())return;
+      if(job.state==='processing')return ctx.notice('El montaje continúa. Consulta el video en unos minutos.');
+      f.requestId=null;
+      if(job.state!=='saved'||!job.mediaId){
+        const errors={INVALID_CLIP:'Usa MP4 H.264 de hasta 1080p que cubran la duración de cada escena.',CLIP_UNAVAILABLE:'Selecciona un MP4 disponible en este negocio.',CLIPS_TOO_LARGE:'Reduce el peso total de los clips.',OUTPUT_TOO_LARGE:'El video supera 10 MB. Divide el episodio.',SAVE_FAILED:'No se pudo confirmar el guardado. Actualiza la galería.'};
+        throw Error(errors[job.code]||'No se pudo terminar el montaje. Se conserva tu guion.');
+      }
+      await reload();
+      if(!current())return;
+      const {item}=await api.source(job.mediaId);
+      if(current()&&item?.type==='video'&&String(job.mediaId)===String(item.id)){
+        s.item=item;f.open=false;ctx.notice('Frutanovela guardada en Galería.');
+      }
+    });
+  };
   const more=root.querySelector('.idea-more');
   if(more)more.ontoggle=()=>{if(more.isConnected)d.more=more.open};
   if(s.screen==='ads'){
@@ -343,6 +429,8 @@ export function bindEstudio(root,s,ctx) {
       if(d.busy||d.working||!current())return;
       const id=button.dataset.studio;
       switch(id){
+        case 'fruit-check': return fruitTask(false);
+        case 'fruit-create': return fruitTask(true);
         case 'download':{
           const url=d.preview?.url||'';
           const format=/^data:image\/(png|jpeg|webp);base64,/.exec(url);
