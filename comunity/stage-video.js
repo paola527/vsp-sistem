@@ -33,6 +33,7 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
   const c=readConfig();if(!c.enabled)return stageFail(res,503,'video','VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
   const {requestId,creationId,prompt,aspectRatio}=req.body||{};
   if(!uuid.test(requestId||'')||!(/^[1-9]\d{0,18}$/.test(String(creationId||'')))||typeof prompt!=='string'||!prompt.trim()||prompt.length>300||!['9:16','16:9'].includes(aspectRatio))return stageFail(res,400,'video','INVALID_VIDEO_INPUT');
+  if(req.body.confirmedCost!==undefined&&req.body.confirmedCost!==c.cost)return stageFail(res,409,'video','VIDEO_PRICE_CHANGED');
   const input={...ctx(req),requestId};
   const r=await call('comunity',{operation:'video_prepare',...input,creationId,prompt,aspectRatio,cost:c.cost});
   if(r.status!==200||!r.data?.ok)return reject(res,r);
@@ -72,3 +73,4 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  }
 }
 module.exports={config,validateMp4,attachVideoRoutes};
+
