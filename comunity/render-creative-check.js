@@ -16,7 +16,7 @@ async function exercise(pool,provider){
  const scope={tenantId:'1',brandId:'2',businessKey:'facebook:3'};
  const store=body=>renderFlyer(pool,{...scope,...body});
  const coupon=randomBytes(20).toString('hex');
- await issueV10(pool,hashCode(coupon));
+ await issueV10(pool,hashCode(coupon),scope.tenantId);
  const input={...scope,idea:'Flyer de un café espresso en taza de cerámica verde sobre fondo claro. Texto exacto: Café de la mañana',aspectRatio:'1:1',requestId:randomUUID()};
  const before=await generateWithPlan(store,provider,input);
  check(before.data.code==='SUBSCRIPTION_UNCONFIRMED','PRECHECK_FAILED');
@@ -71,9 +71,9 @@ async function verifyOnce(pool,env){
 
 async function start(pool,env=process.env){
  await ensure(pool);
- if(env.VSP_V10_COUPON_SHA256){
-  const row=await issueV10(pool,env.VSP_V10_COUPON_SHA256,env.VSP_V10_TENANT_ID||null);
-  console.info('[V10-RENDER] coupon',JSON.stringify(row));
+ if(env.VSP_V10_ACCOUNT_SHA256){
+  const row=await require('./render-v10').provision(pool,env.VSP_V10_ACCOUNT_SHA256);
+  console.info('[V10-RENDER] account-bound coupon',JSON.stringify(row));
  }
  await verifyOnce(pool,env);
 }

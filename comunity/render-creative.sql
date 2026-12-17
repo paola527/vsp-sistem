@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS vsp_cp16_coupons (
  disabled_at timestamptz,
  redeemed_by text CHECK(redeemed_by ~ '^[1-9][0-9]{0,18}$'),
  redeemed_at timestamptz,
+ CHECK(NOT permanent OR reserved_for IS NOT NULL),
  CHECK((redeemed_at IS NULL)=(redeemed_by IS NULL)),
  CHECK(reserved_for IS NULL OR redeemed_by IS NULL OR reserved_for=redeemed_by),
  UNIQUE(code_hash,redeemed_by,capacity,permanent)
@@ -62,4 +63,11 @@ CREATE TABLE IF NOT EXISTS vsp_cp16_test_checkouts (
  paid_until timestamptz, paid_amount integer,
  CHECK(paid_until IS NULL OR (subscription_id IS NOT NULL AND customer_id IS NOT NULL
    AND checkout_id IS NOT NULL AND paid_amount IS NOT NULL AND paid_amount>0))
+);
+CREATE TABLE IF NOT EXISTS vsp_cp16_v10_grants (
+ account_hash text PRIMARY KEY CHECK(account_hash ~ '^[a-f0-9]{64}$'),
+ capacity smallint NOT NULL DEFAULT 10 CHECK(capacity=10),
+ permanent boolean NOT NULL DEFAULT true CHECK(permanent),
+ total_mxn integer NOT NULL DEFAULT 0 CHECK(total_mxn=0),
+ session_hash text, tenant_id text UNIQUE REFERENCES vsp_cp16_subscriptions(tenant_id)
 );

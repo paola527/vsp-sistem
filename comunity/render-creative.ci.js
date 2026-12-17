@@ -24,20 +24,25 @@ async function setup(t){
 test('Render: V10 grant is permanent, private, charge-free, single-use across competing owners and restarts',async t=>{
  const {pool,other,request}=await setup(t);
  const secret=code(),args={action:'redeem',capacity:10,coupon:secret};
- await issueV10(pool,hashCode(secret));
+ await assert.rejects(issueV10(pool,hashCode(secret)),/INVALID_V10_CONFIG/);
+ await assert.rejects(pool.query('INSERT INTO vsp_cp16_coupons(code_hash,capacity,permanent) VALUES($1,10,true)',[hashCode(secret)]),{code:'23514'});
+ await issueV10(pool,hashCode(secret),'1');
  assert.equal((await subscribe(pool,'1',args)).code,'PLAN_CHANGED');
  await request('1');await request('2');await request('3',5);
  assert.equal((await subscribe(pool,'1',{...args,coupon:'BAD-CODE'})).code,'COUPON_UNAVAILABLE');
  assert.equal((await subscribe(pool,'3',{...args,capacity:5})).code,'COUPON_UNAVAILABLE');
  let contacts=0;
  const forbidden=async()=>{contacts++;throw Error('Coupon must never invoke payments')};
+ assert.equal((await subscribe(pool,'2',args,forbidden)).code,'COUPON_UNAVAILABLE');
  const pair=await Promise.all(['1','2'].map(id=>subscribe(pool,id,args,forbidden)));
  assert.equal(pair.filter(x=>x.active).length,1);
  assert.equal(pair.filter(x=>x.code==='COUPON_UNAVAILABLE').length,1);
  const grant=pair.find(x=>x.active);
- assert.equal(grant.total,0);assert.equal(grant.expires,null);assert.equal(grant.permanent,true);
+ const row=(await pool.query('SELECT redeemed_by,reserved_for FROM vsp_cp16_coupons WHERE code_hash=$1',[hashCode(secret)])).rows[0];
+ assert.deepEqual(row,{redeemed_by:'1',reserved_for:'1'});
+ assert.equal(grant.tenantId,'1');assert.equal(grant.total,0);assert.equal(grant.expires,null);assert.equal(grant.permanent,true);
  assert.equal(grant.cardRequired,false);assert.equal(grant.charges,false);
- assert.equal((await issueV10(other,hashCode(secret))).redeemed,true);
+ assert.equal((await issueV10(other,hashCode(secret),'1')).redeemed,true);
  for(const action of ['status','checkout','cancel','redeem']){
   assert.deepEqual(await subscribe(other,grant.tenantId,{...args,action},forbidden),grant);
  }
@@ -119,7 +124,7 @@ test('Render: 15-day trial, brand and business isolation, five revisions, lease 
 
 test('Render: landing, owner-only subscription and authenticated generation through Express and PostgreSQL',async t=>{
  const {pool}=await setup(t),secret=code();
- await issueV10(pool,hashCode(secret));
+ await issueV10(pool,hashCode(secret),'7');
  const original=global.fetch,old={};
  for(const k of ['VSP_SOCIAL_BRIDGE_SECRET','GEMINI_API_KEY','GROQ_API_KEY']){
   old[k]=process.env[k];process.env[k]=k==='GROQ_API_KEY'?'':'only-for-http-integration-tests-2026';
@@ -231,4 +236,24 @@ test('Render CP16 Stripe TEST prices, order replay, server-only payment, cancell
   assert.equal((await run('status',null)).source,'stripe');
   assert.equal((await pool.query('SELECT capacity FROM vsp_cp16_test_checkouts WHERE tenant_id=$1 AND paid_until>now()',[tenantId])).rows[0].capacity,n);
  }
+});
+
+test('V10 email binding: wrong email, role and session rejected, one owner across logins',async t=>{
+ const {pool}=await setup(t);
+ const {provision,signedIn,activate}=require('./render-v10');
+ const email='owner@example.test',target=require('node:crypto').createHash('sha256').update(email).digest('hex');
+ const owners=[{id:'11',role:'owner'},{id:'22',role:'owner'}];
+ assert.equal((await provision(pool,target)).assigned,false);
+ await signedIn(pool,target,'other@example.test','a',owners.slice(0,1));
+ await signedIn(pool,target,email,'b',[{id:'11',role:'admin'}]);
+ await signedIn(pool,target,email,'c',owners);
+ await activate(pool,target,'a','11');
+ assert.equal((await provision(pool,target)).assigned,false);
+ const success=await signedIn(pool,target,email,'d',owners.slice(1));
+ assert.ok(success.ok);
+ await activate(pool,target,'c','11');
+ const result=await subscribe(pool,'22',{capacity:10,action:'status'});
+ assert.ok(result.permanent&&result.active&&result.total===0&&result.expires===null);
+ assert.equal((await subscribe(pool,'11',{capacity:10,action:'status'})).active,false);
+ assert.equal((await provision(pool,target)).assigned,true);
 });

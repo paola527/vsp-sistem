@@ -43,14 +43,14 @@ async function active(db,tenant){
     WHERE tenant_id=$1 AND paid_until>clock_timestamp() ORDER BY permanent DESC,source LIMIT 1`,[tenant])).rows[0];
 }
 // No raw code, password or billing credential is stored. A restart never reissues a redeemed coupon.
-async function issueV10(pool,digest,reservedFor=null){
- if(!/^[a-f0-9]{64}$/.test(digest)||reservedFor!==null&&!validId(reservedFor))throw Error('INVALID_V10_CONFIG');
+async function issueV10(pool,digest,reservedFor){
+ if(!/^[a-f0-9]{64}$/.test(digest)||!validId(reservedFor))throw Error('INVALID_V10_CONFIG');
  await ensure(pool);
  await pool.query(`INSERT INTO vsp_cp16_coupons(code_hash,capacity,permanent,reserved_for)
    VALUES($1,10,true,$2) ON CONFLICT DO NOTHING`,[digest,reservedFor]);
  const row=(await pool.query(`SELECT capacity,permanent,redeemed_at IS NOT NULL AS redeemed
    FROM vsp_cp16_coupons WHERE code_hash=$1 AND capacity=10 AND permanent AND disabled_at IS NULL
-   AND reserved_for IS NOT DISTINCT FROM $2::text`,[digest,reservedFor])).rows[0];
+   AND reserved_for=$2`,[digest,reservedFor])).rows[0];
  if(!row)throw Error('V10_ISSUE_CONFLICT');
  return row;
 }
@@ -81,7 +81,7 @@ async function subscribe(pool,tenantId,{action,capacity,coupon},stripe=checkout.
    return fail(400,'COUPON_UNAVAILABLE');
   const result=await db.query(`UPDATE vsp_cp16_coupons SET redeemed_at=clock_timestamp(),redeemed_by=$1
     WHERE code_hash=$2 AND capacity=$3 AND disabled_at IS NULL AND redeemed_by IS NULL
-    AND (reserved_for IS NULL OR reserved_for=$1)
+    AND (reserved_for=$1 OR (NOT permanent AND reserved_for IS NULL))
     AND (permanent OR NOT EXISTS (SELECT 1 FROM vsp_cp16_coupons WHERE redeemed_by=$1))
     RETURNING code_hash`,[tenantId,hashCode(coupon),capacity]);
   if(!result.rowCount)return fail(409,'COUPON_UNAVAILABLE');
