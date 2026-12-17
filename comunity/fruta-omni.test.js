@@ -113,5 +113,5 @@ test('Nine seconds and 500 characters reach the original provider without trunca
   calls++;const body=JSON.parse(opts.body);assert.equal(body.input,prompt);assert.equal(body.response_format.duration,'9s');return {ok:false,status:429};
  },9),/HTTP_429/);assert.equal(calls,1);
  const s={items:[],active:{key:'telegram:1',brandId:'1'},tenant:{role:'owner'},screen:'ads'};estudio(s);
- s.studio.fruit.text=input.text;assert.match(estudio(s),/500\\/500 caracteres/);
+ s.studio.fruit.text=input.text;assert.ok(estudio(s).includes('500/500 caracteres'));
 });
