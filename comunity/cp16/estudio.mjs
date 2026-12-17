@@ -109,7 +109,7 @@ function fruitPanel(s){
  const f=d.fruit??={text:'¿Quién se llevó mi anillo?\n¡Lo guardé dentro de la tarta!\n¿Y quién se comió la tarta?',title:'El anillo perdido',ratio:'9:16',clips:[]};
  const direct=f.access??(s.providerAdmin===true||s.tenant?.fruitDirect===true);
  const custom=!!f.visual?.trim();
- const videos=s.items.filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
+ const videos=(s.items||[]).filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
  return `<details data-fruit-panel ${f.open?'open':''}><summary>Frutanovelas</summary>
   <div class="stack">
   ${direct?`<strong>Gemini Omni · ${s.providerAdmin?'Súper Admin':'Acceso autorizado'}</strong>
