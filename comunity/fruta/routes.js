@@ -18,7 +18,7 @@ function render(dir){
   worker.once('close',code=>{clearTimeout(timer);if(code===0)resolve();else reject(Error(code===22?'INVALID_CLIP':'RENDER_FAILED'))});
  });
 }
-async function produce({script,clips,summary,scope,requestId,media,run,metered}){
+async function produce({omni,script,clips,summary,scope,requestId,media,run,metered}){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-fruta-'));
  try{
   const dest=path.join(dir,'bundle');
@@ -32,7 +32,12 @@ async function produce({script,clips,summary,scope,requestId,media,run,metered})
    const dialogue=scene.motion_prompt.match(/Spanish:\s*["“]([^"”]+)["”]/i)?.[1];
    const line=scene.caption??(clips[i]&&!script.metadata.subtitulos?'':dialogue??scene.beat??'');
    const shot={start,frames,speaker:[0,1].includes(scene.speaker)?scene.speaker:i%2,line:typeof line==='string'?line.slice(0,140):''};
-   if(clips[i]){
+   if(omni){
+    const prompt='Animated cartoon apple and pear. '+scene.media_prompt+' '+scene.motion_prompt;
+    const generated=await require('./omni').scene(prompt);
+    shot.clip='scene-0.mp4';
+    await fs.writeFile(path.join(dest,'public',shot.clip),generated.video);
+   }else if(clips[i]){
     const r=await media({...scope,operation:'cp16_source',mediaId:clips[i]});
     const url=r.data?.item?.url;
     if(r.status!==200||!r.data.ok||typeof url!=='string'||!url.startsWith('data:video/mp4;base64,'))throw Error('CLIP_UNAVAILABLE');
@@ -66,8 +71,12 @@ function mount({app,cp16,guard,stageFail,run=render}){
   const {script,clips=[],requestId,action}=req.body||{};
   if(!['validate','render'].includes(action)||!Array.isArray(script?.scenes)||!Array.isArray(clips))return fail(res,400,'INVALID_SCRIPT');
   if(action==='render'&&(!req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId))return fail(res,403,'BUSINESS_NOT_AUTHORIZED');
+  const omni=req.body.omni===true;
+  if(omni&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
+  if(omni&&(script.metadata?.aspect_ratio!=='9:16'||script.scenes.length!==1||
+     script.scenes[0]?.duration!=='3s'||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
   const id=key(req.flyer,requestId);
-  const hash=createHash('sha256').update(JSON.stringify([script,clips])).digest('hex');
+  const hash=createHash('sha256').update(JSON.stringify([script,clips,omni])).digest('hex');
   if(action==='render'){
    if(typeof requestId!=='string'||!uuid.test(requestId)||clips.length!==script.scenes.length||
      clips.some(x=>x!==null&&(typeof x!=='string'||!isLocal(x))))return fail(res,400,'INVALID_CLIP');
@@ -88,20 +97,20 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(summary.seconds>120||summary.scenes>30){
    busy=false;return fail(res,400,'FRUIT_LIMIT');
   }
-  const metered=credits.enabled();
+  const metered=omni||(!credits.live()&&credits.enabled());
   if(metered){
    try{
     if(req.body.credits!==credits.charge(summary.seconds)){
      busy=false;return fail(res,409,'FRUIT_QUOTE_REQUIRED');
     }
-    if(!await credits.reserve(app.locals.vspQaPool,req.flyer,requestId,summary.seconds)){
+    if(await credits.reserve(app.locals.vspQaPool,req.flyer,requestId,summary.seconds)!==true){
      busy=false;return fail(res,402,'FRUIT_INSUFFICIENT');
     }
    }catch{busy=false;return fail(res,503,'FRUIT_STORE_OFFLINE')}
   }
   const job={hash,result:{state:'processing',summary}};
   jobs.set(id,job);
-  produce({metered,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
+  produce({omni,metered,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
    .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
    .catch(async e=>{
     if(metered)await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false)).catch(()=>{});

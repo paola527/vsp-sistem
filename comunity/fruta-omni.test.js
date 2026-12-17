@@ -14,6 +14,7 @@ test('Omni makes a single bounded POST and reads model video only',async()=>{
  assert.equal(count,2);
 });
 test('One audit even on repeated starts and provider failure',async t=>{
+ t.mock.method(console,'info',()=>{});
  t.mock.method(Date,'now',()=>Date.parse('2026-12-17T15:00:00Z'));
  let claimed=false,n=0;
  const pool={query:async sql=>{
@@ -24,4 +25,11 @@ test('One audit even on repeated starts and provider failure',async t=>{
  await run('2026-12-17T14:59:00Z');assert.equal(n,0);
  await Promise.all([1,2].map(()=>run('2026-12-17T15:15:00Z')));
  assert.equal(n,1);
+});
+test('The commercial quote covers margin and fees and requires all inputs',()=>{
+ const {quote,pricing,live}=require('./fruta/credits');
+ assert.deepEqual(quote(['200','1000','400','300']),{units:10,cents:2675,seconds:3});
+ assert.equal(quote(['200','1000','9000','300']),null);
+ assert.equal(pricing({VSP_FRUTA_LIVE_CREDITS:'true'}),null);
+ assert.equal(live({VSP_FRUTA_LIVE_CREDITS:'true',VSP_FRUTA_TEST_CREDITS:'true'}),false);
 });

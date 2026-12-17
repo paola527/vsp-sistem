@@ -156,8 +156,6 @@ if (require.main === module) {
     console.log(`STAGE listening on ${port}`);
     if(app.locals.vspQaPool)require('./comunity/render-creative-check').start(app.locals.vspQaPool)
       .catch(e=>console.error('[V10-RENDER] failed',e.code||'STORAGE_NOT_READY'));
-    if(process.env.VSP_OMNI_PROBE_UNTIL)require('./comunity/fruta/omni').probe(app.locals.vspQaPool)
-      .catch(()=>console.error('[FRUTA-OMNI] audit unavailable'));
     void checkCreativeModels(app); void logStageInventory(); void app.locals.initializePresence(); runCalendarProbe();
   });
 }

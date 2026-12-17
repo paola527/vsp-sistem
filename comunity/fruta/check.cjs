@@ -20,7 +20,7 @@ async function req(path,body,biz='1',tenant='1',status=200){
 }
 async function main(){
  await require('node:events').once(server,'listening');
- const route='frutanovelas',script={metadata:{title:'Historia',aspect_ratio:'9:16'},scenes:[{scene:1,duration:'1s',media_prompt:'Dos frutas',motion_prompt:'Hablar',caption:'Había una vez'}]};
+ const route='frutanovelas',script={metadata:{title:'Historia',aspect_ratio:'9:16'},scenes:[{scene:1,duration:'3s',media_prompt:'Dos frutas',motion_prompt:'Hablar',caption:'Había una vez'}]};
  const payload={action:'render',script,requestId:crypto.randomUUID(),clips:[null]};
  await req(route,payload,'9','1',403);
  await req(route,{...payload,brandId:'4'},'1','1',403);
@@ -78,6 +78,35 @@ async function main(){
  assert.equal((await req('gallery')).items.length,2);
  assert.match((await req('gallery/'+second.mediaId)).item.url,/^data:video\/mp4;base64,/);
  assert.equal((await wallet()).available,8);
+ await req(route,{...payload,omni:true},'1','1',503);
+ process.env.VSP_FRUTA_TEST_CREDITS='false';
+ process.env.VSP_FRUTA_LIVE_CREDITS='true';
+ assert.equal((await wallet()).available,0);
+ const mockLive=async(path,body)=>{
+  if(body)session={...await stripe(path,body),id:'cs_live_mock',livemode:true};
+  return session;
+ };
+ const realMode=action=>c.purchase({pool,scope,price,stripe:mockLive,action});
+ assert.equal((await realMode('buy')).available,0);
+ Object.assign(session,{status:'complete',payment_status:'paid',payment_intent:'pi_liveDemo',livemode:false});
+ await assert.rejects(realMode('balance'),/PAYMENT_MISMATCH/);
+ session.livemode=true;
+ assert.equal((await realMode('balance')).available,10);
+ assert.equal((await realMode('balance')).available,10);
+ // Offline adapter fixture. Never consult a real provider, including when local secrets exist.
+ const omni=require('./omni');
+ let calls=0;
+ omni.scene=async()=>{calls++;return {video:Buffer.from((await req(url)).item.url.split(',')[1],'base64')}};
+ Object.assign(process.env,{VSP_FRUTA_OMNI_ENABLED:'true',GEMINI_API_KEY:'fixture',
+  VSP_FRUTA_STRIPE_SECRET_KEY:'sk_'+'live_'+'x'.repeat(22),VSP_FRUTA_LIVE_COST_CENTS:'100',
+  VSP_FRUTA_LIVE_MARGIN_BPS:'1000',VSP_FRUTA_LIVE_FEE_BPS:'0',VSP_FRUTA_LIVE_FIXED_FEE_CENTS:'0'});
+ const ai={...payload,omni:true,requestId:crypto.randomUUID(),script:{...script,scenes:[{...script.scenes[0],duration:'3s'}]}};
+ await req(route,ai,'2','1',402);
+ assert.equal(calls,0);
+ assert.equal((await run(ai)).state,'saved');
+ assert.equal(calls,1);
+ assert.equal((await realMode('balance')).available,9);
+ console.log('Omni fixture to MP4, single debit, replay and isolation passed');
  console.log('PASS');
 }
 main().then(()=>process.exit(0)).catch(e=>{console.error(e);process.exit(1)});

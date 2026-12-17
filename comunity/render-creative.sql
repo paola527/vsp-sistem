@@ -83,3 +83,5 @@ CREATE TABLE IF NOT EXISTS vsp_fruta_test_credits (
  CHECK (state<>'paid' OR (intent IS NOT NULL AND session_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS vsp_fruta_test_pending ON vsp_fruta_test_credits(tenant_id,brand_id,business_key) WHERE state='pending';
+
+CREATE TABLE IF NOT EXISTS vsp_fruta_live_credits (LIKE vsp_fruta_test_credits INCLUDING ALL);

@@ -31,6 +31,7 @@ const sections=[
  ]]
 ];
 function page(nonce,statuses={},audit){
+ const store=require('./fruta/credits');
  const state=id=>({available:'Acceso al modelo confirmado',missing:'Sin clave configurada',unreachable:'Proveedor sin respuesta',unconfirmed:'Acceso al modelo sin confirmar'})[statuses[id]]||'Verificación pendiente';
  const cards=sections.map(([heading,rows],index)=>`<section${index===1?' id="compras"':''}><h2>${heading}</h2><div class="grid">${rows.map(([name,detail,action,url])=>`
  <article><small>${new URL(url).hostname}</small><h3>${name}</h3><p>${detail}</p><div class="actions">
@@ -59,10 +60,26 @@ function page(nonce,statuses={},audit){
  <p>Para Google One o Flow, revisa el saldo en Google One. VSP no transfiere ese saldo a Gemini API. La conexión al modelo no acredita un pago ni suma créditos a tus clientes.</p>
  <h3>Frutanovelas · Gemini Omni</h3>
  <p>${audit?.ready?'<a href="'+route+'/escena" target="_blank" rel="noopener noreferrer">Ver prueba de 3 segundos</a>':'Video pendiente de validación'} · ${Number.isSafeInteger(audit?.tokens)?audit.tokens+' tokens informados por Google':'Consumo sin confirmar'}. Consulta el importe en Facturación.</p>
+ <h3>Venta de créditos · ${store.omniReady()?'Configurada':'Desactivada'}</h3>
+ <p>Simula un paquete de 10 escenas de 3 segundos. El cálculo no cambia precios ni activa cobros. Incluye en el costo los gastos de producción y los impuestos aplicables.</p>
+ <div class="grid" id="simulator">
+ <label>Costo por escena en MXN<input type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+ <label>Margen deseado (%)<input type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+ <label>Comisión variable (%)<input type="number" min="0" step="0.01" inputmode="decimal"></label>
+ <label>Comisión fija por paquete en MXN<input type="number" min="0" step="0.01" inputmode="decimal"></label>
+ </div><p role="status" id="price">Completa los cuatro campos para estimar el precio de venta.</p>
  <a href="#compras">Ir a compras y saldos ↓</a></article>
  <p>Abre el proveedor en otra pestaña. Si tu sesión sigue abierta en este navegador, podrás usarla. Verifica la cuenta y el importe antes de pagar. Abrir un enlace no genera cargos.</p>
  ${cards}<output role="status"></output></main>
  <script nonce="${nonce}">
+ const quote=${store.quote.toString()};
+ const inputs=[...document.querySelectorAll('#simulator input')];
+ document.querySelector('#simulator').oninput=()=>{
+  const values=inputs.map(i=>i.value&&i.validity.valid?String(Math.round(i.valueAsNumber*100)):'');
+  const result=quote(values);
+  const net=result?(result.cents*(1-values[2]/10000)-10*values[0]-Number(values[3]))/100:0;
+  document.querySelector('#price').textContent=result?'Precio por 10 créditos $'+(result.cents/100).toFixed(2)+' MXN · Utilidad estimada $'+net.toFixed(2)+' MXN':'Revisa los cuatro datos, el margen y las comisiones. Precio mínimo del paquete $10 MXN.';
+ };
  const statusBox=document.querySelector('output');let timer;
  for(const b of document.querySelectorAll('button'))b.onclick=async()=>{
   const card=b.closest('article'),url=card.querySelector('a').href;
