@@ -1,11 +1,13 @@
 name: Comunity VSP — pruebas aisladas
 on:
   push:
-    branches: [comunity-vsp-integration, vsp-copia-mejorada, meta-org-20261216]
+    branches: [comunity-vsp-integration, vsp-copia-mejorada, meta-org-20261216, cd01-v10-permanent-20261216]
     paths:
       - 'comunity/**'
       - 'floot-comunity/helpers/comunityFlyers.tsx'
       - 'floot-comunity/flyers.sql'
+      - 'floot-comunity/cp16-subscriptions.sql'
+      - 'floot-comunity/helpers/comunitySubscription.tsx'
       - 'floot-comunity/helpers/comunity*Page*.tsx'
       - 'floot-comunity/page-reservations.sql'
       - 'package.json'
