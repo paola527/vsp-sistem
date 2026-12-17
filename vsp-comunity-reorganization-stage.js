@@ -70,6 +70,11 @@
   nav.append(settings);
   const adminNav=nav.querySelector('a[href="#cv-admin"]');
   if(adminNav) adminNav.hidden=true;
+  const providers=make('a','Compras y proveedores ↗');
+  providers.hidden=true;
+  providers.href='/api/comunity/super-admin/proveedores';
+  providers.target='_blank';providers.rel='noopener noreferrer';
+  $('cv-admin')?.prepend(providers);
 
   const heading = document.querySelector('#cv-register h3');
   if (heading) heading.textContent='Crear cuenta y negocio';
@@ -375,12 +380,13 @@
       if(request!==adminCheckVersion || workspace.hidden)return;
       authorizedAdmin=response.status===200 && body?.ok===true && Array.isArray(body.tenants);
     }catch{authorizedAdmin=false;}
+    providers.hidden=!authorizedAdmin;
     if(adminNav)adminNav.hidden=!authorizedAdmin;
     root.dataset.vspAdmin=authorizedAdmin?'true':'false';
   }
   const authObserver=new MutationObserver(()=>{
     syncHeader();
-    if(workspace.hidden){++adminCheckVersion;authorizedAdmin=false;if(adminNav)adminNav.hidden=true;setPane('units');}
+    if(workspace.hidden){providers.hidden=true;++adminCheckVersion;authorizedAdmin=false;if(adminNav)adminNav.hidden=true;setPane('units');}
     else{void checkAdminPermission();revealGallery()}
   });
   authObserver.observe(workspace,{attributes:true,attributeFilter:['hidden']});

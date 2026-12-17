@@ -97,7 +97,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
  async function selectTenant(id){
   stopVoice(s.studio);
   const tenant=s.tenants.find(t=>String(t.id)===id)||s.tenants[0];
-  s={...initial(),signed:true,tenants:s.tenants,viewer:s.viewer,tenant,brand:tenant?.brands?.[0]?.id};
+  s={...initial(),signed:true,tenants:s.tenants,viewer:s.viewer,providerAdmin:s.providerAdmin,tenant,brand:tenant?.brands?.[0]?.id};
   go('net');
   await refresh(s,render);
   go('net');
@@ -116,7 +116,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   const existing=conflict&&data.tenants.find(t=>String(t.id)===params.get('negocio')&&['owner','admin'].includes(t.role)&&t.brands?.some(b=>String(b.id)===params.get('marca')));
   const target=location.hash==='#redes'?(existing?String(existing.id):sessionStorage.getItem('cp16-return')):null;
   sessionStorage.removeItem('cp16-return');
-  s={...initial(),signed:true,tenants:data.tenants,viewer:data.viewer};
+  s={...initial(),signed:true,tenants:data.tenants,viewer:data.viewer,providerAdmin:data.providerAdmin===true};
   await selectTenant(target);
   if(params.get('meta')==='authorized'&&location.hash==='#redes'){
    if(s.options.length&&s.canManage)go('business');

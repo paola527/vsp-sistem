@@ -114,6 +114,7 @@ import {esc,icon,logo,btn,networks,labels} from './ui.mjs';
  const list=s.signed?[['profile','Mi cuenta','UserRound'],['settings','Configuración','Settings'],['password','Seguridad y contraseña','LockKeyhole'],['choose-plan','Elegir plan','CreditCard'],['plans','Planes de crédito','CreditCard']]:[];
  return `<div class="stack"><div class="row between"><h2>Menú</h2><button type="button" id="close" aria-label="Cerrar">${icon('X')}</button></div>
  <nav class="stack">${list.map(a=>btn(...a)).join('')}
+ ${s.signed&&s.providerAdmin===true?'<a href="/api/comunity/super-admin/proveedores" target="_blank" rel="noopener noreferrer">Súper Admin · Compras y proveedores ↗</a>':''}
  <a href="/privacy.html" target="_blank" rel="noopener">${icon('ShieldCheck')}Aviso de privacidad</a>
  <a href="/terms.html" target="_blank" rel="noopener">${icon('BookOpen')}Términos</a>
  ${btn('help','Ayuda y soporte','CircleHelp')}${btn('about','Acerca de','Info')}${s.signed?btn('logout','Cerrar sesión','LogOut'):''}</nav></div>`;

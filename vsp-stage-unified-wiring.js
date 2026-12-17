@@ -359,7 +359,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
       return res.set('Cache-Control','no-store').json({ok:true,alreadyLoggedOut:r.status===401});
     return stageFail(res,502,'logout','UPSTREAM_SESSION_REVOCATION_UNCONFIRMED');
   });
-  app.get('/api/comunity/tenants',authenticate,(req,res)=>res.json({ok:true,tenants:req.vspSession.tenants,...(req.vspSession.viewer?{viewer:req.vspSession.viewer}:{})}));
+  app.get('/api/comunity/tenants',authenticate,(req,res)=>res.set('Cache-Control','private, no-store').json({ok:true,...(require('./comunity/admin-providers').allowed(req.vspSession)?{providerAdmin:true}:{}),tenants:req.vspSession.tenants,...(req.vspSession.viewer?{viewer:req.vspSession.viewer}:{})}));
   for(const key of ['brands','pages','creations']) {
     app.get('/api/comunity/tenants/:tenantId/'+key,authenticate,access,async(req,res)=>{
       if(key==='creations'&&req.vspSession.source==='comunity'){
@@ -393,6 +393,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
     if(req.vspSession.role!=='super_admin')return stageFail(res,403,'role_authority','SUPER_ADMIN_REQUIRED');
     next();
   };
+  require('./comunity/admin-providers').mount({app,authenticate,strictAdmin});
   app.get('/api/comunity/super-admin/tenants',authenticate,strictAdmin,async(req,res)=>{
     const p=parse(req),r=await call(p.source,{operation:'super_admin_tenants',session:p.session});
     if(r.status!==200||r.data?.ok!==true||!Array.isArray(r.data.tenants))

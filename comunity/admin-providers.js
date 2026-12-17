@@ -1,0 +1,75 @@
+'use strict';
+const {randomBytes}=require('node:crypto');
+const route='/api/comunity/super-admin/proveedores';
+const allowed=s=>s?.source==='comunity'&&s.role==='super_admin'&&s.roleAuthority==='floot';
+const sections=[
+ ['Generación y créditos',[
+  ['Gemini API','Imágenes y video de VSP. Comprueba el proyecto antes de recargar.','Facturación','https://aistudio.google.com/billing'],
+  ['Google AI Studio','Consumo del proyecto de la API.','Ver consumo','https://aistudio.google.com/usage'],
+  ['Google One','Créditos de IA para Flow según tu plan. Saldo separado de la API.','Ver créditos','https://one.google.com/ai/activity'],
+  ['Google Flow','Consulta el saldo desde tu perfil de Google.','Abrir Flow','https://flow.google.com/'],
+  ['Google AI','Compara las suscripciones de Google One.','Ver planes','https://one.google.com/about/google-ai-plans/'],
+  ['Groq','Facturación del procesamiento de textos y prompts.','Facturación','https://console.groq.com/settings/billing/manage'],
+  ['Groq · Uso','Revisa el consumo de tu organización.','Ver consumo','https://console.groq.com/settings/organization/usage'],
+  ['Remotion','Licencias para renderizar videos.','Ver licencias','https://www.remotion.dev/pricing']
+ ]],
+ ['Servicios y comunicación',[
+  ['Render','Servicios web y bases de datos del espacio de trabajo.','Facturación','https://dashboard.render.com/billing'],
+  ['Floot','Planes del servicio existente.','Ver planes','https://floot.com/pricing'],
+  ['Brevo','Correo y planes de envío.','Ver plan','https://app.brevo.com/billing'],
+  ['Meta','Pagos de publicidad de Facebook e Instagram.','Ver pagos','https://business.facebook.com/billing_hub'],
+  ['WhatsApp Business','Selecciona la cuenta comercial para revisar sus pagos.','Administrar','https://business.facebook.com/wa/manage/']
+ ]],
+ ['Cobros a clientes',[
+  ['Stripe','Revisa pagos recibidos. Comprueba si estás en prueba o en producción.','Ver cobros','https://dashboard.stripe.com/payments']
+ ]]
+];
+function page(nonce){
+ const cards=sections.map(([heading,rows])=>`<section><h2>${heading}</h2><div class="grid">${rows.map(([name,detail,action,url])=>`
+ <article><small>${new URL(url).hostname}</small><h3>${name}</h3><p>${detail}</p><div class="actions">
+ <a href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${action} · ${name}">${action} ↗</a>
+ <button type="button" aria-label="Copiar enlace · ${name}">Copiar</button></div></article>`).join('')}</div></section>`).join('');
+ return `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+ <title>Compras y proveedores · Súper Admin VSP</title>
+ <style nonce="${nonce}">
+ *{box-sizing:border-box}body{margin:0;background:#f4f7f4;color:#172f27;font:16px/1.45 system-ui,sans-serif}
+ header{background:#1f4f3b;color:white}header div,main{max-width:1080px;margin:auto;padding:22px}
+ header div,.actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+ header a{color:white}h1{font-size:clamp(26px,4vw,36px);margin:6px 0}h2{font-size:20px;margin:28px 0 12px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,298px),1fr));gap:14px}
+ article{display:flex;flex-direction:column;padding:18px;border:1px solid #d9e3dc;border-radius:16px;background:white}
+ h3{font-size:21px;margin:6px 0 0}small{color:#38634e}p{margin:5px 0 18px;color:#455e54}
+ .actions{margin-top:auto}button,.actions a{font:600 15px/1.3 system-ui;padding:12px 15px;border:0;border-radius:10px;cursor:pointer;text-decoration:none;min-height:44px}
+ button{background:#edf4ee;color:#1f4f3b}.actions a{background:#1f4f3b;color:white}
+ input{width:100%;font-size:16px;padding:10px;margin-top:10px}output{display:block;position:sticky;bottom:12px;width:fit-content;margin:12px auto;background:#193c2d;color:white;border-radius:12px;padding:12px}output:empty{display:none}
+ </style>
+ <header><div><strong>COMUNITY VSP® · Súper Admin</strong><a href="/cp-ui-16">Carátula 2</a></div></header>
+ <main><h1>Compras y proveedores</h1>
+ <p>Abre el proveedor en otra pestaña. Si tu sesión sigue abierta en este navegador, podrás usarla. Verifica la cuenta y el importe antes de pagar. Abrir un enlace no genera cargos.</p>
+ ${cards}<output role="status"></output></main>
+ <script nonce="${nonce}">
+ const statusBox=document.querySelector('output');let timer;
+ for(const b of document.querySelectorAll('button'))b.onclick=async()=>{
+  const card=b.closest('article'),url=card.querySelector('a').href;
+  clearTimeout(timer);
+  try{await navigator.clipboard.writeText(url);statusBox.textContent='Enlace copiado · '+card.querySelector('h3').textContent}
+  catch{
+   const input=card.querySelector('input')||document.createElement('input');
+   input.readOnly=true;input.value=url;input.setAttribute('aria-label','Enlace del proveedor');card.append(input);input.focus();input.select();
+   statusBox.textContent='Mantén pulsado el enlace y elige Copiar';
+  }
+  timer=setTimeout(()=>statusBox.textContent='',3200);
+ };
+ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+ </script></html>`;
+}
+function mount({app,authenticate,strictAdmin}){
+ app.get(route,authenticate,strictAdmin,(req,res)=>{
+  if(!allowed(req.vspSession))return res.sendStatus(403);
+  const nonce=randomBytes(18).toString('base64');
+  res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+   'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+  return res.type('html').send(page(nonce));
+ });
+}
+module.exports={mount,allowed,route};
