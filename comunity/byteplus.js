@@ -21,4 +21,15 @@ function startVideo(url){
 function readVideo(id){
     return request(id);
 }
-module.exports={startVideo,readVideo};
+// A successful read proves API access only, never generation or billing.
+async function checkAccess({request=fetch,env=process.env}={}){
+ const key=env.BYTEPLUS_API_KEY?.trim();
+ if(!key)return 'disabled';
+ try{
+  const r=await request(tasks+'?page_size=1',{method:'GET',redirect:'error',signal:AbortSignal.timeout(8000),
+   headers:{Authorization:'Bearer '+key}});
+  await r.body?.cancel();
+  return r.ok?'reachable':[401,403].includes(r.status)?'denied':'unconfirmed';
+ }catch{return 'unreachable'}
+}
+module.exports={startVideo,readVideo,checkAccess};

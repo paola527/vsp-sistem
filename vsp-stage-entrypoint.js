@@ -140,7 +140,11 @@ async function checkCreativeModels(app){
     statuses.balanceAt=Date.now();
     console.info('[VSP-ENGINES]',JSON.stringify(availability(statuses)),'Kimi balance',statuses.balance);
   };
-  await readBalance();
+  const readSeedance=async()=>{
+    statuses.seedance=await require('./comunity/byteplus').checkAccess();
+    console.info('[GF-MODEL] seedance',statuses.seedance);
+  };
+  await Promise.all([readBalance(),readSeedance()]);
   setInterval(readBalance,300000).unref();
   for(const [provider,url,headers] of [
     ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model),key&&{'x-goog-api-key':key}],
@@ -151,7 +155,7 @@ async function checkCreativeModels(app){
     try{
       const r=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(9000)});
       const data=r.ok?await r.json():null;
-      const available=provider!=='kimi'?data?.supportedGenerationMethods?.includes('generateContent'):data?.data?.some(m=>m.id===(process.env.KIMI_MODEL?.trim()||'kimi-k3.1-pro'));
+      const available=provider==='planning'?r.ok:provider!=='kimi'?data?.supportedGenerationMethods?.includes('generateContent'):data?.data?.some(m=>m.id===(process.env.KIMI_MODEL?.trim()||'kimi-k3.1-pro'));
       statuses[provider]=available===true?'available':'unconfirmed';
       console.info('[GF-MODEL]',provider,r.status,available===true?'available':'unconfirmed');
     }catch{statuses[provider]='unreachable';console.info('[GF-MODEL]',provider,'unreachable')}

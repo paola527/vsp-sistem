@@ -36,12 +36,14 @@ test('The fallback only fills gaps and does not replace the accepted campaign',a
 });
 test('Gemini only receives bounded text planning requests and rejects incomplete output',async()=>{
  const request=async(url,options)=>{
-  assert.match(url,/gemini-.*:generateContent$/);assert.equal(options.headers['x-goog-api-key'],'other');
+  assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/interactions');assert.equal(options.headers['x-goog-api-key'],'other');
   const body=JSON.parse(options.body);
-  assert.equal(body.generationConfig.responseMimeType,'application/json');
-  assert.equal(body.contents[0].parts[0].text,'idea');
+  assert.equal(body.response_format.mime_type,'application/json');
+  assert.equal(body.model,'gemini-3.5-flash-lite');assert.equal(body.store,false);
+  assert.equal(body.system_instruction,'system');assert.equal(body.response_format.schema.required.length,9);
+  assert.equal(body.input,'idea');
   assert.ok(!options.body.includes('secret'));assert.ok(!body.tools);
-  return Response.json({candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{}'}]}}]});
+  return Response.json({status:'incomplete'});
  };
  await assert.rejects(geminiPlan('system','idea',{env,request}),/GEMINI_INCOMPLETE/);
  const status=availability({balance:'empty',gemini:'available'},env);
@@ -59,4 +61,21 @@ test('STAGE verification requires an exact revision, never regenerates video and
  await run({RENDER_SERVICE_ID:'other'});await run({VSP_SV_VERIFY_REVISION:'b'.repeat(40)});
  assert.equal(claims,0);
  await Promise.all([run({}),run({})]);assert.equal(calls,1);assert.equal(reads,2);
+});
+test('Gemini accepts only completed model text and ignores user and reasoning steps',async()=>{
+ const step=(type,text)=>({type,content:[{type:'text',text}]});
+ const request=async()=>Response.json({status:'completed',steps:[step('user_input','private'),step('thought','hidden'),step('model_output',JSON.stringify(full))]});
+ assert.deepEqual(JSON.parse(await geminiPlan('system','idea',{env,request})),full);
+});
+test('Seedance availability checks access without creating or returning tasks',async()=>{
+ const {checkAccess}=require('./byteplus');
+ let calls=0;
+ const request=async(url,init)=>{
+  calls++;assert.equal(init.method,'GET');assert.equal(init.body,undefined);
+  assert.equal(new URL(url).searchParams.get('page_size'),'1');
+  return new Response(null,{status:200});
+ };
+ assert.equal(await checkAccess({request,env:{}}),'disabled');
+ assert.equal(await checkAccess({request,env:{BYTEPLUS_API_KEY:'fixture'}}),'reachable');
+ assert.equal(calls,1);
 });

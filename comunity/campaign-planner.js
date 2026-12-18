@@ -20,21 +20,25 @@ function decode(raw){
  return plan;
 }
 const textKey=env=>(env.GEMINI_API_KEY||env.GOOGLE_API_KEY||'').trim();
-const textModel=env=>env.VSP_GEMINI_AGENT_MODEL||'gemini-2.5-flash';
+const textModel=env=>env.VSP_CAMPAIGN_GEMINI_MODEL||'gemini-3.5-flash-lite';
 async function geminiPlan(system,input,{env=process.env,request=fetch}={}){
  const model=textModel(env),key=textKey(env);
  if(!key||!/^gemini-[a-z0-9.-]+$/.test(model)||input.length>32000)throw Error('GEMINI_CONFIG');
- const r=await request('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',{
-  method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
-  headers:{'Content-Type':'application/json','x-goog-api-key':key},
-  body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:input}]}],
-   generationConfig:{responseMimeType:'application/json',maxOutputTokens:8192,
-    responseSchema:{type:'OBJECT',required:Object.keys(limits),properties:Object.fromEntries(Object.keys(limits).map(k=>[k,{type:'STRING'}]))}}})
+ const schema={type:'object',required:Object.keys(limits),
+  properties:Object.fromEntries(Object.keys(limits).map(k=>[k,{type:'string',description:'Máximo '+limits[k]+' caracteres.'}]))};
+ const r=await request('https://generativelanguage.googleapis.com/v1beta/interactions',{
+  method:'POST',redirect:'error',signal:AbortSignal.timeout(35000),
+  headers:{'Content-Type':'application/json','x-goog-api-key':key,'Api-Revision':'2026-05-20'},
+  body:JSON.stringify({model,input,system_instruction:system,store:false,
+   response_format:{type:'text',mime_type:'application/json',schema}})
  });
  if(!r.ok)throw Error('GEMINI_HTTP_'+r.status);
- const c=(await r.json()).candidates?.[0];
- if(c?.finishReason!=='STOP')throw Error('GEMINI_INCOMPLETE');
- return c.content?.parts?.filter(p=>!p.thought).map(p=>p.text||'').join('');
+ const output=await r.json();
+ if(output.status!=='completed')throw Error('GEMINI_INCOMPLETE');
+ const text=output.steps?.filter(s=>s.type==='model_output').flatMap(s=>s.content||[])
+   .filter(p=>p.type==='text').map(p=>p.text).join('');
+ if(!text)throw Error('GEMINI_INCOMPLETE');
+ return text;
 }
 function availability(status={},env=process.env){
  const credits=require('./fruta/credits');
@@ -43,7 +47,7 @@ function availability(status={},env=process.env){
   kimi:env.VSP_KIMI_CREATIVE!=='true'||!env.MOONSHOT_API_KEY?.trim()?'disabled':
    ['empty','denied'].includes(status.balance)?status.balance:status.kimi||'configured',
   planning:textKey(env)?status.planning||'configured':'disabled',
-  seedance:require('./stage-video').flyerConfig(env).enabled?'configured':'disabled',
+  seedance:require('./stage-video').flyerConfig(env).enabled?status.seedance||'configured':'disabled',
   omni:credits.omniReady(env)?'configured':'disabled'
  };
 }
