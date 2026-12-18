@@ -30,6 +30,14 @@ function directPrompt(script){
  const visual=String(script.metadata.visual??script.scenes[0].media_prompt).trim().slice(0,70);
  return '3D cartoon. Show only: '+(visual||'subjects in script')+'. Mexican Spanish, audible dialogue, 9 seconds. Follow: '+lines.join('\n');
 }
+// A lost provider response is not proof of a rejected generation. Never rotate its ID.
+// The existing hold expires without charging if no MP4 is committed.
+function uncertainDelivery(error){
+ return ['TimeoutError','AbortError','SyntaxError'].includes(error?.name)||
+  ['VIDEO_TIMEOUT','VIDEO_RESULT_UNAVAILABLE','OMNI_INCOMPLETE','fetch failed'].includes(error?.message)||
+  /^(?:OMNI|VIDEO_PROVIDER)_HTTP_(?:408|5[0-9]{2})$/.test(error?.message)||
+  ['ECONNRESET','ETIMEDOUT','UND_ERR_SOCKET'].includes(error?.cause?.code||error?.code);
+}
 async function produce({direct,omni,script,clips,summary,scope,requestId,media,run,metered,flyer}){
  if(flyer){
   const url=await require('../stage-video').animateFlyer(flyer.url);
@@ -181,6 +189,11 @@ function mount({app,cp16,guard,stageFail,run=render}){
   produce({direct,omni,metered,flyer,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
    .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
    .catch(async e=>{
+    if(metered&&(flyer||omni)&&uncertainDelivery(e)){
+     job.result={state:'uncertain',code:'DELIVERY_UNCONFIRMED'};
+     console.warn('[VSP-VIDEO]',engine,'DELIVERY_UNCONFIRMED');
+     return;
+    }
     if(metered)await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false)).catch(()=>{});
     if(/^OMNI_(HTTP_\d{3}|INCOMPLETE|INVALID_AUDIO|INVALID_MP4|FORMAT)$|^VIDEO_PROVIDER_(FAILED|HTTP_\d{3})$/.test(e.message))
      console.warn('[VSP-VIDEO]',engine,e.message);
@@ -200,4 +213,4 @@ function mount({app,cp16,guard,stageFail,run=render}){
   }catch{return fail(res,503,'FRUIT_STORE_OFFLINE')}
  });
 }
-module.exports={mount,directPrompt,omniScript};
+module.exports={mount,directPrompt,omniScript,uncertainDelivery};

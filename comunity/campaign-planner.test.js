@@ -127,3 +127,22 @@ test('BytePlus catalog is read-only, distinguishes model visibility and filters 
  assert.equal((await catalog({env:different,request})).state,'unlisted');
  assert.equal(videoModel(different),'seedance-1-0-pro-250528');
 });
+test('A reachable BytePlus API must not hide a model activation refusal or run another generation',async()=>{
+ const {generationStatus,videoModel}=require('./byteplus');
+ const env={RENDER_SERVICE_ID:'srv-dc9a6qk9v7es739nugag'};
+ let reads=0;
+ const pool={query:async(sql,params)=>{
+  reads++;assert.match(sql,/^SELECT/);assert.equal(params[1],videoModel(env));
+  return {rows:[{provider:'ModelNotOpen'}]};
+ }};
+ assert.equal(await generationStatus(pool,'disabled',env),'disabled');
+ assert.equal(await generationStatus(pool,'denied',env),'denied');
+ assert.equal(reads,0);
+ assert.equal(await generationStatus(pool,'reachable',env),'not_activated');
+ assert.equal(reads,1);
+});
+test('Uncertain video delivery cannot be treated as a rejected job',()=>{
+ const {uncertainDelivery}=require('./fruta/routes');
+ for(const e of [new DOMException('deadline','TimeoutError'),Error('fetch failed'),Error('VIDEO_TIMEOUT'),Error('OMNI_HTTP_503'),Error('VIDEO_PROVIDER_HTTP_502')])assert.ok(uncertainDelivery(e));
+ for(const e of [Error('VIDEO_PROVIDER_HTTP_404'),Error('OMNI_HTTP_429'),Error('VIDEO_PROVIDER_FAILED')])assert.equal(uncertainDelivery(e),false);
+});

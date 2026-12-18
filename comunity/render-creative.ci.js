@@ -543,3 +543,43 @@ test('Frutanovelas nine-second campaign shares a single planner request between 
  assert.ok(saved.ok);assert.equal((await endpoints[1]()).videoRequest,saved.videoRequest);
  assert.equal(calls,1);
 });
+test('Frutanovelas nine-second uncertain reply cannot rotate the job, duplicate a call or spend on timeout',async t=>{
+ const {pool,other}=await setup(t);
+ const credits=require('./fruta/credits'),provider=require('./fruta/omni'),express=require('express');
+ const old=process.env.VSP_FRUTA_LIVE_CREDITS;
+ process.env.VSP_FRUTA_LIVE_CREDITS='true';
+ t.after(()=>{if(old===undefined)delete process.env.VSP_FRUTA_LIVE_CREDITS;else process.env.VSP_FRUTA_LIVE_CREDITS=old});
+ const scope={tenantId:'8',brandId:'5',businessKey:'facebook:4'};
+ const id=randomUUID(),requestId=randomUUID();
+ await pool.query("INSERT INTO vsp_fruta_live_credits(tenant_id,brand_id,business_key,id,delta,state,cents,session_id,intent) VALUES('8','5','facebook:4',$1,6,'paid',1000,'fixture','fixture')",[randomUUID()]);
+ await pool.query(`INSERT INTO vsp_cp16_campaigns(tenant_id,brand_id,business_key,id,goal,plan,profile,flyer_request,video_request)
+  VALUES('8','5','facebook:4',$1,'Café','{}',false,$2,$3)`,[id,randomUUID(),requestId]);
+ let calls=0;
+ t.mock.method(credits,'omniReady',()=>true);
+ t.mock.method(provider,'scene',async()=>{calls++;throw new DOMException('lost','TimeoutError')});
+ const cp16={route:'/test',guard:[(req,res,next)=>{
+  req.vspSession={source:'comunity'};req.flyer=scope;
+  req.cp16={tenantId:'8',business:{brandId:'5',key:scope.businessKey}};next();
+ }]};
+ const stageFail=(res,status,stage,code)=>res.status(status).json({code});
+ const start=async db=>{
+  const app=express();app.use(express.json());app.locals.vspQaPool=db;
+  require('./fruta/routes').mount({app,cp16,guard:(req,res,next)=>next(),stageFail});
+  require('./campaign').mount({app,cp16,stageFail});
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
+  return async(path,body)=>(await fetch('http://127.0.0.1:'+server.address().port+'/test/creative/'+path,{
+   method:body?'POST':'GET',headers:{'content-type':'application/json'},body:body&&JSON.stringify(body)})).json();
+ };
+ const send=await start(pool),again=await start(other);
+ const {fruitScript}=await import('./cp16/estudio.mjs');
+ const script=fruitScript({text:'Buenos días',visual:'Taza de café',title:'Café',ratio:'9:16'});
+ const body={action:'render',omni:true,script,clips:[null],requestId,credits:3};
+ assert.equal((await send('frutanovelas',body)).state,'processing');
+ assert.equal((await send('frutanovelas/'+requestId)).state,'uncertain');
+ await other.query("UPDATE vsp_fruta_live_credits SET expires=now()-interval '1 minute' WHERE id=$1",[requestId]);
+ assert.equal((await again('frutanovelas/'+requestId)).state,'uncertain');
+ assert.equal((await again('campaign/'+id+'/retry-video',{videoRequest:requestId,brandId:'5'})).code,'CAMPAIGN_CONFLICT');
+ await again('frutanovelas',body);
+ assert.equal(calls,1);
+ assert.equal((await pool.query("SELECT * FROM vsp_fruta_live_credits WHERE state='spent'")).rowCount,0);
+});

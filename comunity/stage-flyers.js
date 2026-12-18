@@ -61,9 +61,11 @@ function mountFlyers({app,base,authenticate,access,cp16,creative,stageFail,hasBr
   }
  }
  require('./fruta/routes').mount({app,cp16,guard,stageFail});
- app.get(cp16.route+'/creative/engines',...cp16.guard,guard,(req,res)=>{
+ app.get(cp16.route+'/creative/engines',...cp16.guard,guard,async(req,res)=>{
   const {availability}=require('./campaign-planner');
-  return send(res,{ok:true,engines:availability(app.locals.creativeModelStatus)});
+  const engines=availability(app.locals.creativeModelStatus);
+  engines.seedance=await require('./byteplus').generationStatus(app.locals.vspQaPool,engines.seedance);
+  return send(res,{ok:true,engines});
  });
  const gallery=cp16.route+'/creative/gallery';
  app.get(gallery,...cp16.guard,guard,(req,res)=>forward(req,res,'cp16_gallery'));

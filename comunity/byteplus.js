@@ -37,11 +37,31 @@ async function request(id,body){
  }
  return response.json();
 }
-function startVideo(url){
-    return request(null,{
+let lastStart;
+async function startVideo(url){
+  try{
+    const job=await request(null,{
       model:videoModel(process.env), content:[{type:'text',text:'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.'},{type:'image_url',image_url:{url},role:'first_frame'}],
       duration:5,resolution:'480p',ratio:'adaptive',watermark:false,generate_audio:false
     });
+    if(job?.id)lastStart='accepted';
+    return job;
+  }catch(e){
+    if(e.providerCode==='ModelNotOpen')lastStart='not_activated';
+    throw e;
+  }
+}
+async function generationStatus(pool,current,env=process.env){
+ if(!['reachable','configured'].includes(current))return current;
+ if(lastStart)return lastStart;
+ if(!pool||env.RENDER_SERVICE_ID!=='srv-dc9a6qk9v7es739nugag')return current;
+ try{
+  const row=(await pool.query(`SELECT result->>'provider' AS provider FROM vsp_sc04_checks
+   WHERE id=$1 AND result->>'model'=$2 AND task IS NULL AND video IS NULL`,
+   [require('./seedance-check').id,videoModel(env)])).rows[0];
+  if(row?.provider==='ModelNotOpen')return 'not_activated';
+ }catch{}
+ return current;
 }
 function readVideo(id){
     return request(id);
@@ -63,4 +83,4 @@ async function checkAccess({request=fetch,env=process.env}={}){
   return 'reachable';
  }catch{return 'unreachable'}
 }
-module.exports={startVideo,readVideo,checkAccess,catalog,videoModel};
+module.exports={startVideo,readVideo,checkAccess,catalog,videoModel,generationStatus};
