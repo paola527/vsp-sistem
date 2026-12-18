@@ -1,6 +1,7 @@
 import {studioClient} from './flyer.mjs';
 import {esc} from './ui.mjs';
 const labels={flyer:'Flyer publicitario',dialogue:'Animación de 9 segundos',facebook:'Facebook',instagram:'Instagram',tiktok:'Guion para TikTok',calendar:'Calendario sugerido',tracking:'Seguimiento de resultados'};
+const flows=Object.entries(labels).filter(([key])=>key!=='instagram').map(([key,label])=>[key,key==='facebook'?'Facebook e Instagram':label]);
 const messages={KIMI_LIMIT:'Revisa el saldo y los límites de Kimi.',KIMI_DISABLED:'Kimi está desactivado.',PROFILE_UNAVAILABLE:'No se pudo consultar el perfil autorizado.',CAMPAIGN_BUSY:'Ya se prepara una campaña de este negocio.'};
 async function planFor(tenant,key,brandId,goal,requestId,sourceId){
  const response=await fetch('/api/comunity/tenants/'+encodeURIComponent(tenant)+'/cp16/creative/campaign',{
@@ -35,7 +36,7 @@ export function mountCampaign(root,s,ctx){
   ${s.screen==='gallery'&&s.item?'<button type="button" data-c="use" '+locked+'>Usar esta pieza de Galería</button>':''}</div>
   ${c.history?`<div class="vc-history">${c.history.map((x,i)=>`<button type="button" data-c="open" data-index="${i}" ${locked}>${esc(x.plan.title)}</button>`).join('')||'Aún no hay campañas guardadas.'}</div>`:''}
   ${c.source?'<strong>Pieza elegida · '+esc(c.source.name)+'</strong>':''}
-  ${!p?`<label>¿Qué quieres conseguir?<textarea maxlength="700" rows="3" placeholder="Quiero vender más camarones este fin de semana" ${locked}>${esc(c.goal)}</textarea></label>
+  ${!p?`<section aria-label="Seis entregas"><strong>Una idea, seis entregas</strong>${flows.map(([key,title],i)=>`<div><small>0${i+1} · ${title}</small></div>`).join('')}</section><label>¿Qué quieres conseguir?<textarea maxlength="700" rows="3" placeholder="Quiero vender más camarones este fin de semana" ${locked}>${esc(c.goal)}</textarea></label>
   <p>Kimi usará tu idea y, si están disponibles, el perfil, catálogo y tono del negocio activo. Revisa los precios antes de publicar.</p>
   <label class="vc-check"><input type="checkbox" ${c.auto?'checked':''} ${locked}>Generar también el flyer 4:5 en Galería y la animación vertical de 9 s con sonido. Usa el cupo de flyers y 3 créditos de video.</label>
   <button type="button" data-c="plan" ${locked}>${c.auto?'Crear campaña con imágenes y video':'Preparar campaña con Kimi'}</button>`:
@@ -44,11 +45,12 @@ export function mountCampaign(root,s,ctx){
   <div class="vc-tools"><button type="button" data-c="download">Descargar plan</button><button type="button" data-c="sharePlan">Compartir plan</button>
   ${(!c.video||!c.image)&&!c.block?`<button type="button" data-c="media" ${locked}>${c.sent?'Consultar video':c.image?'Generar video · 3 créditos':c.video?'Generar flyer':'Generar flyer y video · 3 créditos'}</button>`:''}</div>`}
   ${p?destination():''}<strong role="status">${esc(c.busy||c.note||'')}</strong>
-  ${p?`<div class="vc-grid">${Object.entries(labels).map(([field,title],i)=>`<article><small>0${i+1}</small><h4>${title}</h4>
+  ${p?`<div class="vc-grid">${flows.map(([field,title],i)=>`<article><small>0${i+1}</small><h4>${title}</h4>
   ${field==='flyer'&&c.image?'<img alt="Flyer generado" src="'+esc(c.image)+'">':''}
   ${field==='dialogue'&&c.video?'<video controls playsinline preload="metadata" src="'+esc(c.video)+'"></video>':''}
-  <p>${esc(field==='dialogue'?p.visual+'\n'+p.dialogue:p[field])}</p>
-  <button type="button" data-c="copy" data-field="${field}">Copiar</button></article>`).join('')}</div>
+  ${field==='facebook'?'<b>Facebook</b>':''}<p>${esc(field==='dialogue'?p.visual+'\n'+p.dialogue:p[field])}</p>
+  <button type="button" data-c="copy" data-field="${field}">Copiar</button>
+  ${field==='facebook'?`<hr><b>Instagram</b><p>${esc(p.instagram)}</p><button type="button" data-c="copy" data-field="instagram">Copiar</button>`:''}</article>`).join('')}</div>
   <p>Tu plan está guardado en Campañas guardadas de este negocio. No se programan ni publican contenidos automáticamente.</p>
   <button type="button" data-c="new" ${locked}>Nueva campaña</button>`:''}</div>`:''}`;
   const part=box.querySelector('[data-part]'),copy=box.querySelector('[data-copy]');
