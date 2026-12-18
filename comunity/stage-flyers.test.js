@@ -5,10 +5,11 @@ const {createStageApp}=require('../vsp-stage-entrypoint');
 const imageUrl='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 test('Flyer HTTP: authenticated scope, bounded Kimi classification before Gemini, previous image, quota, refusal and retry without automatic fallback',async t=>{
  const original=global.fetch;
- const keys=['MOONSHOT_API_KEY','VSP_KIMI_CREATIVE','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
+ const keys=['VSP_KIMI_CLASSIFIER','MOONSHOT_API_KEY','VSP_KIMI_CREATIVE','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
  const old=keys.map(k=>process.env[k]);
  keys.forEach(k=>process.env[k]='test-fixture-not-a-key-0123456789abcdef');
  process.env.VSP_KIMI_CREATIVE='true';
+ process.env.VSP_KIMI_CLASSIFIER='true';
  const steps=[];let mode='',body,input;
  const sharp=require('sharp');
  const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
@@ -131,4 +132,13 @@ test('Flyer HTTP: authenticated scope, bounded Kimi classification before Gemini
  assert.deepEqual(steps,['flyer_lookup']);
  mode='blocked';steps.length=0;assert.equal((await request(post)).status,409);
  assert.deepEqual(steps,['flyer_lookup']);
+ // STAGE reserves Kimi for campaign planning. Every image mode must still save.
+ process.env.VSP_KIMI_CLASSIFIER='false';
+ for(const [idea,aspectRatio,photo] of [['Flyer de café','4:5'],['Café de producto','1:1',logo],['Historia de café','9:16']]){
+  mode='';steps.length=0;
+  const r=await request({...post,idea,aspectRatio,photo,parentId:undefined,requestId:randomUUID()});
+  assert.equal(r.status,200);assert.equal((await r.json()).optimizer,'original');
+  assert.deepEqual(steps,['flyer_lookup','gemini','flyer_commit']);
+  assert.match(body.contents[0].parts.at(-1).text,/CONTRATO DE FIDELIDAD/);
+ }
 });

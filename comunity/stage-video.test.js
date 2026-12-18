@@ -8,7 +8,10 @@ test('video disabled unless explicit enable, credentials and positive authorized
 });
 test('reject invalid media before credit settlement',async()=>{assert.equal(await validateMp4('AAAA'),false);assert.equal(await validateMp4('not base64!'),false);});
 
-test('Animar rejects a changed quote and reuses the same video request',async()=>{
+test('Animar rejects a changed quote and reuses the same video request',async t=>{
+ const prior=process.env.VSP_CP16_SEEDANCE_ONLY;
+ t.after(()=>{if(prior===undefined)delete process.env.VSP_CP16_SEEDANCE_ONLY;else process.env.VSP_CP16_SEEDANCE_ONLY=prior});
+ process.env.VSP_CP16_SEEDANCE_ONLY='false';
  const {attachVideoRoutes}=require('./stage-video');
  const handlers={};
  const app={post:(path,...f)=>handlers[path]=f.at(-1),get:(path,...f)=>handlers[path]=f.at(-1)};
@@ -76,4 +79,20 @@ test('Seedance rejects a different job, a foreign download host and unverified v
  await assert.rejects(request({id:'b'}),/INVALID_VIDEO_JOB/);
  await assert.rejects(request({id:'a',status:'succeeded',content:{video_url:'https://example.org/video'}}),/VIDEO_SOURCE_INVALID/);
  await assert.rejects(request({id:'a',status:'succeeded',content:{video_url:'https://test.bytepluses.com/video'}}),/INTEGRITY_UNVERIFIED/);
+});
+
+test('CP16 Seedance-only mode cannot submit five-second video to a fallback provider',async t=>{
+ const prior=process.env.VSP_CP16_SEEDANCE_ONLY;
+ t.after(()=>{if(prior===undefined)delete process.env.VSP_CP16_SEEDANCE_ONLY;else process.env.VSP_CP16_SEEDANCE_ONLY=prior});
+ process.env.VSP_CP16_SEEDANCE_ONLY='true';
+ const handlers={},app={post:(path,...f)=>handlers[path]=f.at(-1),get:(path,...f)=>handlers[path]=f.at(-1)};
+ const forbidden=()=>assert.fail('unexpected provider');
+ require('./stage-video').attachVideoRoutes({app,base:'/test',cp16:{route:'/cp',guard:[]},call:forbidden,
+  readConfig:forbidden,provider:forbidden,stageFail:(_,status,stage,code)=>({status,code})});
+ const req={vspSession:{source:'comunity'},cp16:{business:{brandId:'1'}},query:{}};
+ const res={set(){return this},json:v=>v};
+ assert.equal(handlers['/cp/creative/video/config'](req,res).enabled,false);
+ assert.deepEqual(await handlers['/cp/creative/video'](req,res),{status:409,code:'VIDEO_SCOPE_FORBIDDEN'});
+ req.query.gallery='render';
+ assert.deepEqual(handlers['/cp/creative/video/config'](req,res),{ok:true,...require('./stage-video').flyerConfig()});
 });
