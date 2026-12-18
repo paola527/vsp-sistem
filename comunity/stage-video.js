@@ -83,9 +83,11 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  for(const [prefix,guard] of [[base,[authenticate,access]],...(cp16?[[cp16.route,cp16.guard]]:[])]){
  app.get(prefix+'/creative/video/config',...guard,(req,res)=>{if(!allowed(req,res))return;
   if(req.cp16&&req.query?.gallery==='render')return send(res,flyerConfig());
+  if(req.cp16&&process.env.VSP_CP16_SEEDANCE_ONLY==='true')return send(res,{enabled:false,cost:null});
   const c=readConfig();return send(res,{enabled:c.enabled,cost:c.enabled?c.cost:null});});
  app.post(prefix+'/creative/video',...guard,async(req,res)=>{
   if(!allowed(req,res))return;
+  if(req.cp16&&process.env.VSP_CP16_SEEDANCE_ONLY==='true')return stageFail(res,409,'video','VIDEO_SCOPE_FORBIDDEN');
   const c=readConfig();if(!c.enabled)return stageFail(res,503,'video','VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
   const {requestId,creationId,prompt,aspectRatio}=req.body||{};
   if(!uuid.test(requestId||'')||!(/^[1-9]\d{0,18}$/.test(String(creationId||'')))||typeof prompt!=='string'||!prompt.trim()||prompt.length>300||!['9:16','16:9'].includes(aspectRatio))return stageFail(res,400,'video','INVALID_VIDEO_INPUT');

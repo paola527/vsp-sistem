@@ -14,14 +14,32 @@ async function askKimi(instruction, input, {env = process.env, request = fetch} 
       messages: [{role: 'system', content: instruction}, {role: 'user', content: input}]
     })
   });
-  if (!response.ok) throw Error('Kimi HTTP ' + response.status);
+  if (!response.ok) {
+    let type;
+    try {type=(await response.json()).error?.type} catch {}
+    const code=type==='exceeded_current_quota_error'||response.status===402?'KIMI_QUOTA':
+      type==='engine_overloaded_error'?'KIMI_OVERLOAD':type==='rate_limit_reached_error'?'KIMI_RATE':
+      response.status===429?'KIMI_LIMIT':[401,403].includes(response.status)?'KIMI_ACCESS':'KIMI_HTTP';
+    throw Object.assign(Error('Kimi HTTP '+response.status),{code});
+  }
   const choice = (await response.json()).choices?.[0];
   const result = choice?.message?.content;
   if (choice?.finish_reason !== 'stop' || typeof result !== 'string' || !result.trim())
     throw Error('Respuesta incompleta');
   return result.trim();
 }
-module.exports = { askKimi };
+async function checkBalance({env=process.env,request=fetch}={}){
+  const key=env.MOONSHOT_API_KEY?.trim();
+  if(!key||env.VSP_KIMI_CREATIVE!=='true')return 'disabled';
+  try{
+    const r=await request('https://api.moonshot.ai/v1/users/me/balance',{
+      headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(5000)});
+    if(!r.ok)return [401,403].includes(r.status)?'denied':'unknown';
+    const amount=(await r.json()).data?.available_balance;
+    return Number.isFinite(amount)?(amount>0?'positive':'empty'):'unknown';
+  }catch{return 'unknown'}
+}
+module.exports = { askKimi,checkBalance };
 
 // Solo se envía el fragmento seleccionado por el operador. No se ejecuta la respuesta.
 if (require.main === module) {

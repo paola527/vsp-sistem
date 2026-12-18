@@ -416,3 +416,79 @@ async function clip(moving){
  return require('node:child_process').execFileSync(ffmpeg,['-v','error','-f','image2pipe','-framerate','12','-c:v','png','-i','pipe:0','-c:v','libx264','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'],
   {input:Buffer.concat(Array.from({length:60},(_,i)=>frames[moving?Math.floor(i/7)%4:0])),timeout:12000});
 }
+
+test('Frutanovelas nine-second partial campaign recovers only missing work and settles once after a restart',async t=>{
+ const {pool,other}=await setup(t);
+ const patch={VSP_KIMI_CREATIVE:'true',MOONSHOT_API_KEY:'fixture',GEMINI_API_KEY:'fixture',
+  VSP_FRUTA_LIVE_CREDITS:'true',VSP_FRUTA_TEST_CREDITS:'false',VSP_FRUTA_OMNI_ENABLED:'true'};
+ for(const [k,v] of Object.entries(patch)){
+  const old=process.env[k];process.env[k]=v;
+  t.after(()=>{if(old===undefined)delete process.env[k];else process.env[k]=old});
+ }
+ const express=require('express'),app=express(),credits=require('./fruta/credits');
+ app.use(express.json());app.locals.vspQaPool=pool;
+ const scope={tenantId:'10',brandId:'22',businessKey:'facebook:55'};
+ const cp16={route:'/test',guard:[(req,res,next)=>{
+  req.vspSession={source:'comunity'};
+  req.flyer={...scope,businessKey:req.get('x-business')||scope.businessKey};
+  req.cp16={tenantId:scope.tenantId,business:{key:req.flyer.businessKey,brandId:scope.brandId,accounts:[],name:'Café'}};
+  next();
+ }]};
+ const stageFail=(res,status,stage,code)=>res.status(status).json({ok:false,code});
+ let calls=0,fallbacks=0;
+ require('./campaign').mount({app,cp16,stageFail,ask:async()=>{
+  if(++calls===1)return JSON.stringify({facebook:'Conservar este texto',title:'Oferta'});
+  throw Object.assign(Error('Kimi HTTP 429'),{code:'KIMI_RATE'});
+ },backup:async()=>{
+  if(++fallbacks===1)throw Error('offline');
+  return JSON.stringify({title:'Otro título',flyer:'Taza',visual:'Taza',dialogue:'Hola',facebook:'Cambiar',instagram:'IG',tiktok:'TikTok',calendar:'Lunes',tracking:'Comentarios'});
+ }});
+ require('./fruta/routes').mount({app,cp16,guard:(req,res,next)=>next(),stageFail});
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ t.after(()=>new Promise(r=>server.close(r)));
+ const send=async(path,body,business=scope.businessKey)=>{
+  const r=await fetch('http://127.0.0.1:'+server.address().port+'/test/creative/'+path,{method:body?'POST':'GET',
+   headers:{'content-type':'application/json','x-business':business},body:body&&JSON.stringify(body)});
+  return r.json();
+ };
+ const body={brandId:scope.brandId,goal:'Café de temporada',requestId:randomUUID()};
+ const first=await send('campaign',body);
+ assert.equal(first.missing.length,7);assert.equal(first.planner,'kimi');
+ app.locals.vspQaPool=other;
+ assert.deepEqual((await send('campaign')).items[0].plan,first.plan);
+ assert.equal((await send('campaign',body)).videoRequest,first.videoRequest);assert.equal(calls,1);
+ const restored=await send('campaign',{...body,resume:true});
+ assert.deepEqual(restored.missing,[]);assert.equal(restored.planner,'mixed');
+ assert.equal(restored.plan.title,'Oferta');assert.equal(restored.plan.facebook,'Conservar este texto');
+ assert.equal(restored.flyerRequest,first.flyerRequest);assert.equal(restored.videoRequest,first.videoRequest);
+ await send('campaign',{...body,resume:true});assert.equal(calls,2);assert.equal(fallbacks,2);
+ const wallet=async business=>send('frutanovelas/credits',{action:'balance'},business);
+ assert.equal((await wallet()).available,0);
+ assert.equal((await send('frutanovelas/credits',{action:'buy',live:true})).code,'FRUIT_STORE_OFFLINE');
+ await pool.query("INSERT INTO vsp_fruta_live_credits(tenant_id,brand_id,business_key,id,delta,state,cents,session_id,intent) VALUES($1,$2,$3,$4,3,'paid',1000,'fixture-session','fixture-intent')",
+  [scope.tenantId,scope.brandId,scope.businessKey,randomUUID()]);
+ assert.equal((await wallet()).available,3);assert.equal((await wallet('facebook:56')).available,0);
+ const rotate='campaign/'+first.id+'/retry-video',retry={brandId:scope.brandId,videoRequest:first.videoRequest};
+ const old=first.videoRequest;
+ assert.equal(await credits.reserve(pool,scope,old,9),true);
+ assert.equal((await send(rotate,retry)).code,'CAMPAIGN_CONFLICT');
+ assert.equal((await send('frutanovelas/'+old)).state,'processing');
+ assert.equal(await credits.ledger(other,scope,db=>credits.settle(db,scope,old,false)),true);
+ assert.equal((await send('frutanovelas/'+old)).state,'failed');
+ assert.equal((await send(rotate,retry,'facebook:56')).code,'CAMPAIGN_CONFLICT');
+ const attempts=await Promise.all(Array.from({length:8},()=>send(rotate,retry)));
+ assert.equal(attempts.filter(x=>x.ok).length,1);
+ const next=attempts.find(x=>x.ok).videoRequest;assert.notEqual(next,old);
+ const held=await Promise.all([pool,other].map(db=>credits.reserve(db,scope,next,9)));
+ assert.equal(held.filter(Boolean).length,1);
+ const piece={...scope,operation:'cp16_save',requestId:next,fruitDebit:true,name:'Prueba',url:'data:video/mp4;base64,AAAA'};
+ const saved=await renderFlyer(pool,piece);
+ assert.equal(saved.status,200);
+ assert.equal((await renderFlyer(other,piece)).status,409);
+ assert.equal((await wallet()).available,0);
+ assert.equal((await send('frutanovelas/'+next)).mediaId,saved.data.item.id);
+ assert.equal((await send('frutanovelas/'+next,null,'facebook:56')).code,'FRUIT_JOB_NOT_FOUND');
+ const history=await send('campaign');
+ assert.equal(history.items.length,1);assert.equal(history.items[0].videoId,saved.data.item.id);
+ assert.equal((await send(rotate,{...retry,videoRequest:next})).code,'CAMPAIGN_CONFLICT');
+});

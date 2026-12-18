@@ -31,8 +31,25 @@ async function verify(video,seconds=3){
    {timeout:8000,maxBuffer:65536,env:{PATH:process.env.PATH}});
   const streams=JSON.parse(stdout).streams;
   const v=streams.find(s=>s.codec_type==='video');
-  if(seconds===9&&!streams.some(s=>s.codec_type==='audio'&&Number(s.duration)>=8.8))throw Error('OMNI_INVALID_AUDIO');
+
   if(!(v?.codec_name==='h264'&&v.width<v.height&&v.width<=400&&v.height<=720&&Math.abs(v.duration-seconds)<0.1))throw Error('OMNI_INVALID_MP4');
+  if(seconds===9){
+   const a=streams.find(s=>s.codec_type==='audio');
+   if(!(Number(a?.duration)>=8.8&&Number(a.duration)<=9.3))throw Error('OMNI_INVALID_AUDIO');
+   // Verify decoded audio, not just the existence of a track. A silent MP4 is not billable.
+   const {stdout:pcm}=await promisify(require('node:child_process').execFile)(path.join(path.dirname(probe),'ffmpeg'),
+    ['-v','error','-protocol_whitelist','file','-f','mov','-xerror','-i',file,'-map','0:a:0','-t','9','-ac','1','-ar','8000','-c:a','pcm_s16le','-f','wav','pipe:1'],
+    {encoding:'buffer',timeout:10000,maxBuffer:170000,env:{PATH:process.env.PATH}});
+   const offset=pcm.indexOf('data',12);
+   if(offset<0||pcm.length-offset-8<8.7*16000)throw Error('OMNI_INVALID_AUDIO');
+   let active=0;
+   for(let i=offset+8;i+1600<=pcm.length;i+=1600){
+    let power=0;
+    for(let j=i;j<i+1600;j+=2)power+=pcm.readInt16LE(j)**2;
+    if(power/800>100**2)active++;
+   }
+   if(active<3)throw Error('OMNI_INVALID_AUDIO');
+  }
   return v.width+'x'+v.height+' '+v.duration+'s';
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 }

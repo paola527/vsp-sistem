@@ -86,7 +86,8 @@ async function produce({direct,omni,script,clips,summary,scope,requestId,media,r
 function mount({app,cp16,guard,stageFail,run=render}){
  const base=cp16.route+'/creative/frutanovelas';
  const jobs=new Map();
- let busy=false,validating=0;
+ const busy=new Set();
+ let validating=0;
  const key=(scope,id)=>JSON.stringify([scope.tenantId,scope.businessKey,scope.brandId,id]);
  const fail=(res,status,code)=>stageFail(res,status,'frutanovelas',code);
  const reply=(res,data)=>res.set('Cache-Control','no-store').json({ok:true,...data});
@@ -129,29 +130,30 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(omni&&!direct&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
   if(omni&&(!omniScript(script)||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
   const id=key(req.flyer,requestId);
+  const engine=flyer?'seedance':omni?'omni':'local';
   const hash=createHash('sha256').update(JSON.stringify([script,clips,omni,direct,flyerId])).digest('hex');
   if(action==='render'){
    if(typeof requestId!=='string'||!uuid.test(requestId)||clips.length!==script.scenes.length||
      clips.some(x=>x!==null&&(typeof x!=='string'||!isLocal(x))))return fail(res,400,'INVALID_CLIP');
    const old=jobs.get(id);
    if(old)return old.hash===hash?reply(res,old.result):fail(res,409,'REQUEST_CONFLICT');
-   if(busy)return fail(res,429,'FRUIT_BUSY');
-   busy=true;
+   if(busy.has(engine))return fail(res,429,'FRUIT_BUSY');
+   busy.add(engine);
   }
-  if(validating>=2){if(action==='render')busy=false;return fail(res,429,'FRUIT_BUSY')}
+  if(validating>=2){if(action==='render')busy.delete(engine);return fail(res,429,'FRUIT_BUSY')}
   validating++;
   let summary;
   try{summary=await validateScript(script)}
   catch(e){
-   if(action==='render')busy=false;
+   if(action==='render')busy.delete(engine);
    return e.message.startsWith('INVALID_SCRIPT')?fail(res,400,'INVALID_SCRIPT'):fail(res,503,'PYTHON_UNAVAILABLE');
   }finally{validating--}
   if(action==='validate')return reply(res,{summary,fruitDirect:canGenerate(req)});
-  if(!omni&&String(script.metadata?.visual||'').trim()&&script.metadata.visual!=='Manzana y Pera'&&!clips.every(Boolean)){
-   busy=false;return fail(res,400,'CUSTOM_REQUIRES_GEMINI');
+  if(!flyer&&!omni&&String(script.metadata?.visual||'').trim()&&script.metadata.visual!=='Manzana y Pera'&&!clips.every(Boolean)){
+   busy.delete(engine);return fail(res,400,'CUSTOM_REQUIRES_GEMINI');
   }
   if(summary.seconds>120||summary.scenes>30){
-   busy=false;return fail(res,400,'FRUIT_LIMIT');
+   busy.delete(engine);return fail(res,400,'FRUIT_LIMIT');
   }
   if(direct){
    try{
@@ -160,19 +162,19 @@ function mount({app,cp16,guard,stageFail,run=render}){
      const r=await db.query("INSERT INTO vsp_fruta_direct(id,tenant_id) SELECT $1,$2 WHERE NOT EXISTS(SELECT 1 FROM vsp_fruta_direct WHERE tenant_id=$2 AND created_at>now()-interval '1 minute') ON CONFLICT DO NOTHING RETURNING id",[requestId,req.flyer.tenantId]);
      return r.rows.length===1;
     });
-    if(claim!==true){busy=false;return fail(res,429,'FRUIT_BUSY')}
-   }catch{busy=false;return fail(res,503,'FRUIT_STORE_OFFLINE')}
+    if(claim!==true){busy.delete(engine);return fail(res,429,'FRUIT_BUSY')}
+   }catch{busy.delete(engine);return fail(res,503,'FRUIT_STORE_OFFLINE')}
   }
   const metered=!direct&&(!!flyer||omni||(!credits.live()&&credits.enabled()));
   if(metered){
    try{
     if(req.body.credits!==credits.charge(summary.seconds)){
-     busy=false;return fail(res,409,'FRUIT_QUOTE_REQUIRED');
+     busy.delete(engine);return fail(res,409,'FRUIT_QUOTE_REQUIRED');
     }
     if(await credits.reserve(app.locals.vspQaPool,req.flyer,requestId,summary.seconds)!==true){
-     busy=false;return fail(res,402,'FRUIT_INSUFFICIENT');
+     busy.delete(engine);return fail(res,402,'FRUIT_INSUFFICIENT');
     }
-   }catch{busy=false;return fail(res,503,'FRUIT_STORE_OFFLINE')}
+   }catch{busy.delete(engine);return fail(res,503,'FRUIT_STORE_OFFLINE')}
   }
   const job={hash,result:{state:'processing',summary}};
   jobs.set(id,job);
@@ -180,15 +182,22 @@ function mount({app,cp16,guard,stageFail,run=render}){
    .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
    .catch(async e=>{
     if(metered)await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false)).catch(()=>{});
+    if(/^OMNI_(HTTP_\d{3}|INCOMPLETE|INVALID_AUDIO|INVALID_MP4|FORMAT)$|^VIDEO_PROVIDER_(FAILED|HTTP_\d{3})$/.test(e.message))
+     console.warn('[VSP-VIDEO]',engine,e.message);
     const known=['INVALID_CLIP','CLIP_UNAVAILABLE','CLIPS_TOO_LARGE','OUTPUT_TOO_LARGE','SAVE_FAILED'];
     job.result={state:'failed',code:known.includes(e.message)?e.message:'RENDER_FAILED'};
     console.warn('[frutanovelas]',job.result.code);
-   }).finally(()=>{busy=false;setTimeout(()=>jobs.delete(id),1800000).unref()});
+   }).finally(()=>{busy.delete(engine);setTimeout(()=>jobs.delete(id),1800000).unref()});
   return reply(res,job.result);
  });
- app.get(base+'/:requestId',...cp16.guard,guard,(req,res)=>{
+ app.get(base+'/:requestId',...cp16.guard,guard,async(req,res)=>{
   const job=jobs.get(key(req.flyer,req.params.requestId));
-  return job?reply(res,job.result):fail(res,404,'FRUIT_JOB_NOT_FOUND');
+  if(job)return reply(res,job.result);
+  if(!uuid.test(req.params.requestId))return fail(res,404,'FRUIT_JOB_NOT_FOUND');
+  try{
+   const previous=await credits.videoState(app.locals.vspQaPool,req.flyer,req.params.requestId);
+   return previous?.state?reply(res,previous):fail(res,404,'FRUIT_JOB_NOT_FOUND');
+  }catch{return fail(res,503,'FRUIT_STORE_OFFLINE')}
  });
 }
 module.exports={mount,directPrompt,omniScript};

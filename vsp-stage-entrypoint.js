@@ -134,15 +134,24 @@ async function checkCreativeModels(app){
   const model=process.env.VSP_GEMINI_IMAGE_MODEL||'gemini-2.5-flash-image';
   const key=process.env.GEMINI_API_KEY||process.env.GOOGLE_API_KEY;
   const kimi=process.env.VSP_KIMI_CREATIVE==='true'&&process.env.MOONSHOT_API_KEY;
+  const {availability,textModel}=require('./comunity/campaign-planner');
+  const readBalance=async()=>{
+    statuses.balance=await require('./comunity/kimi').checkBalance();
+    statuses.balanceAt=Date.now();
+    console.info('[VSP-ENGINES]',JSON.stringify(availability(statuses)),'Kimi balance',statuses.balance);
+  };
+  await readBalance();
+  setInterval(readBalance,300000).unref();
   for(const [provider,url,headers] of [
     ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model),key&&{'x-goog-api-key':key}],
+    ['planning','https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(textModel(process.env)),key&&{'x-goog-api-key':key}],
     ['kimi','https://api.moonshot.ai/v1/models',kimi&&{Authorization:'Bearer '+kimi}]
   ]){
     if(!headers){statuses[provider]='missing';continue;}
     try{
       const r=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(9000)});
       const data=r.ok?await r.json():null;
-      const available=provider==='gemini'?data?.supportedGenerationMethods?.includes('generateContent'):data?.data?.some(m=>m.id===(process.env.KIMI_MODEL?.trim()||'kimi-k3.1-pro'));
+      const available=provider!=='kimi'?data?.supportedGenerationMethods?.includes('generateContent'):data?.data?.some(m=>m.id===(process.env.KIMI_MODEL?.trim()||'kimi-k3.1-pro'));
       statuses[provider]=available===true?'available':'unconfirmed';
       console.info('[GF-MODEL]',provider,r.status,available===true?'available':'unconfirmed');
     }catch{statuses[provider]='unreachable';console.info('[GF-MODEL]',provider,'unreachable')}

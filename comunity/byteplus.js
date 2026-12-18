@@ -9,7 +9,7 @@ async function request(id,body){
   headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
   body:body?JSON.stringify(body):undefined
  });
- if(!response.ok)throw Error('VIDEO_PROVIDER_UNAVAILABLE');
+ if(!response.ok)throw Error('VIDEO_PROVIDER_HTTP_'+response.status);
  return response.json();
 }
 function startVideo(url){

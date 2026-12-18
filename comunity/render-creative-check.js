@@ -77,5 +77,6 @@ async function start(pool,env=process.env){
   console.info('[V10-RENDER] account-bound coupon',index+1,JSON.stringify(row));
  }
  await verifyOnce(pool,env);
+ await require('./campaign-check').checkCampaign(pool,env).catch(()=>console.warn('[SV-PLAN] check unavailable'));
 }
 module.exports={start,exercise};

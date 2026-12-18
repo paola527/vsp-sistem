@@ -1,6 +1,7 @@
 import {splitStyledIdea} from './design.mjs';
 export {bindDesign,formatFor,kitFields,toolsRow,shareImage,stopVoice} from './design.mjs';
 const messages={
+  CAMPAIGN_CONFLICT:'Actualiza la campaña guardada antes de continuar.',
   VIDEO_PRICE_CHANGED:'Cambió el costo de animación. Consulta la tarifa y confirma de nuevo.',
   VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED:'La animación está desactivada. Conservamos tu flyer.',
   INSUFFICIENT_CREDITS:'No hay suficientes créditos para animar este flyer.',
@@ -83,6 +84,8 @@ export function studioClient(tenant,brandId,business){
    if(!item||item.id!==job.mediaId||item.type!=='video')throw Error('Consulta la Galería del negocio.');
    return {state:'ready',id:item.id,videoUrl:item.url,saved:true};
   },
+  engines:()=>send('engines'),
+  retryVideo:(id,videoRequest)=>send('campaign/'+encodeURIComponent(id)+'/retry-video',{videoRequest}),
   fruitWallet:(action,cents,live=false)=>send('frutanovelas/credits',{action,cents,live}),
   ring:()=>send('frutanovelas/ring',{}),
   fruit:body=>send('frutanovelas',body),

@@ -129,6 +129,7 @@ function creativeChoices(d,hasCampaign){
  }
  return `<p>¿Qué quieres crear?</p>
  <div class="ev-grid" role="group" aria-label="Formatos creativos">${modes.map((m,n)=>`<button type="button" data-ev="${n}" aria-pressed="${i===n}" ${locked}><span aria-hidden="true"></span><b>${m.name}</b><small>${m.label}</small></button>`).join('')}</div>
+ <small data-engine-status role="status" hidden></small>
  ${hasCampaign?'<div data-campaign-slot tabindex="-1"'+(i===5?'':' hidden')+'></div>':''}
  <div class="ev-card" tabindex="-1" aria-live="polite" ${mode?.info?'':'hidden'}>${mode?.info?`<strong>${mode.name}</strong><p>${mode.info}</p><div class="ev-actions">${actions}</div>`:''}</div>`;
 }
@@ -190,8 +191,8 @@ function fruitPanel(s){
   ${action('fruit-balance',f.checking?'Consultando créditos VSP…':'Consultar créditos VSP del negocio','RefreshCw',{disabled:busy})}
   <div data-wallet-status role="status" aria-live="polite">${f.checking?'Consultando…':esc(f.walletNote||'')}</div>
   ${f.wallet?.enabled?`<strong role="status">${f.wallet.live?'VSP Animations':'Prueba'} · ${f.wallet.available} créditos disponibles · ${f.wallet.live?'1 por cada 3 s de IA vertical (3 créditos por 9 s)':'1 por cada 5 s o fracción'}</strong>
-   ${action('fruit-buy',(f.wallet.pending?'Continuar':'Comprar')+' · '+f.wallet.price.units+' créditos por $'+(f.wallet.price.cents/100).toFixed(2)+(f.wallet.live?' MXN':' MXN de prueba'),'Video',{disabled:busy})}
-   <small>${f.wallet.live?'Pago real en Stripe. Los créditos son exclusivos de este negocio y marca.':'Sin cargos reales.'} Al volver de Stripe, consulta el saldo para confirmar el pago.</small>`:f.wallet?'<small>La tienda VSP está desactivada. El saldo de este negocio no está disponible.</small>':''}
+   ${f.wallet.price?action('fruit-buy',(f.wallet.pending?'Continuar':'Comprar')+' · '+f.wallet.price.units+' créditos por $'+(f.wallet.price.cents/100).toFixed(2)+(f.wallet.live?' MXN':' MXN de prueba'),'Video',{disabled:busy}):''}
+   ${f.wallet.price?`<small>${f.wallet.live?'Pago real en Stripe. Los créditos son exclusivos de este negocio y marca.':'Sin cargos reales.'} Al volver de Stripe, consulta el saldo para confirmar el pago.</small>`:'<small>Compras desactivadas. Puedes usar el saldo de este negocio.</small>'}`:f.wallet?'<small>La tienda VSP está desactivada. El saldo de este negocio no está disponible.</small>':''}
   <p>Describe personajes, acciones y diálogo en hasta 500 caracteres. Con acceso a Gemini puedes solicitar 9 segundos de video vertical con sonido.</p>
   <label>Título<input data-fruit="title" maxlength="120" value="${esc(f.title)}" ${locked}></label>
   <label>Formato<select data-fruit="ratio" ${locked}>${['9:16','16:9','1:1','3:4','4:3'].map(r=>`<option ${r===f.ratio?'selected':''}>${r}</option>`).join('')}</select></label>
@@ -207,7 +208,7 @@ function fruitPanel(s){
     ${custom&&!direct&&!f.wallet?.live?'<strong role="status">Esta cuenta no tiene acceso a Gemini en este negocio. Revisa tu cuenta y vuelve a validar.</strong>':''}
     ${custom&&direct&&(!fruitOmniReady(f))?'<strong>Usa formato 9:16, 9 segundos y hasta 500 caracteres.</strong>':''}
     ${direct&&fruitOmniReady(f)&&!f.requestId?action('fruit-direct','Usar saldo de Google · Gemini Omni · '+f.summary.seconds+' s','Video',{disabled:busy,primary:true}):''}
-    ${f.wallet?.live&&fruitOmniReady(f)&&!f.requestId?action('fruit-omni','Crear con Gemini Omni · 3 créditos · 9 s','Video',{disabled:busy||f.wallet.available<3}):''}` :''}
+    ${f.wallet?.live&&f.wallet.omni&&fruitOmniReady(f)&&!f.requestId?action('fruit-omni','Crear con Gemini Omni · 3 créditos · 9 s','Video',{disabled:busy||f.wallet.available<3}):''}` :''}
   </div></details>`;
 }
 function fruitOmniReady(f){

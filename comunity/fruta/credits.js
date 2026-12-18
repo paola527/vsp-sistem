@@ -13,7 +13,7 @@ const table=()=>live()?'vsp_fruta_live_credits':'vsp_fruta_test_credits';
 function checkout(env=process.env){
  if(!live(env))return configured();
  const secret=env.VSP_FRUTA_STRIPE_SECRET_KEY;
- if(!/^sk_live_[a-zA-Z0-9]{20,}$/.test(secret||'')||!env.GEMINI_API_KEY||env.VSP_FRUTA_OMNI_ENABLED!=='true')return null;
+ if(!/^sk_live_[a-zA-Z0-9]{20,}$/.test(secret||''))return null;
  return (endpoint,body,key)=>stripeRequest(secret,endpoint,{method:body?'POST':'GET',body,key});
 }
 function quote(values,units=10){
@@ -36,7 +36,7 @@ function pricing(env=process.env){
 }
 const charge=(seconds,real=live())=>Math.ceil(seconds/(real?3:5));
 const enabled=()=>live()||process.env.VSP_FRUTA_TEST_CREDITS==='true';
-const omniReady=()=>live()&&!!pricing()&&!!checkout();
+const omniReady=(env=process.env)=>live(env)&&env.VSP_FRUTA_OMNI_ENABLED==='true'&&!!env.GEMINI_API_KEY?.trim();
 function ledger(pool,scope,fn){
  return withTenant(pool,scope.tenantId,db=>fn(db,fields(scope)));
 }
@@ -44,6 +44,21 @@ async function balance(db,args){
  const r=await db.query(`SELECT COALESCE(sum(delta),0)::int AS available FROM ${table()}
  WHERE ${where} AND (state IN ('paid','spent') OR (state='held' AND expires>now()))`,args);
  return r.rows[0].available;
+}
+// Only a committed MP4 can prove success after a process restart.
+async function videoState(pool,scope,id){
+ return ledger(pool,scope,async(db,args)=>{
+  const params=[...args,id];
+  const media=await db.query(`SELECT id::text FROM vsp_cp16_media WHERE ${where}
+   AND request_id=$4 AND saved_at IS NOT NULL AND media_url LIKE 'data:video/mp4;%'`,params);
+  if(media.rows[0])return {state:'saved',mediaId:media.rows[0].id};
+  if(!enabled())return null;
+  const row=(await db.query(`SELECT state,expires>now() AS active FROM ${table()}
+   WHERE ${where} AND id=$4 AND delta<0`,params)).rows[0];
+  if(!row)return null;
+  if(row.state==='released')return {state:'failed'};
+  return {state:row.state==='held'&&row.active?'processing':'uncertain'};
+ });
 }
 async function reserve(pool,scope,id,seconds){
  return ledger(pool,scope,async(db,args)=>{
@@ -105,13 +120,20 @@ async function purchase({pool,scope,action,price,stripe,quoted=price.cents}){
 function mount({app,cp16,guard,base,reply,fail}){
  app.post(base+'/credits',...cp16.guard,guard,async(req,res)=>{
   if(!enabled())return reply(res,{enabled:false});
-  const price=pricing(),stripe=checkout();
-  if(!price||!stripe)return fail(res,503,'FRUIT_STORE_OFFLINE');
   const action=req.body?.action;
+  const price=pricing(),stripe=checkout();
+  if(action==='balance'&&live()&&(!price||!stripe)){
+   try{
+    const available=await ledger(app.locals.vspQaPool,req.flyer,balance);
+    if(!Number.isSafeInteger(available))throw Error();
+    return reply(res,{enabled:true,live:true,omni:omniReady(),available,price:null});
+   }catch{return fail(res,503,'FRUIT_STORE_OFFLINE')}
+  }
+  if(!price||!stripe)return fail(res,503,'FRUIT_STORE_OFFLINE');
   if(!['balance','buy'].includes(action))return fail(res,400,'INVALID_ACTION');
   if(action==='buy'&&req.body.live!==live())return fail(res,409,'PRICE_CHANGED');
-  try{return reply(res,{enabled:true,live:live(),...await purchase({pool:app.locals.vspQaPool,scope:req.flyer,action,price,stripe,quoted:req.body.cents??null})})}
+  try{return reply(res,{enabled:true,live:live(),omni:omniReady(),...await purchase({pool:app.locals.vspQaPool,scope:req.flyer,action,price,stripe,quoted:req.body.cents??null})})}
   catch(e){return e.message==='PRICE_CHANGED'?fail(res,409,'PRICE_CHANGED'):fail(res,503,'PAYMENT_UNCONFIRMED')}
  });
 }
-module.exports={quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger};
+module.exports={quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger,videoState};

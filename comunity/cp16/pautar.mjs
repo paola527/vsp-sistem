@@ -41,7 +41,7 @@ function initialize(s) {
     goal:'',audience:'auto',min:'18',max:'65',gender:'Todos',interests:'',
     location:'',radius:'10',places:[],budget:'',days:'1',start:'',account:''
   };
-  if (['publish','schedule','campaign'].includes(s.intent)) {
+  if (['publish','schedule','campaign','stats'].includes(s.intent)) {
     p.view = s.intent==='publish' ? 'post' : s.intent;
     p.type = s.item?.type==='video'?'video':'post';
     if(s.intent==='publish')p.view=p.type;
@@ -59,6 +59,7 @@ function initialize(s) {
         if(s.intent==='publish')p.view=p.type;
         if(s.intent==='campaign')p.section='content';
         p.campaignCalendar=draft.calendar;
+        if(s.intent==='stats')p.campaignResultId=draft.mediaId;
       }
       delete s.campaignTransfer;
     }else p.campaignCalendar='';
@@ -428,17 +429,18 @@ export function pautar(s) {
     const seen=new Set();
     const pieces=(p.immediateHistory||[]).filter(row=>{
       const id=String(row.mediaId||'');
-      if(!id||seen.has(id)||!publishedPreviewSlides(s,[row],id).some(v=>v.published||v.receipt))return false;
+      if(!id||(p.campaignResultId&&p.campaignResultId!==id)||seen.has(id)||!publishedPreviewSlides(s,[row],id).some(v=>v.published||v.receipt))return false;
       seen.add(id);return true;
     });
     body=`<section class="box stack"><h3>Resultados e interacciones</h3>
+      ${p.campaignResultId?'<button type="button" data-action="pa-all-results">Ver todas las piezas del negocio</button>':''}
       ${btn('pa-reload','Actualizar resultados','RefreshCw',false,p.immediateHistoryState==='loading')}
       ${p.immediateHistoryState==='loading'?'<p role="status">Consultando publicaciones…</p>':
         p.immediateHistoryState==='error'?'<p role="alert">No se pudieron consultar las publicaciones.</p>':
         pieces.length?pieces.map(row=>`<button type="button" data-preview-published="${esc(row.mediaId)}">Ver resultados · ${esc(row.title||'Publicación')}</button>`).join(''):
         '<p class="muted">No hay métricas del proveedor verificadas para este negocio.</p>'}</section>`;
   }
-  return `<section class="pa stack" aria-label="Pautar">${p.view==='schedule'&&p.campaignCalendar?'<details open><summary>Calendario sugerido por Kimi</summary><p>'+esc(p.campaignCalendar)+'</p></details>':''}${grid(views,p.view,'view')}${body}</section>`;
+  return `<section class="pa stack" aria-label="Pautar">${p.view==='schedule'&&p.campaignCalendar?'<details open><summary>Calendario de campaña</summary><p>'+esc(p.campaignCalendar)+'</p></details>':''}${grid(views,p.view,'view')}${body}</section>`;
 }
 export function bindPautar(root,s,ctx) {
   const el = root.querySelector('.pa');
@@ -613,7 +615,8 @@ export function bindPautar(root,s,ctx) {
     if (action.startsWith('pa-view-')) {
       p.view=action.slice(8);p.immediateConsent=false;p.immediateResult=null;
       if (views.slice(0,4).some(([name])=>name===p.view)) p.type=p.view;
-    } else if(action==='pa-reload'){p.galleryState=null;p.sourceId=null;p.sourceError=false;p.immediateHistoryState=null;}
+    } else if(action==='pa-all-results'){p.campaignResultId=null;}
+    else if(action==='pa-reload'){p.galleryState=null;p.sourceId=null;p.sourceError=false;p.immediateHistoryState=null;}
     else if(action==='pa-calendar-reload'){p.calendarState=null;p.rows=[];p.publicationState=null;}
     else if (action.startsWith('pa-step-')) p.section=action.slice(8);
     else if (pmonth) {
