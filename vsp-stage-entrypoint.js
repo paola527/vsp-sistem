@@ -133,16 +133,16 @@ async function checkCreativeModels(app){
   const statuses=app.locals.creativeModelStatus=Object.create(null);
   const model=process.env.VSP_GEMINI_IMAGE_MODEL||'gemini-2.5-flash-image';
   const key=process.env.GEMINI_API_KEY||process.env.GOOGLE_API_KEY;
-  const groq=process.env.GROQ_API_KEY;
+  const kimi=process.env.VSP_KIMI_CREATIVE==='true'&&process.env.MOONSHOT_API_KEY;
   for(const [provider,url,headers] of [
     ['gemini','https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model),key&&{'x-goog-api-key':key}],
-    ['groq','https://api.groq.com/openai/v1/models/openai/gpt-oss-120b',groq&&{Authorization:'Bearer '+groq}]
+    ['kimi','https://api.moonshot.ai/v1/models',kimi&&{Authorization:'Bearer '+kimi}]
   ]){
     if(!headers){statuses[provider]='missing';continue;}
     try{
       const r=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(9000)});
       const data=r.ok?await r.json():null;
-      const available=provider==='gemini'?data?.supportedGenerationMethods?.includes('generateContent'):data?.active;
+      const available=provider==='gemini'?data?.supportedGenerationMethods?.includes('generateContent'):data?.data?.some(m=>m.id===(process.env.KIMI_MODEL?.trim()||'kimi-k3.1-pro'));
       statuses[provider]=available===true?'available':'unconfirmed';
       console.info('[GF-MODEL]',provider,r.status,available===true?'available':'unconfirmed');
     }catch{statuses[provider]='unreachable';console.info('[GF-MODEL]',provider,'unreachable')}
