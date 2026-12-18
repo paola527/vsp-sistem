@@ -130,7 +130,7 @@ function validatePublicImageUrl(rawUrl) {
   }
 
   const hostname = parsedUrl.hostname.toLowerCase();
-  const bareHost = hostname.replace(/^\[|\]$/g, '');
+  const bareHost = hostname.replace(/^[|]$/g, '');
   if (
     parsedUrl.protocol !== 'https:' ||
     parsedUrl.username ||
@@ -255,6 +255,7 @@ async function publishToInstagramAccount({ igAccountId, pageAccessToken, caption
     liveMeta: true
   };
 }
+
 // Comunity VSP: opt-in only, preserves legacy routes and production behavior.
 if (process.env.COMUNITY_ENABLED === 'true' && process.env.DATABASE_URL) {
   const { registerComunity } = require('./comunity/module');
@@ -527,126 +528,89 @@ app.post('/api/publish/schedule', (req, res) => {
       return res.status(400).json({ ok: false, error: 'El texto de la publicación es obligatorio.' });
     }
 
-    const scheduledMs
-    const byteplusKey = (process.env.BYTEPLUS_API_KEY || '').trim();
-const byteplusBase = 'https://ark.ap-southeast.bytepluses.com/api/v3';
-const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'seedream-5-0-260128';
-const byteplusVideoModel = process.env.BYTEPLUS_VIDEO_MODEL || 'seedance-1-5-pro-251215';
-const byteplusEnabled = () => process.env.BYTEPLUS_GENERATION_ENABLED === 'true';
-const creativeJobs = new Map();
-const videoEnabled = () => process.env.BYTEPLUS_VIDEO_ENABLED === 'true';
-function videoGuard(req, res, next) {
-  if (!videoEnabled()) return res.status(503).json({ error: 'Seedance no habilitado.' });
-  next();
-}
-function pruneJobs() {
-  for (const [id, job] of creativeJobs) if (job.expires <= Date.now()) creativeJobs.delete(id);
-}
+    const scheduledMs = Date.parse(scheduledForRaw);
+    if (!scheduledForRaw || Number.isNaN(scheduledMs)) {
+      return res.status(400).json({ ok: false, error: 'Indica una fecha y hora válida para programar.' });
+    }
 
-async function byteplusRequest(route, body) {
-  const response = await fetch(byteplusBase + route, {
-    method: body ? 'POST' : 'GET',
-    headers: { Authorization: 'Bearer ' + byteplusKey, 'Content-Type': 'application/json' },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-    signal: AbortSignal.timeout(90000)
-  });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => ({}));
-    const code = String(detail.error?.code || '').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 120);
-    throw new Error('BytePlus HTTP ' + response.status + (code ? ' — ' + code : '') + (response.status === 404 ? ' — Verifica acceso al modelo en ModelArk.' : ''));
-  }
-  return response.json();
-}
+    const item = {
+      id: `srv_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      tenantId,
+      brand,
+      platform,
+      title,
+      message,
+      link,
+      pageId,
+      pageAccessToken,
+      scheduledFor: new Date(scheduledMs).toISOString(),
+      status: 'scheduled',
+      createdAt: new Date().toISOString(),
+      publishedAt: null,
+      externalPostId: null,
+      lastError: null
+    };
 
-app.get('/api/byteplus/status', (req, res) => res.json({
-  configured: Boolean(byteplusKey),
-  enabled: byteplusEnabled(),
-  imageModel: byteplusImageModel,
-  videoModel: byteplusVideoModel,
-  videoEnabled: videoEnabled()
-}));
+    scheduledStore.unshift(item);
+    saveScheduledStore();
 
-function byteplusGuard(req, res, next) {
-  if (!byteplusKey || !byteplusEnabled()) return res.status(503).json({ error: 'Generación BytePlus deshabilitada hasta confirmar presupuesto y cuotas.' });
-  next();
-}
-
-// Text-only creative director: keep image and animation providers unchanged.
-async function optimizeCreativePrompt(input) {
-  const instruction = 'Actúa como director creativo publicitario experto. Transforma la solicitud del cliente en un prompt visual profesional, específico y original: sujeto protagonista, composición, iluminación, ambiente, paleta y jerarquía visual. Conserva literalmente marcas, precios, promociones y textos solicitados; no inventes hechos ni agregues texto visible no solicitado. Devuelve únicamente el prompt optimizado, sin explicaciones, en máximo 2000 caracteres.';
-  const providers = [];
-  if (process.env.VSP_KIMI_CREATIVE === 'true' && process.env.MOONSHOT_API_KEY?.trim()) {
-    providers.push(['kimi', () => require('./comunity/kimi').askKimi(instruction, input)]);
-  }
-  // Gemini fallback is opt-in after its free-tier billing configuration is confirmed.
-  if (geminiKey && process.env.GEMINI_TEXT_FREE_TIER_CONFIRMED === 'true') providers.push(['gemini', async () => {
-    const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-      method: 'POST',
-      headers: { 'x-goog-api-key': geminiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: instruction }] }, contents: [{ role: 'user', parts: [{ text: input }] }] }),
-      signal: AbortSignal.timeout(25000)
+    return res.status(201).json({
+      ok: true,
+      item: {
+        id: item.id,
+        tenantId: item.tenantId,
+        brand: item.brand,
+        platform: item.platform,
+        title: item.title,
+        scheduledFor: item.scheduledFor,
+        status: item.status
+      }
     });
-    if (!response.ok) throw Error('Gemini HTTP ' + response.status);
-    const data = await response.json();
-    return data.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('');
-  }]);
-  for (const [provider, run] of providers) {
-    try {
-      const output = await run();
-      if (typeof output !== 'string' || !output.trim() || output.trim().length > 2000) throw Error('Respuesta inválida');
-      return { provider, prompt: output.trim() };
-    } catch (e) { console.warn('Creative optimizer ' + provider + ' failed'); }
+  } catch (err) {
+    return res.status(500).json({
+      ok: false,
+      error: err.message || 'No se pudo guardar la programación.'
+    });
   }
-  return { provider: 'original', prompt: input };
-}
-
-app.post('/api/creative/optimize', authorizeCreative, async (req, res) => {
-  const input = String(req.body?.prompt || '').trim();
-  if (!input || input.length > 2000) return res.status(400).json({ error: 'Prompt requerido, máximo 2000 caracteres.' });
-  const result = await optimizeCreativePrompt(input);
-  if (result.provider === 'original') return res.status(503).json({ error: 'Optimizador no disponible' });
-  res.json({ ok: true, ...result });
 });
 
-app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req, res) => {
-  const prompt = String(req.body?.prompt || '').trim();
-  if (!prompt || prompt.length > 2000) return res.status(400).json({ error: 'Prompt requerido, máximo 2000 caracteres.' });
-  try {
-    const optimized = await optimizeCreativePrompt(prompt);
-    const data = await byteplusRequest('/images/generations', {
-      model: byteplusImageModel,
-      prompt: 'Crea una pieza publicitaria visual profesional. El protagonista debe ser una representación gráfica realista y reconocible de la escena, producto o sujeto descrito por el usuario, ocupando la mayor parte de la composición. Usa fotografía comercial, iluminación atractiva, composición equilibrada y contraste. Nunca sustituyas el sujeto por letras ni hagas un cartel compuesto únicamente de texto. La descripción de la escena es una instrucción visual, NO es un título que debas imprimir. Solo incorpora textos publicitarios expresamente solicitados, precios exactos y llamada a la acción si se especifica; no imprimas etiquetas como Marca, CTA o Color. No inventes ofertas, nombres ni logotipos. El color indicado es una preferencia de paleta, no un fondo vacío obligatorio. Instrucciones del usuario:\n' + prompt + (optimized.provider === 'original' ? '' : '\nDirección creativa complementaria (la solicitud original prevalece):\n' + optimized.prompt),
-      size: '2K',
-      response_format: 'url',
-      sequential_image_generation: 'disabled',
-      stream: false,
-      watermark: false
-    });
-    const url = data.data?.[0]?.url;
-    if (!url || !url.startsWith('https://')) throw Error('Sin imagen válida');
-    const img = await fetch(url, { signal: AbortSignal.timeout(30000) });
-    const mime = (img.headers.get('content-type') || '').split(';')[0];
-    if (!img.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(mime)) throw Error('Formato de imagen no admitido: ' + mime);
-    const bytes = Buffer.from(await img.arrayBuffer());
-    if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw Error('Tamaño de imagen inválido');
-    pruneJobs();
-    const id = crypto.randomUUID();
-    creativeJobs.set(id, { owner: req.creativeSubject, url, expires: Date.now() + 3600000 });
-    res.json({ ok: true, id, imageUrl: 'data:' + mime + ';base64,' + bytes.toString('base64') });
-  } catch (e) { console.warn('BytePlus flyer:', e.message); res.status(502).json({ error: e.message }); }
+app.get('/api/publish/schedule', (req, res) => {
+  const brand = typeof req.query.brand === 'string' ? req.query.brand.trim().toLowerCase() : '';
+  const tenantIdParam = typeof req.query.tenantId === 'string' ? req.query.tenantId.trim() : '';
+  const normalizedTenant = tenantIdParam ? normalizeTenantId(tenantIdParam, '') : '';
+
+  const items = scheduledStore
+    .filter(entry => {
+      if (normalizedTenant && normalizedTenant !== 'default_tenant' && entry.tenantId && entry.tenantId !== normalizedTenant) {
+        return false;
+      }
+      if (brand && String(entry.brand || '').toLowerCase() !== brand) {
+        return false;
+      }
+      return true;
+    })
+    .map(({ pageAccessToken, ...safeEntry }) => safeEntry);
+
+  return res.json({ ok: true, items });
 });
 
-app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, videoGuard, async (req, res) => {
-  const job = creativeJobs.get(String(req.body?.id || ''));
-  if (!job || job.owner !== req.creativeSubject || job.expires < Date.now() || job.task) return res.status(400).json({ error: 'Flyer no disponible o ya enviado a animación.' });
-  job.task = 'pending';
+app.get('/api/creative-login', (req, res) => {
+  res.json({ clientId: googleClientId });
+});
+
+async function authorizeCreative(req, res, next) {
+  const token = /^Bearer ([^ ]+)$/i.exec(req.get('Authorization') || '')?.[1];
+  if (!token) return res.status(401).json({ error: 'Inicia sesión con Google.' });
+  if (!googleClientId) return res.status(503).json({ error: 'Falta configurar el acceso a creación.' });
   try {
-    const data = await byteplusRequest('/contents/generations/tasks', {
-      model: byteplusVideoModel,
-      content: [
-        { type: 'text', text: 'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.' },
-        { type: 'image_url', image_url: { url: job.url }, role: 'first_frame' }
-      ],
-      duration: 5,
-      resolution: '4
+    const ticket = await googleAuth.verifyIdToken({ idToken: token, audience: googleClientId });
+    const subject = ticket.getPayload()?.sub;
+    if (!subject) return res.status(401).json({ error: 'Google no confirmó la identidad.' });
+    req.creativeSubject = subject;
+    if (!allowedSubjects.has(subject)) {
+      return res.set('Cache-Control', 'no-store').status(403).json({
+        error: `Cuenta pendiente de autorización. Tu ID de usuario de Google es ${subject}.`
+      });
+    }
+  } catch {
+    return
