@@ -513,6 +513,9 @@ async function optimizeCreativePrompt(input) {
   const instruction = 'Actúa como director creativo publicitario experto. Transforma la solicitud del cliente en un prompt visual profesional, específico y original: sujeto protagonista, composición, iluminación, ambiente, paleta y jerarquía visual. Conserva literalmente marcas, precios, promociones y textos solicitados; no inventes hechos ni agregues texto visible no solicitado. Devuelve únicamente el prompt optimizado, sin explicaciones, en máximo 2000 caracteres.';
   const groqKey = (process.env.GROQ_API_KEY || '').trim();
   const providers = [];
+  if (process.env.VSP_KIMI_CREATIVE === 'true' && process.env.MOONSHOT_API_KEY?.trim()) {
+    providers.push(['kimi', () => require('./comunity/kimi').askKimi(instruction, input)]);
+  }
   if (groqKey) providers.push(['groq', async () => {
     const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method:'POST', headers:{Authorization:'Bearer '+groqKey,'Content-Type':'application/json'},
