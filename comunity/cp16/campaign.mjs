@@ -24,7 +24,7 @@ export function mountCampaign(root,s,ctx){
  const api=c.api;
  // Show metadata and configuration, without inferring a successful paid generation.
  if(slot){
-  const states={reachable:'API accesible',available:'modelo detectado',configured:'configurado',empty:'sin saldo disponible en la API',denied:'acceso denegado',
+  const states={unlisted:'modelo sin acceso confirmado',reachable:'API accesible',available:'modelo detectado',configured:'configurado',empty:'sin saldo disponible en la API',denied:'acceso denegado',
    partial:'respuesta parcial',disabled:'desactivado',unconfirmed:'sin confirmar',unreachable:'sin conexión'};
   const show=engines=>{
    if(!current()||!root.isConnected)return;

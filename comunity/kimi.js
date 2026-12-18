@@ -35,7 +35,12 @@ async function checkBalance({env=process.env,request=fetch}={}){
     const r=await request('https://api.moonshot.ai/v1/users/me/balance',{
       headers:{Authorization:'Bearer '+key},redirect:'error',signal:AbortSignal.timeout(5000)});
     if(!r.ok)return [401,403].includes(r.status)?'denied':'unknown';
-    const amount=(await r.json()).data?.available_balance;
+    const data=(await r.json()).data;
+    const amount=data?.available_balance;
+    if(env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&amount<=0){
+      const sign=x=>!Number.isFinite(x)?'unknown':x>0?'positive':x<0?'negative':'zero';
+      console.info('[SC01]',JSON.stringify({cash:sign(data.cash_balance),vouchers:sign(data.voucher_balance),available:sign(amount)}));
+    }
     return Number.isFinite(amount)?(amount>0?'positive':'empty'):'unknown';
   }catch{return 'unknown'}
 }

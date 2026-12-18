@@ -113,3 +113,16 @@ test('SC04 requires the authorized service, revision and tariff, and never submi
  await run(db,settings,api);
  assert.equal(posts,1);
 });
+test('BytePlus catalog is read-only, distinguishes model visibility and filters out private endpoints',async()=>{
+ const {catalog,videoModel}=require('./byteplus');
+ const env={BYTEPLUS_API_KEY:'fixture'};
+ const request=async(url,options)=>{
+  assert.equal(options.method,'GET');assert.equal(options.body,undefined);
+  assert.equal(new URL(url).pathname,'/api/v3/models');
+  return Response.json({data:[{id:'ep-private'},{id:'not-video'},{id:'seedance-1-5-pro-251215'}]});
+ };
+ assert.deepEqual(await catalog({env,request}),{state:'listed',models:[videoModel(env)]});
+ const different={...env,BYTEPLUS_VIDEO_MODEL:'seedance-1-0-pro-250528'};
+ assert.equal((await catalog({env:different,request})).state,'unlisted');
+ assert.equal(videoModel(different),'seedance-1-0-pro-250528');
+});

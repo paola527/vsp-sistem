@@ -1,6 +1,22 @@
 'use strict';
 // Adapt the original Seedance task to CP16. No legacy HTTP routes, public job IDs or token store.
 const tasks='https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks';
+const videoModel=env=>env.BYTEPLUS_VIDEO_MODEL?.trim()||'seedance-1-5-pro-251215';
+// Listing past jobs can succeed even if the configured model is not visible.
+async function catalog({env=process.env,request=fetch}={}){
+ const key=env.BYTEPLUS_API_KEY?.trim();
+ if(!key)return {state:'disabled'};
+ try{
+  const r=await request('https://ark.ap-southeast.bytepluses.com/api/v3/models',{
+   method:'GET',redirect:'error',signal:AbortSignal.timeout(8000),headers:{Authorization:'Bearer '+key}});
+  if(!r.ok)return {state:'unconfirmed',http:r.status};
+  const data=(await r.json())?.data;
+  if(!Array.isArray(data))return {state:'unconfirmed'};
+  const models=data.map(m=>m?.id).filter(x=>typeof x==='string'&&/^(?:bytedance-|doubao-)?seedance[-.a-z0-9]{1,55}$/i.test(x));
+  const state=videoModel(env).startsWith('ep-')?'endpoint':models.includes(videoModel(env))?'listed':'unlisted';
+  return {state,models:models.slice(0,12)};
+ }catch{return {state:'unconfirmed'}}
+}
 async function request(id,body){
  const key=process.env.BYTEPLUS_API_KEY?.trim();
  if(!key||!require('./stage-video').flyerConfig().enabled)throw Error('VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
@@ -21,7 +37,7 @@ async function request(id,body){
 }
 function startVideo(url){
     return request(null,{
-      model:process.env.BYTEPLUS_VIDEO_MODEL||'seedance-1-5-pro-251215', content:[{type:'text',text:'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.'},{type:'image_url',image_url:{url},role:'first_frame'}],
+      model:videoModel(process.env), content:[{type:'text',text:'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.'},{type:'image_url',image_url:{url},role:'first_frame'}],
       duration:5,resolution:'480p',ratio:'adaptive',watermark:false,generate_audio:false
     });
 }
@@ -36,7 +52,13 @@ async function checkAccess({request=fetch,env=process.env}={}){
   const r=await request(tasks+'?page_size=1',{method:'GET',redirect:'error',signal:AbortSignal.timeout(8000),
    headers:{Authorization:'Bearer '+key}});
   await r.body?.cancel();
-  return r.ok?'reachable':[401,403].includes(r.status)?'denied':'unconfirmed';
+  if(!r.ok)return [401,403].includes(r.status)?'denied':'unconfirmed';
+  if(env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'){
+   const info=await catalog({request,env});
+   console.info('[SC04-CATALOG]',JSON.stringify(info));
+   if(info.state==='unlisted')return info.state;
+  }
+  return 'reachable';
  }catch{return 'unreachable'}
 }
-module.exports={startVideo,readVideo,checkAccess};
+module.exports={startVideo,readVideo,checkAccess,catalog,videoModel};

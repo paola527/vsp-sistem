@@ -33,7 +33,17 @@ async function run(pool,env=process.env,api=require('./byteplus')){
   id text PRIMARY KEY, revision text NOT NULL, started_at timestamptz DEFAULT now(),
   task text, video bytea, result jsonb)`);
  // Durable claim precedes the one POST. A lost response must never cause a new charge.
- const claim=await pool.query('INSERT INTO vsp_sc04_checks(id,revision) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id',[id,ref]);
+ let claim=await pool.query('INSERT INTO vsp_sc04_checks(id,revision) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id',[id,ref]);
+ // A correction has to be explicitly pinned to a new revision and model by the operator.
+ // Never reissue a POST on a timeout, a crash, a pending job or a stored result.
+ const model=require('./byteplus').videoModel(env);
+ if(!claim.rowCount&&env.BYTEPLUS_VIDEO_MODEL?.trim()){
+  claim=await pool.query(`UPDATE vsp_sc04_checks SET result=NULL,revision=$2,started_at=now()
+   WHERE id=$1 AND revision<>$2 AND task IS NULL AND video IS NULL
+    AND result->>'code'='VIDEO_PROVIDER_HTTP_404' AND result->>'submitted'='false'
+    AND result->>'provider'='InvalidEndpointOrModel.NotFound'
+    AND COALESCE(result->>'model','seedance-1-5-pro-251215')<>$3 RETURNING id`,[id,ref,model]);
+ }
  let submitted=false;
  try{
   let url;
@@ -65,7 +75,7 @@ async function run(pool,env=process.env,api=require('./byteplus')){
   const code=/^(VIDEO_[A-Z_0-9]+|INVALID_VIDEO_JOB|MP4_DURATION_OR_INTEGRITY_UNVERIFIED|OUTPUT_TOO_LARGE)$/.test(e.message)?e.message:'CHECK_FAILED';
   const result={submitted,code,provider:e.providerCode};
   console.warn('[SC04]',ref,JSON.stringify(result));
-  await pool.query('UPDATE vsp_sc04_checks SET result=$2 WHERE id=$1 AND video IS NULL',[id,result]);
+  await pool.query('UPDATE vsp_sc04_checks SET result=$2 WHERE id=$1 AND video IS NULL AND revision=$3',[id,{...result,model},ref]);
  }
 }
 module.exports={id,run,sample};
