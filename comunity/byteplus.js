@@ -1,7 +1,9 @@
 'use strict';
 // Adapt the original Seedance task to CP16. No legacy HTTP routes, public job IDs or token store.
 const tasks='https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks';
-const videoModel=env=>env.BYTEPLUS_VIDEO_MODEL?.trim()||'seedance-1-5-pro-251215';
+// BytePlus retired Seedance 1.5 Pro on 2026-11-11. Pin the published Seedance successor.
+// Exactly one model per task, with no automatic retry on another model.
+const videoModel=env=>env.BYTEPLUS_VIDEO_MODEL?.trim()||'dreamina-seedance-2-0-mini-260615';
 // Listing past jobs can succeed even if the configured model is not visible.
 async function catalog({env=process.env,request=fetch}={}){
  const key=env.BYTEPLUS_API_KEY?.trim();
@@ -12,7 +14,7 @@ async function catalog({env=process.env,request=fetch}={}){
   if(!r.ok)return {state:'unconfirmed',http:r.status};
   const data=(await r.json())?.data;
   if(!Array.isArray(data))return {state:'unconfirmed'};
-  const models=data.map(m=>m?.id).filter(x=>typeof x==='string'&&/^(?:bytedance-|doubao-)?seedance[-.a-z0-9]{1,55}$/i.test(x));
+  const models=data.map(m=>m?.id).filter(x=>typeof x==='string'&&/^(?:dreamina-|bytedance-|doubao-)?seedance[-.a-z0-9]{1,55}$/i.test(x));
   const state=videoModel(env).startsWith('ep-')?'endpoint':models.includes(videoModel(env))?'listed':'unlisted';
   return {state,models:models.slice(0,12)};
  }catch{return {state:'unconfirmed'}}
