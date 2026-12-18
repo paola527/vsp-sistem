@@ -85,3 +85,12 @@ CREATE TABLE IF NOT EXISTS vsp_fruta_test_credits (
 CREATE UNIQUE INDEX IF NOT EXISTS vsp_fruta_test_pending ON vsp_fruta_test_credits(tenant_id,brand_id,business_key) WHERE state='pending';
 
 CREATE TABLE IF NOT EXISTS vsp_fruta_live_credits (LIKE vsp_fruta_test_credits INCLUDING ALL);
+
+CREATE TABLE IF NOT EXISTS vsp_cp16_campaigns (
+ tenant_id text NOT NULL, brand_id text NOT NULL, business_key text NOT NULL,
+ id uuid NOT NULL, goal text NOT NULL, plan jsonb NOT NULL, profile boolean NOT NULL,
+ source_id text, flyer_request uuid NOT NULL, video_request uuid NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY (tenant_id,brand_id,business_key,id)
+);
+CREATE INDEX IF NOT EXISTS vsp_campaign_recent ON vsp_cp16_campaigns(tenant_id,brand_id,business_key,created_at DESC);
