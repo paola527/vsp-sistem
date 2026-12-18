@@ -1,3 +1,4 @@
+import {mountCampaign} from './campaign.mjs';
 import {stopVoice} from './design.mjs';
 import {plans as tiers} from './prices.mjs';
 import {wordmark,icon,esc,btn} from './ui.mjs';
@@ -38,6 +39,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
   const work=app.querySelector('#work');
   const ctx={go,notice,render,sameSession:()=>s===state,live:()=>s===state&&s.screen===screen};
   if(screen==='ads'||screen==='gallery')bindEstudio(work,s,ctx);
+  if(['ads','gallery'].includes(screen)&&s.active?.brandId)mountCampaign(work,s,ctx);
   if(screen==='pautar')bindPautar(work,s,ctx);
   if(screen==='agent'&&s.active&&!s.agentLoaded&&!s.agentLoading)void loadAgent(s);
  }

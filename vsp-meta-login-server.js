@@ -511,18 +511,10 @@ function byteplusGuard(req,res,next) {
 // Text-only creative director: keep image and animation providers unchanged.
 async function optimizeCreativePrompt(input) {
   const instruction = 'Actúa como director creativo publicitario experto. Transforma la solicitud del cliente en un prompt visual profesional, específico y original: sujeto protagonista, composición, iluminación, ambiente, paleta y jerarquía visual. Conserva literalmente marcas, precios, promociones y textos solicitados; no inventes hechos ni agregues texto visible no solicitado. Devuelve únicamente el prompt optimizado, sin explicaciones, en máximo 2000 caracteres.';
-  const groqKey = (process.env.GROQ_API_KEY || '').trim();
   const providers = [];
-  if (groqKey) providers.push(['groq', async () => {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method:'POST', headers:{Authorization:'Bearer '+groqKey,'Content-Type':'application/json'},
-      body:JSON.stringify({model:process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b', messages:[{role:'system',content:instruction},{role:'user',content:input}],max_completion_tokens:4096}),
-      signal:AbortSignal.timeout(25000)
-    });
-    if (!response.ok) throw Error('Groq HTTP '+response.status);
-    const data = await response.json();
-    return data.choices?.[0]?.message?.content;
-  }]);
+  if (process.env.VSP_KIMI_CREATIVE === 'true' && process.env.MOONSHOT_API_KEY?.trim()) {
+    providers.push(['kimi', () => require('./comunity/kimi').askKimi(instruction, input)]);
+  }
   // Gemini fallback is opt-in after its free-tier billing configuration is confirmed.
   if (geminiKey && process.env.GEMINI_TEXT_FREE_TIER_CONFIRMED === 'true') providers.push(['gemini', async () => {
     const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';

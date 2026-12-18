@@ -108,11 +108,13 @@ const creativeModes=[
  {name:'Foto de producto',label:'Sube una foto o describe',style:'Fotografía hiperrealista',info:'Usa tu foto como referencia o escribe lo que quieres mostrar.',idea:'Solo una hamburguesa artesanal con queso sobre fondo beige liso. Luz de estudio y sombra suave. Sin textos, logos, personas ni acompañamientos.'},
  {name:'Historia para redes',label:'Imagen vertical',style:'Lifestyle natural HD',info:'Crea una imagen vertical para compartir como historia.',idea:'Historia vertical 9:16 para redes. Una mujer adulta sonriente sostiene una hamburguesa con queso en una cafetería. Deja márgenes superior e inferior libres. Sin texto.'},
  {name:'Animar flyer',label:'Movimiento · 5 s',info:'Elige un flyer guardado. Confirma el costo antes de animarlo.'},
- {name:'VSP Animations',label:'Personajes y diálogo · 9 s',info:'Inventa personajes, escribe el diálogo y valida tu guion. El video con voz requiere acceso a Gemini.'}
+ {name:'VSP Animations',label:'Video corto con diálogo · 9 s',info:'Inventa personajes, escribe el diálogo y valida tu guion. El video con voz requiere acceso a Gemini.'},
+ {name:'Campaña completa',label:'Kimi · 6 entregas'}
 ];
 const flyerPresets=['Publicitario moderno','Fotografía hiperrealista','Elegante y minimalista','Ilustración artística','Caricatura','Publicidad Vintage Retro'];
-function creativeChoices(d){
- const i=d.creativeChoice,mode=creativeModes[i],locked=d.busy?'disabled':'';
+function creativeChoices(d,hasCampaign){
+ const modes=hasCampaign?creativeModes:creativeModes.slice(0,-1);
+ const i=d.creativeChoice,mode=modes[i],locked=d.busy?'disabled':'';
  const button=(title,op)=>`<button type="button" data-ev-use="${op}" ${locked}>${title}</button>`;
  let actions='';
  if(mode?.idea){
@@ -126,11 +128,12 @@ function creativeChoices(d){
   else actions+=button('Revisar disponibilidad','check');
  }
  return `<p>¿Qué quieres crear?</p>
- <div class="ev-grid" role="group" aria-label="Formatos creativos">${creativeModes.map((m,n)=>`<button type="button" data-ev="${n}" aria-pressed="${i===n}" ${locked}><span aria-hidden="true"></span><b>${m.name}</b><small>${m.label}</small></button>`).join('')}</div>
- <div class="ev-card" tabindex="-1" aria-live="polite" ${mode?'':'hidden'}>${mode?`<strong>${mode.name}</strong><p>${mode.info}</p><div class="ev-actions">${actions}</div>`:''}</div>`;
+ <div class="ev-grid" role="group" aria-label="Formatos creativos">${modes.map((m,n)=>`<button type="button" data-ev="${n}" aria-pressed="${i===n}" ${locked}><span aria-hidden="true"></span><b>${m.name}</b><small>${m.label}</small></button>`).join('')}</div>
+ ${hasCampaign?'<div data-campaign-slot tabindex="-1"'+(i===5?'':' hidden')+'></div>':''}
+ <div class="ev-card" tabindex="-1" aria-live="polite" ${mode?.info?'':'hidden'}>${mode?.info?`<strong>${mode.name}</strong><p>${mode.info}</p><div class="ev-actions">${actions}</div>`:''}</div>`;
 }
 function bindCreativeChoices(root,panel,d,ctx,api,s,current){
- const field=key=>root.querySelector(key);
+ const field=key=>document.querySelector('#work')?.querySelector(key)??root.querySelector(key);
  const check=async()=>{
   const token=Symbol();
   d.animationCheck=token;d.canAnimate=false;d.animationNote='';
@@ -143,15 +146,15 @@ function bindCreativeChoices(root,panel,d,ctx,api,s,current){
   ctx.render();
  };
  panel.querySelectorAll('[data-ev]').forEach(button=>button.onclick=()=>{
-  if(d.busy)return;
+  if(d.busy||d.working)return;
   d.creativeChoice=Number(button.dataset.ev);
   d.fruit.open=true;
   if(d.creativeChoice===3)void check();else ctx.render();
-  const card=field('.ev-card');
+  const card=field(d.creativeChoice===5?'[data-campaign-slot]':'.ev-card');
   card?.focus({preventScroll:true});card?.scrollIntoView({block:'nearest'});
  });
  panel.querySelectorAll('[data-ev-use]').forEach(use=>use.onclick=()=>{
-  if(d.busy)return;
+  if(d.busy||d.working)return;
   const op=use.dataset.evUse,mode=creativeModes[d.creativeChoice];
   if(op==='check')return check();
   if(op==='gallery'&&d.canAnimate){s.item=null;d.galleryLoaded=false;return ctx.go('gallery')}
@@ -177,7 +180,7 @@ function fruitPanel(s){
  const custom=!!f.visual?.trim();
  const videos=(s.items||[]).filter(v=>v.type==='video'&&/^\d{16}$/.test(String(v.id))&&Number(v.id)>=8000000000000000);
  return `<details data-fruit-panel ${f.open!==false?'open':''}><summary>Espacio Creativo Visual</summary>
-  ${creativeChoices(d)}
+  ${creativeChoices(d,!!s.active.brandId)}
   <div class="stack ev-script" ${d.creativeChoice===4||f.requestId?'':'hidden'}>
   ${direct?`<strong>Gemini Omni · ${s.providerAdmin?'Súper Admin':'Acceso autorizado'}</strong>
   <a class="est-act" href="https://aistudio.google.com/billing" target="_blank" rel="noopener noreferrer">Ver saldo de Gemini en Google ↗</a>
@@ -319,7 +322,7 @@ function gallery(s) {
       ${action('video-download','Descargar video','Download',{disabled:!!d.busy})}
       <small class="muted" data-video-status role="status">En iPhone, elige «Guardar video» en el menú Compartir.</small>
     </div>`:''}
-    ${item.type==='image'?action('share','Compartir por WhatsApp','MessageCircle',{disabled:!!d.busy}):''}
+    ${item.type==='image'?action('share','Compartir por WhatsApp','MessageCircle',{disabled:!!d.busy})+action('download','Descargar imagen','Download',{disabled:!!d.busy}):''}
     ${action('version',item.creationId?'Nueva pieza a partir del título':'Editar','Pencil',{disabled:!!d.busy})}
     ${singleBrand(s)?`<div class="stack">
       ${item.type==='image'?action('animate','Animar','WandSparkles',{disabled:!!d.busy}):''}
@@ -647,9 +650,10 @@ export function bindEstudio(root,s,ctx) {
         case 'fruit-omni': return fruitTask(true,true);
         case 'fruit-create': return fruitTask(true);
         case 'download':{
-          const url=d.preview?.url||'';
+          const fromGallery=s.screen==='gallery';
+          const url=(fromGallery?s.item:d.preview)?.url||'';
           const format=/^data:image\/(png|jpeg|webp);base64,/.exec(url);
-          if(d.preview?.saved&&format){
+          if((fromGallery||d.preview?.saved)&&format){
             const link=document.createElement('a');link.href=url;link.download='flyer-vsp.'+format[1];link.click();
           }
           return;
@@ -693,7 +697,11 @@ export function bindEstudio(root,s,ctx) {
           s.items=[item,...(s.items||[]).filter(x=>String(x.id)!==item.id)];
           s.item=item;s.intent='publish';return ctx.go('pautar');
         }
-        case 'schedule': case 'campaign': case 'publish': s.intent=id;return ctx.go('pautar');
+        case 'schedule': case 'campaign': case 'publish':
+          if(s.pauta?.saving||s.pauta?.immediateChecking)return ctx.notice('Espera a que termine el envío o la programación.');
+          if(s.pauta?.editId&& !confirm('¿Salir de la edición de la programación para usar esta pieza?'))return;
+          if(s.pauta?.editId)s.pauta=null;
+          s.intent=id;return ctx.go('pautar');
         case 'agent': return ctx.go('agent');
         case 'generate': case 'regenerate':{
           if(d.evProduct&&!d.photo&&d.prompt.startsWith('Fotografía de estudio del producto de la foto adjunta.'))return ctx.notice('Adjunta tu foto o describe el producto.');
