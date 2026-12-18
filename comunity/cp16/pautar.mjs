@@ -51,6 +51,16 @@ function initialize(s) {
     p.targets=s.intent==='publish'?[]:available.filter(a=>s.studio?.targets?.includes(a.platform) &&
       available.filter(x=>x.platform===a.platform).length===1).map(destinationKey);
     if(s.intent==='publish'){p.immediateConsent=false;p.immediateResult=null;p.immediatePrivacy='';p.youtubeAudience='';p.whatsappRecipient='';p.text='';}
+    if(s.campaignTransfer){
+      const draft=s.campaignTransfer;
+      if(draft.key===s.active?.key&&draft.brand===String(s.active?.brandId)&&draft.tenant===String(s.tenant.id)&&draft.mediaId===p.mediaId){
+        p.text=draft.text;p.targets=[];p.type=s.item.type==='video'?'video':'post';
+        if(s.intent==='publish')p.view=p.type;
+        if(s.intent==='campaign')p.section='content';
+        p.campaignCalendar=draft.calendar;
+      }
+      delete s.campaignTransfer;
+    }else p.campaignCalendar='';
     s.intent = null;
   }
   if (!media(s,p)) p.mediaId='';
@@ -414,7 +424,7 @@ export function pautar(s) {
   else if (p.view==='campaign') body = campaign(s,p);
   else if (['drafts','published'].includes(p.view)) body=records(s,p);
   else if (p.view==='stats') body='<p class="muted">No hay métricas del proveedor verificadas para este negocio. No se estiman ni sustituyen con registros locales.</p>';
-  return `<section class="pa stack" aria-label="Pautar">${grid(views,p.view,'view')}${body}</section>`;
+  return `<section class="pa stack" aria-label="Pautar">${p.view==='schedule'&&p.campaignCalendar?'<details open><summary>Calendario sugerido por Kimi</summary><p>'+esc(p.campaignCalendar)+'</p></details>':''}${grid(views,p.view,'view')}${body}</section>`;
 }
 export function bindPautar(root,s,ctx) {
   const el = root.querySelector('.pa');
