@@ -492,3 +492,54 @@ test('Frutanovelas nine-second partial campaign recovers only missing work and s
  assert.equal(history.items.length,1);assert.equal(history.items[0].videoId,saved.data.item.id);
  assert.equal((await send(rotate,{...retry,videoRequest:next})).code,'CAMPAIGN_CONFLICT');
 });
+
+test('Frutanovelas nine-second and flyer five-second ledger checks enforce an isolated schema, release and unique settlement',async t=>{
+ const {pool}=await setup(t);
+ const schema='sc_ledger_'+randomUUID().replaceAll('-','');
+ const before=process.env.VSP_FRUTA_LIVE_CREDITS;
+ process.env.VSP_FRUTA_LIVE_CREDITS='true';
+ t.after(()=>{if(before===undefined)delete process.env.VSP_FRUTA_LIVE_CREDITS;else process.env.VSP_FRUTA_LIVE_CREDITS=before});
+ const {exercise}=require('./credit-check');
+ await assert.rejects(exercise(pool,schema));
+ await pool.query('CREATE SCHEMA '+schema);
+ const scratch=new Pool({connectionString:process.env.DATABASE_URL,options:'-c search_path='+schema,max:2});
+ try{
+  assert.deepEqual((await exercise(scratch,schema)).debits,[-2,-3]);
+  assert.equal((await pool.query('SELECT * FROM vsp_fruta_live_credits')).rowCount,0);
+ }finally{await scratch.end();await pool.query('DROP SCHEMA '+schema+' CASCADE')}
+});
+test('Frutanovelas nine-second campaign shares a single planner request between two servers',async t=>{
+ const {pool,other}=await setup(t);
+ const settings={VSP_KIMI_CREATIVE:'true',MOONSHOT_API_KEY:'fixture',GEMINI_API_KEY:'',GOOGLE_API_KEY:''};
+ for(const [k,v] of Object.entries(settings)){
+  const old=process.env[k];process.env[k]=v;
+  t.after(()=>{if(old===undefined)delete process.env[k];else process.env[k]=old});
+ }
+ const express=require('express');
+ let start,release,calls=0;
+ const started=new Promise(resolve=>{start=resolve}),hold=new Promise(resolve=>{release=resolve});
+ const body={brandId:'2',requestId:randomUUID(),goal:'Café'};
+ const endpoints=[];
+ for(const db of [pool,other]){
+  const app=express();app.use(express.json());app.locals.vspQaPool=db;
+  const cp16={route:'/test',guard:[(req,res,next)=>{
+   req.vspSession={source:'comunity'};
+   req.cp16={tenantId:'1',business:{brandId:'2',key:'facebook:3',accounts:[],name:'Café'}};next();
+  }]};
+  require('./campaign').mount({app,cp16,stageFail:(res,status,stage,code)=>res.status(status).json({code}),
+   ask:async()=>{calls++;start();await hold;return JSON.stringify({title:'Una sola solicitud'})}});
+  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  t.after(()=>server.close());
+  endpoints.push(async()=> (await fetch('http://127.0.0.1:'+server.address().port+'/test/creative/campaign',{
+   method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)})).json());
+ }
+ const first=endpoints[0]();
+ const timer=setTimeout(release,4000);
+ try{
+  await Promise.race([started,first]);
+  assert.equal((await endpoints[1]()).code,'CAMPAIGN_BUSY');
+ }finally{release();clearTimeout(timer)}
+ const saved=await first;
+ assert.ok(saved.ok);assert.equal((await endpoints[1]()).videoRequest,saved.videoRequest);
+ assert.equal(calls,1);
+});

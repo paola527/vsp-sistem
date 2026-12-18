@@ -9,7 +9,14 @@ async function request(id,body){
   headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
   body:body?JSON.stringify(body):undefined
  });
- if(!response.ok)throw Error('VIDEO_PROVIDER_HTTP_'+response.status);
+ if(!response.ok){
+  const error=Error('VIDEO_PROVIDER_HTTP_'+response.status);
+  try{
+   const code=(await response.json())?.error?.code;
+   if(typeof code==='string'&&/^[A-Za-z][A-Za-z0-9_.]{0,70}$/.test(code))error.providerCode=code;
+  }catch{}
+  throw error;
+ }
  return response.json();
 }
 function startVideo(url){

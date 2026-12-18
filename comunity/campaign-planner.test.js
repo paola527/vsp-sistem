@@ -79,3 +79,37 @@ test('Seedance availability checks access without creating or returning tasks',a
  assert.equal(await checkAccess({request,env:{BYTEPLUS_API_KEY:'fixture'}}),'reachable');
  assert.equal(calls,1);
 });
+test('Gemini repairs just a rejected field once, preserving accepted content and bounds',async()=>{
+ let calls=0;
+ const backup=(system,input,options)=>geminiPlan(system,input,{...options,request:async(url,init)=>{
+  const body=JSON.parse(init.body),schema=body.response_format.schema;
+  calls++;
+  assert.deepEqual(schema.required,Object.keys(schema.properties));
+  if(calls===1)assert.ok(!schema.required.includes('title'));
+  else assert.deepEqual(schema.required,['visual']);
+  const text=JSON.stringify(calls===1?{...full,visual:'x'.repeat(71)}:{visual:'Taza de barro en barra',facebook:'Ignorar'});
+  return Response.json({status:'completed',steps:[{type:'model_output',content:[{type:'text',text}]}]});
+ }});
+ const previous={title:'Original'};
+ const result=await planCampaign('idea',{env,backup,previous,balance:'empty'});
+ assert.deepEqual(result.plan,{...full,...previous,visual:'Taza de barro en barra'});
+ assert.equal(calls,2);
+ calls=0;
+ await assert.rejects(planCampaign('idea',{env,balance:'empty',backup:async()=>{calls++;throw Error('GEMINI_HTTP_429')}}),/PLAN_UNAVAILABLE/);
+ assert.equal(calls,1);
+});
+test('SC04 requires the authorized service, revision and tariff, and never submits twice after a lost response',async()=>{
+ const {run}=require('./seedance-check');
+ const hash='a'.repeat(40);
+ const settings={RENDER_GIT_COMMIT:hash,VSP_SC04_VERIFY_REVISION:hash,RENDER_SERVICE_ID:'srv-dc9a6qk9v7es739nugag',
+  VSP_VIDEO_CREDIT_COST:'2',BYTEPLUS_API_KEY:'local',VSP_VIDEO_ENABLED:'true',BYTEPLUS_GENERATION_ENABLED:'true',
+  BYTEPLUS_VIDEO_ENABLED:'true',VSP_FRUTA_LIVE_CREDITS:'true'};
+ let posts=0,claims=0;
+ const db={query:async sql=>sql.startsWith('INSERT')?{rowCount:++claims===1?1:0}:{rows:[{}]}};
+ const api={startVideo:async src=>{posts++;assert.match(src,/^data:image\/jpeg;base64,/);throw Error('timed out')}};
+ for(const change of [{VSP_VIDEO_CREDIT_COST:'1'},{RENDER_SERVICE_ID:'other'},{VSP_SC04_VERIFY_REVISION:'x'}])await run(db,{...settings,...change},api);
+ assert.equal(claims,0);
+ await Promise.all([run(db,settings,api),run(db,settings,api)]);
+ await run(db,settings,api);
+ assert.equal(posts,1);
+});

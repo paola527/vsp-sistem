@@ -33,9 +33,12 @@ async function checkCampaign(pool,env=process.env,plan=planCampaign,inspect=chec
  console.info('[SV-MEDIA]',JSON.stringify(result));
  try{
   const checked=await plan(JSON.stringify({business:'Café de prueba',goal:'Presentar un café espresso sin precios ni promociones.'}),
-   {env,report:(provider,status)=>{result[provider]=status}});
+   {env,report:(provider,status,fields)=>{result[provider]=status;if(fields?.length)result[provider+'Missing']=fields}});
   result.planner=checked.planner;
-  result.pending=missing(checked.plan).length;
+  result.missing=missing(checked.plan);
+  result.pending=result.missing.length;
+  result.deliveries=[['flyer'],['visual','dialogue'],['facebook','instagram'],['tiktok'],['calendar'],['tracking']]
+   .filter(group=>group.every(k=>checked.plan[k])).length;
  }catch{result.planner='not_verified'}
  await pool.query('UPDATE vsp_campaign_checks SET result=$2 WHERE revision=$1',[revision,result]);
  console.info('[SV-PLAN]',revision,JSON.stringify(result));

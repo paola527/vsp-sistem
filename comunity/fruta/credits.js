@@ -136,4 +136,5 @@ function mount({app,cp16,guard,base,reply,fail}){
   catch(e){return e.message==='PRICE_CHANGED'?fail(res,409,'PRICE_CHANGED'):fail(res,503,'PAYMENT_UNCONFIRMED')}
  });
 }
-module.exports={quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger,videoState};
+const shopReady=()=>Boolean(live()&&pricing()&&checkout());
+module.exports={shopReady,quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger,videoState};

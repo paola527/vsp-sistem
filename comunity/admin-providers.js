@@ -30,7 +30,8 @@ const sections=[
   ['Stripe','Revisa pagos recibidos. Comprueba si estás en prueba o en producción.','Ver cobros','https://dashboard.stripe.com/payments']
  ]]
 ];
-function page(nonce,statuses={},audit){
+function page(nonce,statuses={},audit,seedance){
+ const balance=({positive:'Saldo API disponible',empty:'Sin saldo API utilizable',denied:'Acceso al saldo denegado',disabled:'Desactivado'})[statuses.balance]||'Saldo API sin confirmar';
  const store=require('./fruta/credits');
  const state=id=>({available:'Acceso al modelo confirmado',missing:'Sin clave configurada',unreachable:'Proveedor sin respuesta',unconfirmed:'Acceso al modelo sin confirmar'})[statuses[id]]||'Verificación pendiente';
  const cards=sections.map(([heading,rows],index)=>`<section${index===1?' id="compras"':''}><h2>${heading}</h2><div class="grid">${rows.map(([name,detail,action,url])=>`
@@ -54,13 +55,15 @@ function page(nonce,statuses={},audit){
  <header><div><strong>COMUNITY VSP® · Súper Admin</strong><a href="/cp-ui-16">Carátula 2</a></div></header>
  <main id="enlazar"><h1>Compras y proveedores</h1>
  <article><h3>Enlazar créditos</h3><small>Acceso comprobado al arrancar el servidor</small>
- <p>Gemini · ${state('gemini')}<br>Groq · ${state('groq')}</p>
+ <p>Gemini · ${state('gemini')}<br>Kimi · ${balance}</p>
+ ${statuses.kimi?'<p><a href="https://platform.kimi.ai/console/api-keys" target="_blank" rel="noopener noreferrer">Revisar organización y claves de Moonshot</a></p>':''}
+ ${seedance?'<p><a href="'+route+'/seedance" target="_blank" rel="noopener noreferrer">Ver flyer animado de 5 segundos</a></p>':''}
  <strong>¿Dónde recargaste?</strong>
- <p>Para Gemini API o Groq, verifica que VSP utilice una clave del proyecto u organización que pagaste. Si es otra, enlázala en Render y comprueba el acceso después del despliegue. Guarda la clave solo en Render.</p>
+ <p>Para Gemini API o Kimi, verifica que VSP utilice una clave del proyecto u organización que pagaste. Si es otra, enlázala en Render y comprueba el acceso después del despliegue. Guarda la clave solo en Render.</p>
  <p>Para Google One o Flow, revisa el saldo en Google One. VSP no transfiere ese saldo a Gemini API. La conexión al modelo no acredita un pago ni suma créditos a tus clientes.</p>
  <h3>Frutanovelas · Gemini Omni</h3>
  <p>${audit?.ready?'<a href="'+route+'/escena" target="_blank" rel="noopener noreferrer">Ver prueba de 3 segundos</a>':'Video pendiente de validación'} · ${Number.isSafeInteger(audit?.tokens)?audit.tokens+' tokens informados por Google':'Consumo sin confirmar'}. Consulta el importe en Facturación.</p>
- <h3>Venta de créditos · ${store.omniReady()?'Configurada':'Desactivada'}</h3>
+ <h3>Venta de créditos · ${store.shopReady()?'Configurada':'Desactivada'}</h3>
  <p>Simula un paquete de 10 escenas de 3 segundos. El cálculo no cambia precios ni activa cobros. Incluye en el costo los gastos de producción y los impuestos aplicables.</p>
  <div class="grid" id="simulator">
  <label>Costo por escena en MXN<input type="number" min="0.01" step="0.01" inputmode="decimal"></label>
@@ -97,6 +100,14 @@ function page(nonce,statuses={},audit){
 }
 function mount({app,authenticate,strictAdmin}){
  const {id}=require('./fruta/omni');
+ const seedId=require('./seedance-check').id;
+ app.get(route+'/seedance',authenticate,strictAdmin,async(req,res)=>{
+  if(!allowed(req.vspSession))return res.sendStatus(403);
+  const row=await app.locals.vspQaPool?.query('SELECT video FROM vsp_sc04_checks WHERE id=$1',[seedId]).catch(()=>null);
+  if(!row?.rows[0]?.video)return res.sendStatus(404);
+  return res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+   'Content-Disposition':'inline; filename="VSP-Seedance-5s.mp4"'}).type('video/mp4').send(row.rows[0].video);
+ });
  app.get(route+'/escena',authenticate,strictAdmin,async(req,res)=>{
   if(!allowed(req.vspSession))return res.sendStatus(403);
   const row=await app.locals.vspQaPool?.query('SELECT video FROM vsp_omni_audit WHERE id=$1',[id]).catch(()=>null);
@@ -109,7 +120,8 @@ function mount({app,authenticate,strictAdmin}){
   res.set({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
    'Content-Security-Policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
   const audit=await app.locals.vspQaPool?.query('SELECT tokens,video IS NOT NULL AS ready FROM vsp_omni_audit WHERE id=$1',[id]).catch(()=>null);
-  return res.type('html').send(page(nonce,app.locals.creativeModelStatus,audit?.rows[0]));
+  const receipt=await app.locals.vspQaPool?.query('SELECT video IS NOT NULL AS ready FROM vsp_sc04_checks WHERE id=$1',[seedId]).catch(()=>null);
+  return res.type('html').send(page(nonce,app.locals.creativeModelStatus,audit?.rows[0],receipt?.rows[0]?.ready));
  });
 }
 module.exports={mount,allowed,route};

@@ -98,3 +98,10 @@ CREATE INDEX IF NOT EXISTS vsp_campaign_recent ON vsp_cp16_campaigns(tenant_id,b
 -- Historical plans were exclusively prepared by Kimi.
 ALTER TABLE vsp_cp16_campaigns ADD COLUMN IF NOT EXISTS planner text NOT NULL DEFAULT 'kimi'
  CHECK (planner IN ('kimi','gemini','mixed'));
+
+-- Fence simultaneous planner requests across Render instances. No prompt or API key is stored.
+CREATE TABLE IF NOT EXISTS vsp_cp16_planner_leases (
+ tenant_id text NOT NULL,brand_id text NOT NULL,business_key text NOT NULL,
+ token uuid NOT NULL,expires timestamptz NOT NULL,
+ PRIMARY KEY(tenant_id,brand_id,business_key)
+);

@@ -49,6 +49,9 @@ function flyerConfig(env=process.env){
 async function animateFlyer(url,api=require('./byteplus'),download=fetch,wait=()=>new Promise(r=>setTimeout(r,3000))){
  if(typeof url!=='string'||url.length>12000000||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(url))throw Error('INVALID_SOURCE_IMAGE');
  const {id}=await api.startVideo(url);
+ return finishVideo(id,api,download,wait);
+}
+async function finishVideo(id,api=require('./byteplus'),download=fetch,wait=()=>new Promise(r=>setTimeout(r,3000))){
  if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,200}$/.test(id))throw Error('INVALID_VIDEO_JOB');
  const deadline=Date.now()+360000;
  while(Date.now()<deadline){
@@ -130,6 +133,6 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  });
  }
 }
-module.exports={config,validateMp4,attachVideoRoutes,flyerConfig,animateFlyer};
+module.exports={config,validateMp4,attachVideoRoutes,flyerConfig,animateFlyer,finishVideo};
 
 
