@@ -54,10 +54,10 @@ export function studioClient(tenant,brandId,business){
   list:()=>send('flyer/drafts'+query),
   recover:id=>piece(send('flyer/'+encodeURIComponent(id)+query)),
   saveStyle:({logo,color,style})=>send('flyer/style',{logo,color,style}),
-  async generate(idea,aspectRatio,parentId,photo,regenerate=false,mode){
+  async generate(idea,aspectRatio,parentId,photo,regenerate=false,mode,campaignRequest){
    const signature=JSON.stringify([idea,aspectRatio,parentId,photo,regenerate,mode]);
    if(attempt?.signature!==signature)attempt={signature,requestId:crypto.randomUUID()};
-   const data=await piece(send('flyer',{idea,aspectRatio,parentId,photo,regenerate,mode,requestId:attempt.requestId}));
+   const data=await piece(send('flyer',{idea,aspectRatio,parentId,photo,regenerate,mode,requestId:campaignRequest||attempt.requestId}));
    attempt=null;
    return {idea,aspectRatio,...data};
   },
