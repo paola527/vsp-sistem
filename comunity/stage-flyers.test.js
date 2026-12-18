@@ -3,11 +3,12 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {createStageApp}=require('../vsp-stage-entrypoint');
 const imageUrl='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini, previous image, quota, refusal and retry without automatic fallback',async t=>{
+test('Flyer HTTP: authenticated scope, bounded Kimi classification before Gemini, previous image, quota, refusal and retry without automatic fallback',async t=>{
  const original=global.fetch;
- const keys=['GROQ_API_KEY','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
+ const keys=['MOONSHOT_API_KEY','VSP_KIMI_CREATIVE','GEMINI_API_KEY','VSP_SOCIAL_BRIDGE_SECRET'];
  const old=keys.map(k=>process.env[k]);
  keys.forEach(k=>process.env[k]='test-fixture-not-a-key-0123456789abcdef');
+ process.env.VSP_KIMI_CREATIVE='true';
  const steps=[];let mode='',body,input;
  const sharp=require('sharp');
  const canvas=await sharp({create:{width:600,height:600,channels:3,background:'#98b2dd'}}).png().toBuffer();
@@ -19,8 +20,8 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
  await new Promise(r=>server.once('listening',r));
  const quota={plan:'V1',remaining:2,limit:2};
  global.fetch=async(url,init)=>{
-  if(url.startsWith('https://api.groq.com/')){
-   steps.push('groq');
+  if(url==='https://api.moonshot.ai/v1/chat/completions'){
+   steps.push('kimi');
    const brief=JSON.parse(init.body).messages.at(-1).content;
    const category=brief.includes('amigos')?'escena':brief.includes('pizza')?'platillo':'indeterminado';
    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({category})}}]});
@@ -63,15 +64,15 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
  assert.equal(input.operation,'flyer_drafts');
  steps.length=0;
  const result=await (await request(post)).json();
- assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','kimi','gemini','flyer_commit']);
  assert.equal(input.businessKey,undefined);assert.equal(input.quota,undefined);assert.equal(input.parentId,'7');
- assert.equal(result.imageUrl,imageUrl);assert.equal(result.optimizer,'groq');assert.equal(result.revisions,1);assert.equal(result.quota.remaining,2);
+ assert.equal(result.imageUrl,imageUrl);assert.equal(result.optimizer,'kimi');assert.equal(result.revisions,1);assert.equal(result.quota.remaining,2);
  assert.doesNotMatch(body.contents[0].parts[1].text,/Usa luz de tarde/);
  assert.equal(body.contents[0].parts[0].inlineData.data,imageUrl.split(',')[1]);
  assert.equal(body.generationConfig.imageConfig.aspectRatio,'4:5');
  steps.length=0;
  assert.equal((await request({...post,requestId:randomUUID(),regenerate:true})).status,200);
- assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','kimi','gemini','flyer_commit']);
  assert.equal(input.parentId,'7');
  assert.equal(body.contents[0].parts.length,1);
  assert.match(body.contents[0].parts[0].text,/Desarrolla creativamente/);
@@ -86,7 +87,7 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
  assert.equal((await request({...style,brandId:'99'},'1','/style')).status,403);
  steps.length=0;mode='brand';
  const created=await (await request({...post,parentId:undefined,photo:logo})).json();
- assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+ assert.deepEqual(steps,['flyer_lookup','kimi','gemini','flyer_commit']);
  assert.equal(input.photo,undefined);assert.match(input.photoHash,/^[a-f0-9]{64}$/);
  assert.equal(body.contents[0].parts[0].inlineData.mimeType,'image/jpeg');
  assert.doesNotMatch(body.contents[0].parts.at(-1).text,/#176563|Cálido|Preferencias de marca/);
@@ -104,7 +105,7 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
   const stored=idea+(style?'\nEstilo visual solicitado: '+style:'');
   const response=await request({...post,idea:stored,requestId:randomUUID()});
   assert.equal(response.status,200);
-  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+  assert.deepEqual(steps,['flyer_lookup','kimi','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
   if(style)assert.ok(prompt.includes('Estilo: '+style));else assert.doesNotMatch(prompt,/Estilo:/);assert.ok(prompt.includes(idea));
   assert.match(prompt,/No añadas textos no solicitados/);
@@ -116,7 +117,7 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
  for(const [idea,category] of [['pizza hiperrealista','platillo'],['pizza con amigos en restaurante','escena'],['retrato de mujer','persona'],['botella de perfume','producto'],['silla','objeto']]){
   mode='brand';steps.length=0;
   assert.equal((await request({...post,idea,parentId:undefined,requestId:randomUUID()})).status,200);
-  assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_commit']);
+  assert.deepEqual(steps,['flyer_lookup','kimi','gemini','flyer_commit']);
   const prompt=body.contents[0].parts.at(-1).text;
   assert.ok(prompt.includes(idea));
   assert.match(prompt,/No añadas textos no solicitados/);
@@ -125,7 +126,7 @@ test('Flyer HTTP: authenticated scope, bounded Groq classification before Gemini
   assert.doesNotMatch(prompt,/#176563|Cálido|Preferencias de marca/);
  }
  mode='failed';steps.length=0;assert.equal((await request(post)).status,429);
- assert.deepEqual(steps,['flyer_lookup','groq','gemini','flyer_release']);
+ assert.deepEqual(steps,['flyer_lookup','kimi','gemini','flyer_release']);
  mode='replay';steps.length=0;assert.equal((await (await request(post)).json()).replayed,true);
  assert.deepEqual(steps,['flyer_lookup']);
  mode='blocked';steps.length=0;assert.equal((await request(post)).status,409);
