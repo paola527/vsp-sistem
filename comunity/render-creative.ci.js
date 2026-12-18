@@ -320,7 +320,7 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  for(const retry of retries){assert.equal(retry.status,200);assert.equal(retry.mediaId,saved.mediaId)}
  assert.equal(calls,1);
  assert.equal((await call(null,b.requestId,{'x-business':'facebook:94'})).status,404);
- const read=async(change={},operation='cp16_source')=>(await renderFlyer(other,{...scope,...change,operation,mediaId:saved.mediaId})).data;
+ const read=async(change={},operation='cp16_source')=>(await renderFlyer(other,{...scope,mediaId:saved.mediaId,...change,operation})).data;
  assert.equal((await read()).item.url,'data:video/mp4;base64,'+video.toString('base64'));
  assert.equal((await read({},'cp16_gallery')).items[0].id,saved.mediaId);
  for(const change of [{tenantId:'99'},{brandId:'98'},{businessKey:'facebook:94'}]){
@@ -363,6 +363,8 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  assert.equal((await call(animation)).mediaId,output.mediaId);
  assert.equal(starts,1);
  assert.deepEqual(await ledger(animation.requestId),{delta:-2,state:'spent'});
+ assert.notEqual(output.mediaId,saved.mediaId);
+ assert.equal((await read({mediaId:output.mediaId,businessKey:'facebook:94'})).code,'MEDIA_NOT_FOUND');
  assert.equal((await read({mediaId:output.mediaId})).item.url,'data:video/mp4;base64,'+testVideo.toString('base64'));
  assert.deepEqual(await spent(),{charges:2,delta:-5});
 
