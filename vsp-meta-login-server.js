@@ -130,7 +130,7 @@ function validatePublicImageUrl(rawUrl) {
   }
 
   const hostname = parsedUrl.hostname.toLowerCase();
-  const bareHost = hostname.replace(/^[|]$/g, '');
+  const bareHost = hostname.replace(/^\[|\]$/g, '');
   if (
     parsedUrl.protocol !== 'https:' ||
     parsedUrl.username ||
@@ -425,7 +425,6 @@ app.get('/api/meta/callback', async (req, res) => {
     return res.status(500).send(`Error al completar Meta Login: ${err.message}`);
   }
 });
-
 app.post('/api/publish/now', async (req, res) => {
   try {
     const message = String(req.body?.message || req.body?.copy || '').trim();
@@ -613,4 +612,196 @@ async function authorizeCreative(req, res, next) {
       });
     }
   } catch {
-    return
+    return res.status(401).json({ error: 'Vuelve a iniciar sesión con Google.' });
+  }
+  return next();
+}
+
+const byteplusKey = (process.env.BYTEPLUS_API_KEY || '').trim();
+const byteplusBase = 'https://ark.ap-southeast.bytepluses.com/api/v3';
+const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'seedream-5-0-260128';
+const byteplusVideoModel = process.env.BYTEPLUS_VIDEO_MODEL || 'seedance-1-5-pro-251215';
+const byteplusEnabled = () => process.env.BYTEPLUS_GENERATION_ENABLED === 'true';
+const creativeJobs = new Map();
+const videoEnabled = () => process.env.BYTEPLUS_VIDEO_ENABLED === 'true';
+function videoGuard(req, res, next) {
+  if (!videoEnabled()) return res.status(503).json({ error: 'Seedance no habilitado.' });
+  next();
+}
+function pruneJobs() {
+  for (const [id, job] of creativeJobs) if (job.expires <= Date.now()) creativeJobs.delete(id);
+}
+
+async function byteplusRequest(route, body) {
+  const response = await fetch(byteplusBase + route, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + byteplusKey, 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(90000)
+  });
+    if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    const code = String(detail.error?.code || '').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 120);
+    throw new Error('BytePlus HTTP ' + response.status + (code ? ' — ' + code : '') + (response.status === 404 ? ' — Verifica acceso al modelo en ModelArk.' : ''));
+  }
+  return response.json();
+}
+
+app.get('/api/byteplus/status', (req, res) => res.json({
+  configured: Boolean(byteplusKey),
+  enabled: byteplusEnabled(),
+  imageModel: byteplusImageModel,
+  videoModel: byteplusVideoModel,
+  videoEnabled: videoEnabled()
+}));
+
+function byteplusGuard(req, res, next) {
+  if (!byteplusKey || !byteplusEnabled()) return res.status(503).json({ error: 'Generación BytePlus deshabilitada hasta confirmar presupuesto y cuotas.' });
+  next();
+}
+
+// Text-only creative director: keep image and animation providers unchanged.
+async function optimizeCreativePrompt(input) {
+  const instruction = 'Actúa como director creativo publicitario experto. Transforma la solicitud del cliente en un prompt visual profesional, específico y original: sujeto protagonista, composición, iluminación, ambiente, paleta y jerarquía visual. Conserva literalmente marcas, precios, promociones y textos solicitados; no inventes hechos ni agregues texto visible no solicitado. Devuelve únicamente el prompt optimizado, sin explicaciones, en máximo 2000 caracteres.';
+  const providers = [];
+  if (process.env.VSP_KIMI_CREATIVE === 'true' && process.env.MOONSHOT_API_KEY?.trim()) {
+    providers.push(['kimi', () => require('./comunity/kimi').askKimi(instruction, input)]);
+  }
+  // Gemini fallback is opt-in after its free-tier billing configuration is confirmed.
+  if (geminiKey && process.env.GEMINI_TEXT_FREE_TIER_CONFIRMED === 'true') providers.push(['gemini', async () => {
+    const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+      method: 'POST',
+      headers: { 'x-goog-api-key': geminiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: instruction }] }, contents: [{ role: 'user', parts: [{ text: input }] }] }),
+      signal: AbortSignal.timeout(25000)
+    });
+    if (!response.ok) throw Error('Gemini HTTP ' + response.status);
+    const data = await response.json();
+    return data.candidates?.[0]?.content?.parts?.filter(p => !p.thought).map(p => p.text || '').join('');
+  }]);
+  for (const [provider, run] of providers) {
+    try {
+      const output = await run();
+      if (typeof output !== 'string' || !output.trim() || output.trim().length > 2000) throw Error('Respuesta inválida');
+      return { provider, prompt: output.trim() };
+    } catch (e) { console.warn('Creative optimizer ' + provider + ' failed'); }
+  }
+  return { provider: 'original', prompt: input };
+}
+
+app.post('/api/creative/optimize', authorizeCreative, async (req, res) => {
+  const input = String(req.body?.prompt || '').trim();
+  if (!input || input.length > 2000) return res.status(400).json({ error: 'Prompt requerido, máximo 2000 caracteres.' });
+  const result = await optimizeCreativePrompt(input);
+  if (result.provider === 'original') return res.status(503).json({ error: 'Optimizador no disponible' });
+  res.json({ ok: true, ...result });
+});
+
+app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req, res) => {
+  const prompt = String(req.body?.prompt || '').trim();
+  if (!prompt || prompt.length > 2000) return res.status(400).json({ error: 'Prompt requerido, máximo 2000 caracteres.' });
+  try {
+    const optimized = await optimizeCreativePrompt(prompt);
+    const data = await byteplusRequest('/images/generations', {
+      model: byteplusImageModel,
+      prompt: 'Crea una pieza publicitaria visual profesional. El protagonista debe ser una representación gráfica realista y reconocible de la escena, producto o sujeto descrito por el usuario, ocupando la mayor parte de la composición. Usa fotografía comercial, iluminación atractiva, composición equilibrada y contraste. Nunca sustituyas el sujeto por letras ni hagas un cartel compuesto únicamente de texto. La descripción de la escena es una instrucción visual, NO es un título que debas imprimir. Solo incorpora textos publicitarios expresamente solicitados, precios exactos y llamada a la acción si se especifica; no imprimas etiquetas como Marca, CTA o Color. No inventes ofertas, nombres ni logotipos. El color indicado es una preferencia de paleta, no un fondo vacío obligatorio. Instrucciones del usuario:\n' + prompt + (optimized.provider === 'original' ? '' : '\nDirección creativa complementaria (la solicitud original prevalece):\n' + optimized.prompt),
+      size: '2K',
+      response_format: 'url',
+      sequential_image_generation: 'disabled',
+      stream: false,
+      watermark: false
+    });
+    const url = data.data?.[0]?.url;
+    if (!url || !url.startsWith('https://')) throw Error('Sin imagen válida');
+    const img = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    const mime = (img.headers.get('content-type') || '').split(';')[0];
+    if (!img.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(mime)) throw Error('Formato de imagen no admitido: ' + mime);
+    const bytes = Buffer.from(await img.arrayBuffer());
+    if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw Error('Tamaño de imagen inválido');
+    pruneJobs();
+    const id = crypto.randomUUID();
+    creativeJobs.set(id, { owner: req.creativeSubject, url, expires: Date.now() + 3600000 });
+    res.json({ ok: true, id, imageUrl: 'data:' + mime + ';base64,' + bytes.toString('base64') });
+  } catch (e) { console.warn('BytePlus flyer:', e.message); res.status(502).json({ error: e.message }); }
+});
+
+app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, videoGuard, async (req, res) => {
+  const job = creativeJobs.get(String(req.body?.id || ''));
+  if (!job || job.owner !== req.creativeSubject || job.expires < Date.now() || job.task) return res.status(400).json({ error: 'Flyer no disponible o ya enviado a animación.' });
+  job.task = 'pending';
+  try {
+    const data = await byteplusRequest('/contents/generations/tasks', {
+      model: byteplusVideoModel,
+      content: [
+        { type: 'text', text: 'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.' },
+        { type: 'image_url', image_url: { url: job.url }, role: 'first_frame' }
+      ],
+      duration: 5,
+      resolution: '480p',
+      ratio: 'adaptive',
+      watermark: false,
+      generate_audio: false
+    });
+    if (!data.id) throw Error('Sin identificador de video');
+    job.task = data.id;
+    res.json({ ok: true, id: req.body.id });
+  } catch (e) { res.status(502).json({ error: e.message }); }
+});
+
+app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, videoGuard, async (req, res) => {
+  const job = creativeJobs.get(req.params.id);
+  if (!job || job.owner !== req.creativeSubject || !job.task || job.task === 'pending' || job.expires < Date.now()) return res.sendStatus(404);
+  try {
+    const data = await byteplusRequest('/contents/generations/tasks/' + encodeURIComponent(job.task));
+    res.json({ ok: true, status: data.status, videoUrl: data.content?.video_url || null });
+  } catch (e) { res.status(502).json({ error: e.message }); }
+});
+
+app.post('/api/generate-creative', authorizeCreative, (req, res) => res.status(410).json({ error: 'Gemini deshabilitado. Usa Seedream.' }));
+
+async function processDueScheduledPosts() {
+  const now = Date.now();
+  let changed = false;
+
+  for (const item of scheduledStore) {
+    if (item.status !== 'scheduled') continue;
+    const dueMs = Date.parse(item.scheduledFor);
+    if (Number.isNaN(dueMs) || dueMs > now) continue;
+
+    item.status = 'processing';
+    changed = true;
+
+    try {
+      const result = await publishToFacebookPage({
+        pageId: item.pageId,
+        pageAccessToken: item.pageAccessToken,
+        message: item.message,
+        link: item.link
+      });
+      item.status = 'published';
+      item.publishedAt = new Date().toISOString();
+      item.externalPostId = result.id || null;
+      item.lastError = null;
+    } catch (err) {
+      item.status = 'failed';
+      item.lastError = err.message || 'Error al enviar publicación programada.';
+    }
+  }
+
+  if (changed) {
+    saveScheduledStore();
+  }
+}
+
+loadScheduledStore();
+
+setInterval(() => {
+  processDueScheduledPosts().catch(err => {
+    console.warn('Error en ciclo de publicaciones programadas:', err.message);
+  });
+}, 25000);
+
+app.listen(PORT, () => {
+  console.log(`Servidor VSP Congelada escuchando en http://localhost:${PORT}`);
+});
