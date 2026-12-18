@@ -43,7 +43,8 @@ function initialize(s) {
   };
   if (['publish','schedule','campaign'].includes(s.intent)) {
     p.view = s.intent==='publish' ? 'post' : s.intent;
-    p.type = 'post';
+    p.type = s.item?.type==='video'?'video':'post';
+    if(s.intent==='publish')p.view=p.type;
     p.section = '';
     p.mediaId = String(s.item?.id??'');
     // Never silently select multiple accounts for a single platform choice.
@@ -423,7 +424,20 @@ export function pautar(s) {
   if (views.slice(0,5).some(([name])=>name===p.view)) body = composer(s,p);
   else if (p.view==='campaign') body = campaign(s,p);
   else if (['drafts','published'].includes(p.view)) body=records(s,p);
-  else if (p.view==='stats') body='<p class="muted">No hay métricas del proveedor verificadas para este negocio. No se estiman ni sustituyen con registros locales.</p>';
+  else if (p.view==='stats'){
+    const seen=new Set();
+    const pieces=(p.immediateHistory||[]).filter(row=>{
+      const id=String(row.mediaId||'');
+      if(!id||seen.has(id)||!publishedPreviewSlides(s,[row],id).some(v=>v.published||v.receipt))return false;
+      seen.add(id);return true;
+    });
+    body=`<section class="box stack"><h3>Resultados e interacciones</h3>
+      ${btn('pa-reload','Actualizar resultados','RefreshCw',false,p.immediateHistoryState==='loading')}
+      ${p.immediateHistoryState==='loading'?'<p role="status">Consultando publicaciones…</p>':
+        p.immediateHistoryState==='error'?'<p role="alert">No se pudieron consultar las publicaciones.</p>':
+        pieces.length?pieces.map(row=>`<button type="button" data-preview-published="${esc(row.mediaId)}">Ver resultados · ${esc(row.title||'Publicación')}</button>`).join(''):
+        '<p class="muted">No hay métricas del proveedor verificadas para este negocio.</p>'}</section>`;
+  }
   return `<section class="pa stack" aria-label="Pautar">${p.view==='schedule'&&p.campaignCalendar?'<details open><summary>Calendario sugerido por Kimi</summary><p>'+esc(p.campaignCalendar)+'</p></details>':''}${grid(views,p.view,'view')}${body}</section>`;
 }
 export function bindPautar(root,s,ctx) {
@@ -482,7 +496,7 @@ export function bindPautar(root,s,ctx) {
       try{const d=await immediateApi();if(alive()){p.immediateHistory=d.rows;p.immediateHistoryState='ready';}}
       catch{if(alive())p.immediateHistoryState='error';}finally{redraw();}
     };
-    if(p.view==='published'&&!p.immediateHistoryState)void refreshImmediate();
+    if(['published','stats'].includes(p.view)&&!p.immediateHistoryState)void refreshImmediate();
     sendImmediate=async()=>{
       if(p.immediateChecking||!p.immediateConsent||!p.immediateResult?.dispatchEnabled)return;
       const payload=payloadImmediate();

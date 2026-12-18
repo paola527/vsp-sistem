@@ -316,7 +316,9 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  assert.equal((await call({...b,credits:1})).code,'FRUIT_QUOTE_REQUIRED');assert.equal(calls,0);
  assert.equal((await call(b)).status,200);
  const saved=await wait(b.requestId);assert.equal(saved.state,'saved');assert.equal(calls,1);
- assert.equal((await call(b)).mediaId,saved.mediaId);assert.equal(calls,1);
+ const retries=await Promise.all(Array.from({length:8},()=>call(b)));
+ for(const retry of retries){assert.equal(retry.status,200);assert.equal(retry.mediaId,saved.mediaId)}
+ assert.equal(calls,1);
  assert.equal((await call(null,b.requestId,{'x-business':'facebook:94'})).status,404);
  const read=async(change={},operation='cp16_source')=>(await renderFlyer(other,{...scope,...change,operation,mediaId:saved.mediaId})).data;
  assert.equal((await read()).item.url,'data:video/mp4;base64,'+video.toString('base64'));
@@ -326,9 +328,51 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  }
  const ledger=async id=>(await other.query('SELECT delta,state FROM vsp_fruta_live_credits WHERE id=$1',[id])).rows[0];
  assert.deepEqual(await ledger(b.requestId),{delta:-3,state:'spent'});
+ const spent=async()=>(await other.query("SELECT count(*)::int AS charges,sum(delta)::int AS delta FROM vsp_fruta_live_credits WHERE state='spent'")).rows[0];
+ assert.deepEqual(await spent(),{charges:1,delta:-3});
  shouldFail=true;const failed={...b,requestId:randomUUID()};
  assert.equal((await call(failed)).status,200);assert.equal((await wait(failed.requestId)).state,'failed');
  assert.deepEqual(await ledger(failed.requestId),{delta:-3,state:'released'});
+ assert.deepEqual(await spent(),{charges:1,delta:-3});
  assert.equal((await read({},'cp16_gallery')).items.length,1);
  assert.equal((await other.query('SELECT count(*)::int AS n FROM vsp_cp16_media WHERE tenant_id=$1',[scope.tenantId])).rows[0].n,1);
+});
+
+test('Frutanovelas nine-second campaign: Kimi plan, scoped gallery and replay through Express',async t=>{
+ const {pool,other}=await setup(t);
+ const express=require('express'),app=express();
+ app.use(express.json());app.locals.vspQaPool=pool;
+ const scope={tenantId:'11',brandId:'3',businessKey:'facebook:45'};
+ const saved=await renderFlyer(pool,{...scope,operation:'cp16_save',requestId:randomUUID(),name:'Oferta',url:'data:image/png;base64,AAAA'});
+ const sourceId=saved.data.item.id;
+ const env={VSP_KIMI_CREATIVE:process.env.VSP_KIMI_CREATIVE,MOONSHOT_API_KEY:process.env.MOONSHOT_API_KEY};
+ process.env.VSP_KIMI_CREATIVE='true';process.env.MOONSHOT_API_KEY='fixture';
+ t.after(()=>{for(const [k,v] of Object.entries(env))if(v===undefined)delete process.env[k];else process.env[k]=v});
+ const cp16={route:'/test',guard:[(req,res,next)=>{
+  req.vspSession={source:'comunity'};
+  req.cp16={tenantId:req.get('x-tenant')||scope.tenantId,business:{
+   key:req.get('x-business')||scope.businessKey,brandId:req.get('x-brand')||scope.brandId,
+   accounts:[],name:'Negocio de prueba'}};
+  next();
+ }]};
+ let calls=0;
+ const plan={title:'Promo',flyer:'Café',dialogue:'Prueba el café',visual:'Taza de café',facebook:'Texto FB',instagram:'Texto IG',tiktok:'Guion',calendar:'Viernes',tracking:'Comentarios'};
+ require('./campaign').mount({app,cp16,creative:(_,body)=>renderFlyer(pool,body),
+  stageFail:(res,status,stage,code)=>res.status(status).json({ok:false,code}),
+  ask:async(_,input)=>{calls++;assert.equal(JSON.parse(input).piece,'Oferta');return JSON.stringify(plan)}});
+ const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+ t.after(()=>new Promise(r=>server.close(r)));
+ const path='http://127.0.0.1:'+server.address().port+'/test/creative/campaign';
+ const send=async(body,headers={})=>(await fetch(path,{method:body?'POST':'GET',headers:{'content-type':'application/json',...headers},body:body&&JSON.stringify(body)})).json();
+ const body={goal:'Promover el café',brandId:scope.brandId,requestId:randomUUID(),sourceId};
+ const first=await send(body);assert.deepEqual(first.plan,plan);
+ assert.equal((await send(body)).videoRequest,first.videoRequest);
+ assert.equal((await send({...body,goal:'Otro'})).code,'CAMPAIGN_CONFLICT');
+ assert.equal((await send(body,{'x-business':'facebook:46'})).code,'MEDIA_NOT_FOUND');
+ assert.equal(calls,1);
+ app.locals.vspQaPool=other;
+ for(const headers of [{'x-tenant':'12'},{'x-brand':'4'},{'x-business':'facebook:46'}])
+  assert.deepEqual((await send(null,headers)).items,[]);
+ assert.equal((await send()).items[0].sourceId,sourceId);
+ assert.equal((await other.query('SELECT count(*)::int n FROM vsp_fruta_live_credits')).rows[0].n,0);
 });

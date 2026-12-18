@@ -15,7 +15,9 @@ const scope=s=>JSON.stringify([s.tenant?.id,s.active?.key,s.active?.brandId]);
 export function mountCampaign(root,s,ctx){
  const id=scope(s),key=s.active.key,tenant=String(s.tenant.id),brand=String(s.active.brandId);
  const box=document.createElement('section');
- box.className='vsp-campaign';root.prepend(box);
+ const slot=root.querySelector('[data-campaign-slot]');
+ box.className='vsp-campaign';
+ if(slot)slot.replaceChildren(box);else root.prepend(box);
  if(s.campaign?.id!==id)s.campaign={id,goal:'',open:false,auto:false,api:studioClient(tenant,brand,key)};
  const c=s.campaign;
  const current=()=>ctx.sameSession()&&scope(s)===id&&s.campaign===c;
@@ -30,8 +32,10 @@ export function mountCampaign(root,s,ctx){
  const draw=()=>{
   if(!current()||!box.isConnected)return;
   const p=c.plan,locked=c.busy?'disabled':'';
-  box.innerHTML=`<button type="button" class="vc-head" aria-expanded="${c.open}" data-c="toggle"><span><small>KIMI · ${esc(s.active.name)}</small>Campaña completa</span><span>${c.open?'−':'+'}</span></button>
-  ${c.open?`<div class="vc-body">
+  const header=slot?'':`<button type="button" class="vc-head" aria-expanded="${c.open}" data-c="toggle"><span><small>KIMI · ${esc(s.active.name)}</small>Campaña completa</span><span>${c.open?'−':'+'}</span></button>`;
+  box.innerHTML=`${header}
+  ${(slot?!slot.hidden:c.open)?`<div class="vc-body">
+  ${slot?'<strong>Campaña completa · '+esc(s.active.name)+'</strong>':''}
   <div class="vc-tools"><button data-c="history" type="button" ${locked}>Campañas guardadas</button>
   ${s.screen==='gallery'&&s.item?'<button type="button" data-c="use" '+locked+'>Usar esta pieza de Galería</button>':''}</div>
   ${c.history?`<div class="vc-history">${c.history.map((x,i)=>`<button type="button" data-c="open" data-index="${i}" ${locked}>${esc(x.plan.title)}</button>`).join('')||'Aún no hay campañas guardadas.'}</div>`:''}
@@ -183,7 +187,7 @@ export function mountCampaign(root,s,ctx){
    s.items=[item,...(s.items||[]).filter(x=>String(x.id)!==String(item.id))];s.item=item;
    c.open=false;
    if(op==='gallery'){s.studio.galleryLoaded=true;ctx.go('gallery');return}
-   if(s.pauta?.busy){c.open=true;return ctx.notice('Espera a que termine la operación en curso.')}
+   if(s.pauta?.busy||s.pauta?.saving||s.pauta?.immediateChecking){c.open=true;return ctx.notice('Espera a que termine la operación en curso.')}
    if(s.pauta&&(s.pauta.editId||s.pauta.budget||s.pauta.text)&&!confirm('¿Abrir esta pieza y sustituir los datos sin enviar del formulario de publicación o pauta?')){c.open=true;return}
    s.pauta=null;s.intent=op;s.campaignTransfer={key,brand,tenant,text,calendar:c.plan.calendar,mediaId:String(item.id)};
    ctx.go('pautar');return;
