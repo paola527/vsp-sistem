@@ -42,7 +42,7 @@ function videoControls(d,item){
   if(!job||job.creationId!==String(item.creationId||item.id))return '';
   const busy=!!d.busy;
   return `<div class="stack"><small role="status">${esc(job.state==='ready'?'Video IA de cinco segundos listo.':job.state==='failed'?'Generación no completada.':'Solicitud de video registrada; consulta el resultado sin duplicar cargos.')}</small>
-    ${job.result?media(job.result)+action('video-save','Guardar video','Save',{disabled:busy||job.saved})+action('video-regenerate','Regenerar video','RefreshCw',{disabled:busy}):
+    ${job.result?media(job.result)+(job.saved?action('gallery','Ver en Galería','Images',{disabled:busy}):action('video-save','Guardar video','Save',{disabled:busy}))+action('video-regenerate','Regenerar video','RefreshCw',{disabled:busy}):
       job.state==='failed'?action('video-regenerate','Regenerar video','RefreshCw',{disabled:busy}):action('video-resume','Consultar video','RefreshCw',{disabled:busy})}
     </div>`;
 }
@@ -133,13 +133,13 @@ function creativeChoices(d,hasCampaign){
  <div class="ev-card" tabindex="-1" aria-live="polite" ${mode?.info?'':'hidden'}>${mode?.info?`<strong>${mode.name}</strong><p>${mode.info}</p><div class="ev-actions">${actions}</div>`:''}</div>`;
 }
 function bindCreativeChoices(root,panel,d,ctx,api,s,current){
- const field=key=>document.querySelector('#work')?.querySelector(key)??root.querySelector(key);
+ const field=key=>(root.isConnected?root:root.ownerDocument.getElementById('work'))?.querySelector(key);
  const check=async()=>{
   const token=Symbol();
   d.animationCheck=token;d.canAnimate=false;d.animationNote='';
   ctx.render();
   let config;
-  try{config=await api.videoConfig()}catch{}
+  try{config=await api.videoConfig(true)}catch{}
   if(!current()||d.animationCheck!==token||d.creativeChoice!==3)return;
   d.canAnimate=config?.enabled===true&&Number.isSafeInteger(config.cost)&&config.cost>0;
   d.animationNote=d.canAnimate?config.cost+' crédito'+(config.cost===1?'':'s')+' VSP por animación completada.':config?'Animación temporalmente desactivada. No se hizo ningún cargo.':'No se pudo consultar el motor. Vuelve a intentar.';
@@ -446,19 +446,20 @@ export function bindEstudio(root,s,ctx) {
       const start=async job=>{
         try{return await api.videoStart(job)}
         catch(e){
-          if(['VIDEO_PRICE_CHANGED','VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED','INSUFFICIENT_CREDITS','VIDEO_SCOPE_FORBIDDEN','INVALID_VIDEO_SCOPE','VIDEO_JOB_NOT_FOUND'].includes(e.code)){
+          if(['FRUIT_BUSY','FRUIT_INSUFFICIENT','FRUIT_STORE_OFFLINE','FRUIT_QUOTE_REQUIRED','VIDEO_PRICE_CHANGED','VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED','INSUFFICIENT_CREDITS','VIDEO_SCOPE_FORBIDDEN','INVALID_VIDEO_SCOPE','VIDEO_JOB_NOT_FOUND'].includes(e.code)){
             job.state='failed';persist(job);
           }
           throw e;
         }
       };
       if(!job||regenerate){
-        const config=await api.videoConfig();
+        const local=!!s.active&&BigInt(creationId)>=8000000000000000n;
+        const config=await api.videoConfig(local);
         if(!current())return;
         if(config.enabled!==true||!Number.isSafeInteger(config.cost)||config.cost<1)throw Error('El motor de video IA o su tarifa todavía no están habilitados.');
         if(!confirm('Generar video IA de 5 segundos consume '+config.cost+' crédito'+(config.cost===1?'':'s')+' VSP si se completa correctamente. ¿Continuar?'))return;
         const prompt='Movimiento suave del flyer; conservar exactamente la marca, textos y logotipo.';
-        job={requestId:crypto.randomUUID(),confirmedCost:config.cost,creationId,prompt,aspectRatio:item.aspectRatio==='16:9'?'16:9':'9:16',state:'starting'};
+        job={local,requestId:crypto.randomUUID(),confirmedCost:config.cost,creationId,prompt,aspectRatio:item.aspectRatio==='16:9'?'16:9':'9:16',state:'starting'};
         persist(job);
         const started=await start(job);
         if(!same())return;
@@ -471,7 +472,9 @@ export function bindEstudio(root,s,ctx) {
       try{
         const result=await pollVideo(api,job,{alive:same});
         if(!same())return;
-        if(result){job.state='ready';job.result=result;persist(job);ctx.notice('Video IA listo para reproducir y guardar.');}
+        if(result){job.state='ready';job.result=result;job.saved=!!result.saved;
+          if(job.saved)d.galleryLoaded=false;
+          persist(job);ctx.notice(job.saved?'Video guardado en Galería.':'Video IA listo para reproducir y guardar.');}
         else {persist(job);ctx.notice('Video aún pendiente. Consulta el mismo trabajo sin volver a generar.');}
       }catch(error){if(error.terminal){job.state='failed';persist(job)}throw error}
     });
@@ -669,6 +672,7 @@ export function bindEstudio(root,s,ctx) {
           if(d.preview.imported){d.preview=null;break}
           if(!confirmRevision())return;
           {const prior=splitStyledIdea(d.preview.idea||d.prompt);d.editingPrompt=true;d.prompt=prior.idea;d.visualStyle=prior.visualStyle;}ctx.render();root.querySelector('[data-field=prompt]')?.focus();return;
+        case 'gallery': s.item=null;d.galleryLoaded=false;return ctx.go('gallery');
         case 'back': s.item=null;break;
         case 'version':
           if(s.item.creationId){

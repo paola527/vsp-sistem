@@ -38,6 +38,42 @@ async function validateMp4(data){
   return changes>=2;
  }catch{return false;}finally{await fs.rm(dir,{recursive:true,force:true});}
 }
+// The same 5-second Seedance task as the original server. Keep the source and debit in CP16.
+function flyerConfig(env=process.env){
+ const credits=require('./fruta/credits');
+ const cost=Number(env.VSP_VIDEO_CREDIT_COST);
+ const enabled=env.VSP_VIDEO_ENABLED==='true'&&env.BYTEPLUS_GENERATION_ENABLED==='true'&&
+   env.BYTEPLUS_VIDEO_ENABLED==='true'&&!!env.BYTEPLUS_API_KEY?.trim()&&credits.live(env)&&cost===credits.charge(5,true);
+ return {enabled,cost:enabled?cost:null};
+}
+async function animateFlyer(url,api=require('./byteplus'),download=fetch,wait=()=>new Promise(r=>setTimeout(r,3000))){
+ if(typeof url!=='string'||url.length>12000000||!/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(url))throw Error('INVALID_SOURCE_IMAGE');
+ const {id}=await api.startVideo(url);
+ if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,200}$/.test(id))throw Error('INVALID_VIDEO_JOB');
+ const deadline=Date.now()+360000;
+ while(Date.now()<deadline){
+  await wait();
+  const task=await api.readVideo(id);
+  if(task.id!==id)throw Error('INVALID_VIDEO_JOB');
+  if(['queued','running','pending'].includes(task.status))continue;
+  if(task.status!=='succeeded')throw Error('VIDEO_PROVIDER_FAILED');
+  const file=new URL(task.content?.video_url);
+  if(file.protocol!=='https:'||file.username||file.password||file.port||
+     !/\.(?:bytepluses\.com|bytepluscdn\.com|volces\.com)$/.test(file.hostname))throw Error('VIDEO_SOURCE_INVALID');
+  const r=await download(file,{redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(!r.ok||!r.body)throw Error('VIDEO_RESULT_UNAVAILABLE');
+  let size=0;const chunks=[];
+  for await(const chunk of r.body){
+   size+=chunk.length;
+   if(size>6000000)throw Error('OUTPUT_TOO_LARGE');
+   chunks.push(chunk);
+  }
+  const data=Buffer.concat(chunks).toString('base64');
+  if(!await validateMp4(data))throw Error('MP4_DURATION_OR_INTEGRITY_UNVERIFIED');
+  return 'data:video/mp4;base64,'+data;
+ }
+ throw Error('VIDEO_TIMEOUT');
+}
 function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,provider=omniVideo,verify=validateMp4,readConfig=config,cp16}){
  const send=(res,d)=>res.set('Cache-Control','no-store').json({ok:true,...d});
  function reject(res,r){return stageFail(res,[400,401,403,404,409,429].includes(r.status)?r.status:502,'video_authority',r.data?.code||'UPSTREAM_'+r.status);}
@@ -45,7 +81,9 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  const scoped=(req,r)=>!req.cp16||r.data?.scopeVerified===true;
  const allowed=(req,res)=>req.vspSession.source==='comunity'||(stageFail(res,403,'video','LIVE_SOURCE_REQUIRED'),false);
  for(const [prefix,guard] of [[base,[authenticate,access]],...(cp16?[[cp16.route,cp16.guard]]:[])]){
- app.get(prefix+'/creative/video/config',...guard,(req,res)=>{if(!allowed(req,res))return;const c=readConfig();return send(res,{enabled:c.enabled,cost:c.enabled?c.cost:null});});
+ app.get(prefix+'/creative/video/config',...guard,(req,res)=>{if(!allowed(req,res))return;
+  if(req.cp16&&req.query?.gallery==='render')return send(res,flyerConfig());
+  const c=readConfig();return send(res,{enabled:c.enabled,cost:c.enabled?c.cost:null});});
  app.post(prefix+'/creative/video',...guard,async(req,res)=>{
   if(!allowed(req,res))return;
   const c=readConfig();if(!c.enabled)return stageFail(res,503,'video','VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
@@ -90,6 +128,6 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  });
  }
 }
-module.exports={config,validateMp4,attachVideoRoutes};
+module.exports={config,validateMp4,attachVideoRoutes,flyerConfig,animateFlyer};
 
 

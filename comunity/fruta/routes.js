@@ -30,7 +30,14 @@ function directPrompt(script){
  const visual=String(script.metadata.visual??script.scenes[0].media_prompt).trim().slice(0,70);
  return '3D cartoon. Show only: '+(visual||'subjects in script')+'. Mexican Spanish, audible dialogue, 9 seconds. Follow: '+lines.join('\n');
 }
-async function produce({direct,omni,script,clips,summary,scope,requestId,media,run,metered}){
+async function produce({direct,omni,script,clips,summary,scope,requestId,media,run,metered,flyer}){
+ if(flyer){
+  const url=await require('../stage-video').animateFlyer(flyer.url);
+  const saved=await media({...scope,operation:'cp16_save',fruitDebit:true,requestId,
+   name:('Animación · '+flyer.name).slice(0,120),url});
+  if(saved.status!==200||!saved.data?.item?.id)throw Error('SAVE_FAILED');
+  return saved.data.item.id;
+ }
  if(omni){
   const provider=require('./omni');
   const input=directPrompt(script);
@@ -100,7 +107,20 @@ function mount({app,cp16,guard,stageFail,run=render}){
   }catch{return fail(res,503,'SAVE_FAILED')}
  });
  app.post(base,...cp16.guard,guard,async(req,res)=>{
-  const {script,clips=[],requestId,action}=req.body||{};
+  const {clips=[],requestId,action,flyerId}=req.body||{};
+  let script=req.body?.script,flyer;
+  if(flyerId!==undefined){
+   if(action!=='render'||!isLocal(flyerId)||!Array.isArray(clips)||clips.length!==1||clips[0]!==null||req.body.omni||req.body.direct||
+      !req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId)return fail(res,400,'INVALID_VIDEO_INPUT');
+   const quote=require('../stage-video').flyerConfig();
+   if(!quote.enabled)return fail(res,503,'VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
+   if(req.body.credits!==quote.cost)return fail(res,409,'VIDEO_PRICE_CHANGED');
+   const source=await app.locals.renderFlyer({...req.flyer,operation:'cp16_source',mediaId:flyerId});
+   flyer=source.data?.item;
+   if(source.status!==200||flyer?.creationId!==flyerId||flyer.type!=='image')return fail(res,403,'VIDEO_SCOPE_FORBIDDEN');
+   // Server-owned input, fixed to one five-second animation of an approved gallery flyer.
+   script={metadata:{aspect_ratio:'9:16'},scenes:[{scene:1,duration:'5s',media_prompt:flyerId,motion_prompt:'Animar flyer'}]};
+  }
   if(!['validate','render'].includes(action)||!Array.isArray(script?.scenes)||!Array.isArray(clips))return fail(res,400,'INVALID_SCRIPT');
   if(action==='render'&&(!req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId))return fail(res,403,'BUSINESS_NOT_AUTHORIZED');
   const omni=req.body.omni===true;
@@ -109,7 +129,7 @@ function mount({app,cp16,guard,stageFail,run=render}){
   if(omni&&!direct&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
   if(omni&&(!omniScript(script)||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
   const id=key(req.flyer,requestId);
-  const hash=createHash('sha256').update(JSON.stringify([script,clips,omni,direct])).digest('hex');
+  const hash=createHash('sha256').update(JSON.stringify([script,clips,omni,direct,flyerId])).digest('hex');
   if(action==='render'){
    if(typeof requestId!=='string'||!uuid.test(requestId)||clips.length!==script.scenes.length||
      clips.some(x=>x!==null&&(typeof x!=='string'||!isLocal(x))))return fail(res,400,'INVALID_CLIP');
@@ -143,7 +163,7 @@ function mount({app,cp16,guard,stageFail,run=render}){
     if(claim!==true){busy=false;return fail(res,429,'FRUIT_BUSY')}
    }catch{busy=false;return fail(res,503,'FRUIT_STORE_OFFLINE')}
   }
-  const metered=!direct&&(omni||(!credits.live()&&credits.enabled()));
+  const metered=!direct&&(!!flyer||omni||(!credits.live()&&credits.enabled()));
   if(metered){
    try{
     if(req.body.credits!==credits.charge(summary.seconds)){
@@ -156,7 +176,7 @@ function mount({app,cp16,guard,stageFail,run=render}){
   }
   const job={hash,result:{state:'processing',summary}};
   jobs.set(id,job);
-  produce({direct,omni,metered,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
+  produce({direct,omni,metered,flyer,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
    .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
    .catch(async e=>{
     if(metered)await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false)).catch(()=>{});

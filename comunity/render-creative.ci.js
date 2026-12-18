@@ -320,7 +320,7 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  for(const retry of retries){assert.equal(retry.status,200);assert.equal(retry.mediaId,saved.mediaId)}
  assert.equal(calls,1);
  assert.equal((await call(null,b.requestId,{'x-business':'facebook:94'})).status,404);
- const read=async(change={},operation='cp16_source')=>(await renderFlyer(other,{...scope,...change,operation,mediaId:saved.mediaId})).data;
+ const read=async(change={},operation='cp16_source')=>(await renderFlyer(other,{...scope,mediaId:saved.mediaId,...change,operation})).data;
  assert.equal((await read()).item.url,'data:video/mp4;base64,'+video.toString('base64'));
  assert.equal((await read({},'cp16_gallery')).items[0].id,saved.mediaId);
  for(const change of [{tenantId:'99'},{brandId:'98'},{businessKey:'facebook:94'}]){
@@ -336,6 +336,38 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
  assert.deepEqual(await spent(),{charges:1,delta:-3});
  assert.equal((await read({},'cp16_gallery')).items.length,1);
  assert.equal((await other.query('SELECT count(*)::int AS n FROM vsp_cp16_media WHERE tenant_id=$1',[scope.tenantId])).rows[0].n,1);
+ // Reuse the live ledger and the same authenticated media store for the five-second flyer.
+ const videoApi=require('./stage-video');
+ const inserted=await pool.query(`INSERT INTO vsp_cp16_media
+  (tenant_id,brand_id,business_key,request_id,input_hash,kind,idea,media_url,approved_at,saved_at)
+  VALUES($1,$2,$3,$4,'fixture','flyer','Tienda','data:image/png;base64,AAAA',now(),now()) RETURNING id::text`,
+  [scope.tenantId,scope.brandId,scope.businessKey,randomUUID()]);
+ const flyerId=inserted.rows[0].id;
+ const animation={requestId:randomUUID(),action:'render',flyerId,clips:[null],credits:2};
+ t.mock.method(videoApi,'flyerConfig',()=>({enabled:true,cost:2}));
+ let starts=0;
+ const run=videoApi.animateFlyer;
+ const testVideo=await clip(true);
+ assert.equal(await videoApi.validateMp4((await clip(false)).toString('base64')),false);
+ t.mock.method(videoApi,'animateFlyer',url=>run(url,{
+   startVideo:async source=>{assert.equal(source,'data:image/png;base64,AAAA');starts++;return {id:'job'}},
+   readVideo:async()=>({id:'job',status:'succeeded',content:{video_url:'https://media.bytepluses.com/example.mp4'}})
+  },async()=>new Response(testVideo),async()=>{}));
+ assert.equal((await call({...animation,credits:1})).code,'VIDEO_PRICE_CHANGED');
+ assert.equal((await call(animation,null,{'x-brand':'33'})).code,'VIDEO_SCOPE_FORBIDDEN');
+ assert.equal((await call({...animation,flyerId:saved.mediaId})).code,'VIDEO_SCOPE_FORBIDDEN');
+ assert.equal(starts,0);
+ assert.equal((await call(animation)).status,200);
+ const output=await wait(animation.requestId);
+ assert.equal(output.state,'saved');
+ assert.equal((await call(animation)).mediaId,output.mediaId);
+ assert.equal(starts,1);
+ assert.deepEqual(await ledger(animation.requestId),{delta:-2,state:'spent'});
+ assert.notEqual(output.mediaId,saved.mediaId);
+ assert.equal((await read({mediaId:output.mediaId,businessKey:'facebook:94'})).code,'MEDIA_NOT_FOUND');
+ assert.equal((await read({mediaId:output.mediaId})).item.url,'data:video/mp4;base64,'+testVideo.toString('base64'));
+ assert.deepEqual(await spent(),{charges:2,delta:-5});
+
 });
 
 test('Frutanovelas nine-second campaign: Kimi plan, scoped gallery and replay through Express',async t=>{
@@ -376,3 +408,11 @@ test('Frutanovelas nine-second campaign: Kimi plan, scoped gallery and replay th
  assert.equal((await send()).items[0].sourceId,sourceId);
  assert.equal((await other.query('SELECT count(*)::int n FROM vsp_fruta_live_credits')).rows[0].n,0);
 });
+
+// Encode local test frames with the same H.264 tools used in STAGE.
+async function clip(moving){
+ const frames=await Promise.all([0,80,160,240].map(tone=>require('sharp')({create:{width:96,height:96,channels:3,background:{r:tone,g:tone,b:tone}}}).png().toBuffer()));
+ const ffmpeg=require('node:path').join(require('node:path').dirname(require.resolve('@remotion/compositor-linux-x64-gnu')),'ffmpeg');
+ return require('node:child_process').execFileSync(ffmpeg,['-v','error','-f','image2pipe','-framerate','12','-c:v','png','-i','pipe:0','-c:v','libx264','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'],
+  {input:Buffer.concat(Array.from({length:60},(_,i)=>frames[moving?Math.floor(i/7)%4:0])),timeout:12000});
+}
