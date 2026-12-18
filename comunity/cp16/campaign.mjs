@@ -18,7 +18,7 @@ export function mountCampaign(root,s,ctx){
  const slot=root.querySelector('[data-campaign-slot]');
  box.className='vsp-campaign';
  if(slot)slot.replaceChildren(box);else root.prepend(box);
- if(s.campaign?.id!==id)s.campaign={id,goal:'',open:false,auto:false,api:studioClient(tenant,brand,key)};
+ if(s.campaign?.id!==id)s.campaign={id,goal:'',open:false,auto:true,api:studioClient(tenant,brand,key)};
  const c=s.campaign;
  const current=()=>ctx.sameSession()&&scope(s)===id&&s.campaign===c;
  const api=c.api;
@@ -182,7 +182,7 @@ export function mountCampaign(root,s,ctx){
     if(op==='use'){
      const {item}=await api.source(s.item.id);
      if(!current())return;
-     s.campaign={id,goal:'',open:true,api,source:item};ctx.render();return;
+     s.campaign={id,goal:'',open:true,auto:true,api,source:item};ctx.render();return;
     }
     const record=c.history[Number(button.dataset.index)];
     const restored={id,goal:record.goal,open:true,api,plan:record.plan,profile:record.profile,record};
@@ -238,6 +238,7 @@ export function mountCampaign(root,s,ctx){
    if(confirm('¿Empezar otra campaña? Tu plan seguirá guardado.')){delete s.campaign;ctx.render()}return;
   }
   if(op==='plan'&&!c.goal.trim()){box.querySelector('textarea').focus();return}
+  if(op==='plan'&&c.auto&&!confirm('Se usará el cupo de flyers y hasta 3 créditos de video. ¿Crear los materiales de la campaña?'))return;
   if(op==='image'&&!confirm('Se usará el cupo de flyers al guardar. ¿Continuar?'))return;
   if(op==='video'&&!c.sent&&!confirm('Se descontarán 3 créditos al guardar el video de Gemini Omni. ¿Continuar?'))return;
   try{
