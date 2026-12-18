@@ -193,7 +193,9 @@ app.get('/api/meta/login-url', (req, res) => {
     'pages_read_engagement',
     'pages_manage_posts',
     'ads_read',
-    'business_management'
+    'business_management',
+    'instagram_basic',
+    'instagram_content_publish'
   ].join(',');
 
   const authUrl = new URL(`https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth`);
@@ -247,7 +249,7 @@ app.get('/api/meta/callback', async (req, res) => {
     let pages = [];
     try {
       const pagesRes = await fetch(
-        `https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(userAccessToken)}`
+        `https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username}&access_token=${encodeURIComponent(userAccessToken)}`
       );
       const pagesData = await pagesRes.json();
       if (Array.isArray(pagesData?.data)) {
@@ -287,7 +289,12 @@ app.get('/api/meta/callback', async (req, res) => {
       sessionId,
       tenantId: stateInfo.tenantId,
       businessName: stateInfo.brand || (firstPage ? firstPage.name : 'Negocio Meta'),
-      page: firstPage ? { id: String(firstPage.id), name: String(firstPage.name || '') } : null,
+      page: firstPage ? {
+        id: String(firstPage.id),
+        name: String(firstPage.name || ''),
+        igAccountId: firstPage.instagram_business_account?.id ?? null,
+        igUsername: firstPage.instagram_business_account?.username ?? null
+      } : null,
       adAccountId,
       tokenTail: userAccessToken.slice(-4)
     });
