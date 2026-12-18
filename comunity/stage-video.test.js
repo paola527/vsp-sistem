@@ -57,3 +57,23 @@ test('Animar rejects an unverified business and invalid video before settlement'
  assert.equal(await status(req,{}),'MP4_DURATION_OR_INTEGRITY_UNVERIFIED');
  assert.equal(calls,1);assert.equal(settlements,0);
 });
+
+test('CP16 Seedance stays off without the live ledger and authorized five-second rate',()=>{
+ const {flyerConfig}=require('./stage-video');
+ const env={VSP_VIDEO_ENABLED:'true',VSP_VIDEO_CREDIT_COST:'2',VSP_FRUTA_LIVE_CREDITS:'true',
+  BYTEPLUS_API_KEY:'fixture',BYTEPLUS_VIDEO_ENABLED:'true',BYTEPLUS_GENERATION_ENABLED:'true'};
+ assert.deepEqual(flyerConfig(env),{enabled:true,cost:2});
+ for(const key of Object.keys(env))assert.equal(flyerConfig({...env,[key]:undefined}).enabled,false);
+ assert.equal(flyerConfig({...env,VSP_VIDEO_CREDIT_COST:'3'}).enabled,false);
+ assert.equal(flyerConfig({...env,VSP_FRUTA_TEST_CREDITS:'true'}).enabled,false);
+});
+
+test('Seedance rejects a different job, a foreign download host and unverified video',async()=>{
+ const {animateFlyer}=require('./stage-video');
+ const request=async task=>animateFlyer('data:image/png;base64,AAAA',
+  {startVideo:async()=>({id:'a'}),readVideo:async()=>task},
+  async()=>new Response('invalid'),async()=>{});
+ await assert.rejects(request({id:'b'}),/INVALID_VIDEO_JOB/);
+ await assert.rejects(request({id:'a',status:'succeeded',content:{video_url:'https://example.org/video'}}),/VIDEO_SOURCE_INVALID/);
+ await assert.rejects(request({id:'a',status:'succeeded',content:{video_url:'https://test.bytepluses.com/video'}}),/INTEGRITY_UNVERIFIED/);
+});

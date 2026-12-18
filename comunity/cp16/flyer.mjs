@@ -71,9 +71,18 @@ export function studioClient(tenant,brandId,business){
    if(!item.approved)await this.approve(item);
    return send('flyer/'+item.id+'/save',{motion:item.motion,name});
   },
-  videoConfig:()=>send('video/config'),
-  videoStart:({requestId,creationId,prompt,aspectRatio,confirmedCost})=>send('video',{requestId,creationId,prompt,aspectRatio,confirmedCost}),
-  videoState:requestId=>send('video/'+encodeURIComponent(requestId)),
+  videoConfig:local=>send('video/config'+(local&&business?'?gallery=render':'')),
+  videoStart:({requestId,creationId,prompt,aspectRatio,confirmedCost,local})=>local&&business
+   ?send('frutanovelas',{action:'render',requestId,flyerId:creationId,credits:confirmedCost,clips:[null]})
+   :send('video',{requestId,creationId,prompt,aspectRatio,confirmedCost}),
+  async videoState(requestId,local){
+   if(!local||!business)return send('video/'+encodeURIComponent(requestId));
+   const job=await this.fruitStatus(requestId);
+   if(job.state!=='saved')return job;
+   const {item}=await this.source(job.mediaId);
+   if(!item||item.id!==job.mediaId||item.type!=='video')throw Error('Consulta la Galería del negocio.');
+   return {state:'ready',id:item.id,videoUrl:item.url,saved:true};
+  },
   fruitWallet:(action,cents,live=false)=>send('frutanovelas/credits',{action,cents,live}),
   ring:()=>send('frutanovelas/ring',{}),
   fruit:body=>send('frutanovelas',body),
@@ -87,12 +96,12 @@ export function studioClient(tenant,brandId,business){
 // Existing video provider owns settlement. The caller keeps the request ID on retry.
 export async function pollVideo(api,job,{alive=()=>true,wait=()=>new Promise(r=>setTimeout(r,3000)),maxPolls=40}={}){
  for(let i=0;i<maxPolls&&alive();i++){
-  const result=await api.videoState(job.requestId);
+  const result=await api.videoState(job.requestId,job.local);
   if(!alive())return null;
   if(result.state==='ready'){
    if(!/^[1-9]\d{0,18}$/.test(String(result.id))||!/^data:video\/mp4;base64,[A-Za-z0-9+/]+={0,2}$/.test(result.videoUrl||''))
     throw Error('No se confirmó un video válido.');
-   return {id:String(result.id),url:result.videoUrl,type:'video',name:job.prompt,videoJob:true,credits:result.credits};
+   return {id:String(result.id),url:result.videoUrl,type:'video',name:job.prompt,videoJob:true,saved:result.saved===true,credits:result.credits};
   }
   if(result.state==='failed')throw Object.assign(Error('El motor no generó el video. No se guardó ningún resultado.'),{terminal:true});
   if(!['processing','starting','uncertain'].includes(result.state))throw Error('Estado del video no confirmado.');
