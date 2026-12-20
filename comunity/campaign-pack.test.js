@@ -54,3 +54,68 @@ test('extended briefs remain optional and strip unknown instructions',async()=>{
   assert.equal(plan.whatsapp,multi?'ok':undefined);assert.equal(plan.publish,undefined);
  }
 });
+
+test('same brand only, explicit inclusion and exact account binding',async()=>{
+ const {linked}=await mod(),{destination,requestId}=require('./campaign-exports');
+ const active={key:'facebook:1',managed:true,brandId:'2',accounts:[accounts[0]]};
+ const other={...active,key:'youtube:3',accounts:[accounts[2]]};
+ const options=[active,other,{...other,key:'youtube:8',brandId:'9'},{...other,key:'youtube:9',managed:false}];
+ assert.equal(linked({active,options}).length,2);
+ const cp16={business:active,context:{options}};
+ const body={campaignId:'b1573a09-464b-453d-b069-7674a19661a3',brandId:'2',privacy:'PUBLIC',destinationKey:other.key,targets:['youtube:3']};
+ assert.equal(destination(cp16,body),null);
+ assert.equal(destination(cp16,{...body,includeLinked:true}),other);
+ for(const change of [{destinationKey:'youtube:8'},{destinationKey:'youtube:9'},{targets:['youtube:4']},{brandId:'9'},{privacy:'PRIVATE_MESSAGE'}])
+  assert.equal(destination(cp16,{...body,includeLinked:true,...change}),null);
+ const slot=(key,videoRequest,k)=>requestId(['1','2',key],{id:body.campaignId,flyerRequest:'sample',videoRequest,plan:{}},k);
+ assert.equal(slot('A','v','feed'),slot('A','w','feed'));
+ assert.notEqual(slot('A','v','reel'),slot('A','w','reel'));
+ assert.notEqual(slot('A','v','feed'),slot('B','v','feed'));
+ assert.notEqual(slot('A','v','card1'),slot('A','v','card2'));
+});
+test('pack blocks a partial carousel, includes all 8 slides when saved',async()=>{
+ const {routes,imagesFor}=await mod();
+ const state={...c,plan:{...c.plan,slides:8},pack:{pieces:{...pieces}}};
+ assert.equal(imagesFor(8).length,14);
+ assert.equal(routes(accounts,state,'no')[1].body,undefined);
+ for(let i=6;i<=8;i++)state.pack.pieces['card'+i]={url:'img',saved:true,id:String(20+i)};
+ assert.equal(routes(accounts,state,'no')[1].body.cards.length,8);
+});
+test('Meta complete publication protects order, byte upload and final proof',async()=>{
+ const {publish}=require('./campaign-meta');
+ const args={config:{version:'v27.0'},grant:{pageId:'1',pageToken:'fixture'},text:'Oferta',sleep:async()=>{}};
+ const reply=body=>({ok:true,json:async()=>body});
+ const scenarios=[false,true];
+ for(const ig of scenarios){
+  const grant=ig?{...args.grant,igId:'2'}:args.grant;
+  const images=Array.from({length:5},(_,i)=>ig?'https://example.invalid/'+i+'.jpg':Buffer.from('image'+i));
+  let children=0,posts=0;
+  const result=await publish({...args,kind:'carousel',images,grant,request:async(url,init)=>{
+   assert.equal(init.redirect,'error');
+   if(url.includes('?fields=status_code'))return reply({id:url.split('/').pop().split('?')[0],status_code:'FINISHED'});
+   if(init.body.get('is_carousel_item')==='true'||init.body.get('published')==='false')return reply({id:String(++children)});
+   if(ig&&init.body.get('media_type')==='CAROUSEL'){
+    assert.equal(init.body.get('children'),'1,2,3,4,5');return reply({id:'6'});
+   }
+   if(ig)assert.equal(init.body.get('creation_id'),'6');
+   else assert.equal(JSON.parse(init.body.get('attached_media[4]')).media_fbid,'5');
+   posts++;return reply({id:ig?'8':'1_8'});
+  }});
+  assert.equal(children,5);assert.equal(posts,1);assert.equal(result.status,'published');
+  for(const kind of ['story','reel']){
+   let bytes=0;
+   const result=await publish({...args,kind,grant,movie:Buffer.from('test'),request:async(url,init)=>{
+    if(url.startsWith('https://rupload.facebook.com/')){
+     assert.equal(init.headers.file_size,'4');bytes++;return reply({success:true});
+    }
+    if(init.method==='GET')return reply({id:'9',status_code:'FINISHED',status:{publishing_phase:{status:'completed',publish_status:'published'}}});
+    if(init.body.get('upload_phase')==='start')return reply({video_id:'9'});
+    if(init.body.get('upload_phase')==='finish')return reply({success:true,post_id:'7'});
+    return reply({id:'9'});
+   }});
+   assert.equal(bytes,1);assert.equal(result.status,'published');
+  }
+ }
+ const bad=await publish({...args,kind:'reel',movie:Buffer.from('test'),request:async()=>reply({success:true})});
+ assert.notEqual(bad.status,'published');
+});
