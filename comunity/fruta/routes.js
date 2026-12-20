@@ -91,7 +91,7 @@ async function produce({direct,omni,script,clips,summary,scope,requestId,media,r
   return saved.data.item.id;
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 }
-function mount({app,cp16,guard,stageFail,run=render}){
+function mount({app,cp16,guard,stageFail,creative,run=render}){
  const base=cp16.route+'/creative/frutanovelas';
  const jobs=new Map();
  const busy=new Set();
@@ -99,7 +99,13 @@ function mount({app,cp16,guard,stageFail,run=render}){
  const key=(scope,id)=>JSON.stringify([scope.tenantId,scope.businessKey,scope.brandId,id]);
  const fail=(res,status,code)=>stageFail(res,status,'frutanovelas',code);
  const reply=(res,data)=>res.set('Cache-Control','no-store').json({ok:true,...data});
- credits.mount({app,cp16,guard,base,reply,fail});
+ const wallet=creative?(req=>async command=>{
+  const result=await creative(req,{...command,...req.flyer,operation:'cp16_video_wallet'});
+  if(result.status===402&&result.data?.code==='FRUIT_INSUFFICIENT')throw Error('FRUIT_INSUFFICIENT');
+  if(result.status!==200||!result.data?.ok)throw Error('WALLET_UNAVAILABLE');
+  return result.data;
+ }):undefined;
+ credits.mount({app,cp16,guard,base,reply,fail,wallet});
  const {canGenerate}=require('./access');
  app.post(base+'/ring',...cp16.guard,guard,async(req,res)=>{
   if(!canGenerate(req))return fail(res,403,'ADMIN_REQUIRED');
@@ -179,10 +185,15 @@ function mount({app,cp16,guard,stageFail,run=render}){
     if(req.body.credits!==credits.charge(summary.seconds)){
      busy.delete(engine);return fail(res,409,'FRUIT_QUOTE_REQUIRED');
     }
-    if(await credits.reserve(app.locals.vspQaPool,req.flyer,requestId,summary.seconds)!==true){
+    if(await credits.reserve(app.locals.vspQaPool,req.flyer,requestId,summary.seconds,wallet?.(req))!==true){
      busy.delete(engine);return fail(res,402,'FRUIT_INSUFFICIENT');
     }
-   }catch{busy.delete(engine);return fail(res,503,'FRUIT_STORE_OFFLINE')}
+   }catch(e){
+    busy.delete(engine);
+    if(e.message==='FRUIT_INSUFFICIENT')return fail(res,402,e.message);
+    if(e.message==='HOLD_CONFLICT')return fail(res,409,'FRUIT_BUSY');
+    return fail(res,503,'FRUIT_STORE_OFFLINE');
+   }
   }
   const job={hash,result:{state:'processing',summary}};
   jobs.set(id,job);
@@ -200,7 +211,10 @@ function mount({app,cp16,guard,stageFail,run=render}){
     const known=['INVALID_CLIP','CLIP_UNAVAILABLE','CLIPS_TOO_LARGE','OUTPUT_TOO_LARGE','SAVE_FAILED'];
     job.result={state:'failed',code:known.includes(e.message)?e.message:'RENDER_FAILED'};
     console.warn('[frutanovelas]',job.result.code);
-   }).finally(()=>{busy.delete(engine);setTimeout(()=>jobs.delete(id),1800000).unref()});
+   }).finally(()=>{
+    if(metered&&credits.live()&&wallet)credits.combined(app.locals.vspQaPool,req.flyer,wallet(req))
+     .catch(()=>console.warn('[VSP-VIDEO] Reconcile on next balance check'));
+    busy.delete(engine);setTimeout(()=>jobs.delete(id),1800000).unref()});
   return reply(res,job.result);
  });
  app.get(base+'/:requestId',...cp16.guard,guard,async(req,res)=>{

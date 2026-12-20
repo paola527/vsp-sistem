@@ -122,7 +122,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   const creative=async(req,payload)=>{
     const {operation,mediaId}=payload;
     const legacy=()=>call('comunity',{...payload,session:parse(req).session});
-    if(operation==='cp16_source'&&!isLocal(mediaId))return legacy();
+    if(operation==='cp16_video_wallet'||(operation==='cp16_source'&&!isLocal(mediaId)))return legacy();
     const local=await app.locals.renderFlyer(payload);
     if(local.status!==200||!['cp16_gallery','flyer_gallery'].includes(operation))return local;
     const field=operation==='cp16_gallery'?'items':'creations';

@@ -7,7 +7,7 @@ const messages={
   INSUFFICIENT_CREDITS:'No hay suficientes créditos para animar este flyer.',
   VIDEO_SCOPE_FORBIDDEN:'Elige un flyer guardado en el negocio activo.',
   VIDEO_JOB_NOT_FOUND:'No se encontró la animación de este negocio.',
-  FRUIT_INSUFFICIENT:'Créditos insuficientes. Actualiza tu saldo.',
+  FRUIT_INSUFFICIENT:'Saldo insuficiente entre video y cuenta general. Consulta los créditos del negocio antes de reintentar.',
   FRUIT_QUOTE_REQUIRED:'Consulta el saldo y confirma el costo antes de continuar.',
   FRUIT_STORE_OFFLINE:'La tienda de créditos no está disponible.',
   PAYMENT_UNCONFIRMED:'Pago sin confirmar. Consulta el saldo antes de volver a pagar.',
@@ -224,4 +224,3 @@ export function guestStudioClient(onSave,transport=fetch){
  };
 }
 const guestMessages={INVALID_BRAND_STYLE:'Revisa el logo, el color y el estilo.',INVALID_PHOTO:'No se pudo usar la foto. Elige un JPG o PNG compatible.',GUEST_QUOTA_EXHAUSTED:'Ya utilizaste tus tres generaciones. Guarda tus diseños.',GUEST_DAILY_LIMIT:'Se alcanzó el límite de prueba de hoy. Tus diseños se conservan.',IMAGE_GENERATION_FAILED:'El motor no entregó una imagen. No se descontó una generación.',GENERATION_IN_PROGRESS:'Hay una generación en curso. Actualiza la página para recuperar el resultado.',GUEST_CLAIM_RETRY:'Tus diseños siguen guardados temporalmente. Intenta confirmar de nuevo.',RETRY_NEW_REQUEST:'La generación anterior falló. Intenta de nuevo.'};
-

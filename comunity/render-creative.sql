@@ -105,3 +105,8 @@ CREATE TABLE IF NOT EXISTS vsp_cp16_planner_leases (
  token uuid NOT NULL,expires timestamptz NOT NULL,
  PRIMARY KEY(tenant_id,brand_id,business_key)
 );
+
+-- Only the general balance contribution. Stripe deposits remain scoped.
+ALTER TABLE vsp_fruta_live_credits ADD COLUMN IF NOT EXISTS general_units integer NOT NULL DEFAULT 0;
+ALTER TABLE vsp_fruta_live_credits ADD COLUMN IF NOT EXISTS general_ref uuid;
+CREATE UNIQUE INDEX IF NOT EXISTS vsp_fruta_general_ref ON vsp_fruta_live_credits(general_ref) WHERE general_ref IS NOT NULL;

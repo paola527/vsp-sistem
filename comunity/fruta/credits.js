@@ -41,7 +41,7 @@ function ledger(pool,scope,fn){
  return withTenant(pool,scope.tenantId,db=>fn(db,fields(scope)));
 }
 async function balance(db,args){
- const r=await db.query(`SELECT COALESCE(sum(delta),0)::int AS available FROM ${table()}
+ const r=await db.query(`SELECT COALESCE(sum(${live()?'delta+general_units':'delta'}),0)::int AS available FROM ${table()}
  WHERE ${where} AND (state IN ('paid','spent') OR (state='held' AND expires>now()))`,args);
  return r.rows[0].available;
 }
@@ -60,10 +60,48 @@ async function videoState(pool,scope,id){
   return {state:row.state==='held'&&row.active?'processing':'uncertain'};
  });
 }
-async function reserve(pool,scope,id,seconds){
+// Called under the existing tenant lock. A unique reference distinguishes each
+// attempt, including an interrupted cross-store reservation before local commit.
+async function reconcile(db,args,bridge){
+ const {pending,available}=await bridge({action:'read'});
+ if(!Array.isArray(pending)||!Number.isSafeInteger(available))throw Error('INVALID_BALANCE');
+ if(!pending.length)return available;
+ const {rows}=await db.query(`SELECT general_ref AS ref,state,expires>now() AS active
+  FROM vsp_fruta_live_credits WHERE ${where} AND general_ref=ANY($4::uuid[])`,[...args,pending]);
+ const results=[];
+ for(const ref of pending){
+  const row=rows.find(x=>x.ref===ref);
+  if(row?.state==='held'&&row.active)continue;
+  results.push({ref,outcome:row?.state==='spent'?'spent':'released'});
+ }
+ return results.length?(await bridge({action:'resolve',results})).available:available;
+}
+async function combined(pool,scope,bridge){
+ return ledger(pool,scope,async(db,args)=>{
+  const video=await balance(db,args);
+  const general=live()&&bridge?await reconcile(db,args,bridge):0;
+  if(!Number.isSafeInteger(general)||general<0)throw Error('INVALID_BALANCE');
+  return {video,general,available:video+general};
+ });
+}
+async function reserve(pool,scope,id,seconds,bridge){
  return ledger(pool,scope,async(db,args)=>{
   const debit=charge(seconds);
-  if(await balance(db,args)<debit)return false;
+  const video=await balance(db,args);
+  if(video<debit){
+   if(!live()||!bridge||![5,9].includes(seconds)||video<0)return false;
+   const units=debit-video;
+   if(await reconcile(db,args,bridge)<units)return false;
+   const token=randomUUID();
+   const inserted=await db.query(`INSERT INTO vsp_fruta_live_credits
+     (tenant_id,brand_id,business_key,id,delta,state,expires,general_units,general_ref)
+     VALUES($1,$2,$3,$4,$5,'held',now()+interval '10 minutes',$6,$7) ON CONFLICT DO NOTHING`,
+     [...args,id,-debit,units,token]);
+   if(!inserted.rowCount)throw Error('HOLD_CONFLICT');
+   const held=await bridge({action:'hold',requestId:id,units,token});
+   if(held.token!==token)throw Error('HOLD_UNCONFIRMED');
+   return true;
+  }
   const r=await db.query(`INSERT INTO ${table()}
    (tenant_id,brand_id,business_key,id,delta,state,expires) VALUES($1,$2,$3,$4,$5,'held',now()+interval '10 minutes')
    ON CONFLICT DO NOTHING`,[...args,id,-debit]);
@@ -117,11 +155,20 @@ async function purchase({pool,scope,action,price,stripe,quoted=price.cents}){
  }
  return {available,price:{...price,cents,units:delta},pending:true,url:s.status==='open'?safeStripeUrl(s.url):null};
 }
-function mount({app,cp16,guard,base,reply,fail}){
+function mount({app,cp16,guard,base,reply,fail,wallet}){
  app.post(base+'/credits',...cp16.guard,guard,async(req,res)=>{
   if(!enabled())return reply(res,{enabled:false});
   const action=req.body?.action;
   const price=pricing(),stripe=checkout();
+  if(action==='balance'&&live()&&wallet){
+   try{
+    const pool=app.locals.vspQaPool,scope=req.flyer;
+    const shop=price&&stripe?await purchase({pool,scope,action,price,stripe}):{price:null};
+    const totals=await combined(pool,scope,wallet(req));
+    if(!Number.isSafeInteger(totals.available))throw Error();
+    return reply(res,{enabled:true,live:true,omni:omniReady(),...shop,...totals});
+   }catch{return fail(res,503,'FRUIT_STORE_OFFLINE')}
+  }
   if(action==='balance'&&live()&&(!price||!stripe)){
    try{
     const available=await ledger(app.locals.vspQaPool,req.flyer,balance);
@@ -137,4 +184,4 @@ function mount({app,cp16,guard,base,reply,fail}){
  });
 }
 const shopReady=()=>Boolean(live()&&pricing()&&checkout());
-module.exports={shopReady,quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger,videoState};
+module.exports={combined,shopReady,quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger,videoState};

@@ -190,7 +190,7 @@ function fruitPanel(s){
   <small>Recuperar la prueba no genera otro cargo. Para un video nuevo escribe hasta 500 caracteres en 9:16, valida y elige Usar saldo de Google.</small>`:''}
   ${action('fruit-balance',f.checking?'Consultando créditos VSP…':'Consultar créditos VSP del negocio','RefreshCw',{disabled:busy})}
   <div data-wallet-status role="status" aria-live="polite">${f.checking?'Consultando…':esc(f.walletNote||'')}</div>
-  ${f.wallet?.enabled?`<strong role="status">${f.wallet.live?'VSP Animations':'Prueba'} · ${f.wallet.available} créditos disponibles · ${f.wallet.live?'1 por cada 3 s de IA vertical (3 créditos por 9 s)':'1 por cada 5 s o fracción'}</strong>
+  ${f.wallet?.enabled?`<strong role="status">${f.wallet.live?'VSP Animations':'Prueba'} · ${f.wallet.available} créditos disponibles${Number.isSafeInteger(f.wallet.general)?' ('+f.wallet.video+' de video y '+f.wallet.general+' generales compartidos)':''} · ${f.wallet.live?'1 por cada 3 s de IA vertical (3 créditos por 9 s)':'1 por cada 5 s o fracción'}</strong>
    ${f.wallet.price?action('fruit-buy',(f.wallet.pending?'Continuar':'Comprar')+' · '+f.wallet.price.units+' créditos por $'+(f.wallet.price.cents/100).toFixed(2)+(f.wallet.live?' MXN':' MXN de prueba'),'Video',{disabled:busy}):''}
    ${f.wallet.price?`<small>${f.wallet.live?'Pago real en Stripe. Los créditos son exclusivos de este negocio y marca.':'Sin cargos reales.'} Al volver de Stripe, consulta el saldo para confirmar el pago.</small>`:'<small>Compras desactivadas. Puedes usar el saldo de este negocio.</small>'}`:f.wallet?'<small>La tienda VSP está desactivada. El saldo de este negocio no está disponible.</small>':''}
   <p>Describe personajes, acciones y diálogo en hasta 500 caracteres. Con acceso a Gemini puedes solicitar 9 segundos de video vertical con sonido.</p>
@@ -441,6 +441,7 @@ export function bindEstudio(root,s,ctx) {
     if(!previous||previous.creationId!==creationId){try{previous=JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{}}
     const persist=job=>{if(same()){d.videoJob=job;try{sessionStorage.setItem(storageKey,JSON.stringify({...job,result:undefined}))}catch{}}};
     if(previous?.creationId!==creationId)previous=null;
+    if(previous?.state==='failed')regenerate=true;
     if(regenerate&&previous&&!['failed','ready'].includes(previous.state))return ctx.notice('Consulta primero la generación pendiente.');
     return task('Procesando video IA…',async()=>{
       let job=previous;
@@ -458,7 +459,7 @@ export function bindEstudio(root,s,ctx) {
         const config=await api.videoConfig(local);
         if(!current())return;
         if(config.enabled!==true||!Number.isSafeInteger(config.cost)||config.cost<1)throw Error('El motor de video IA o su tarifa todavía no están habilitados.');
-        if(!confirm('Generar video IA de 5 segundos consume '+config.cost+' crédito'+(config.cost===1?'':'s')+' VSP si se completa correctamente. ¿Continuar?'))return;
+        if(!confirm('Generar video IA de 5 segundos consume '+config.cost+' crédito'+(config.cost===1?'':'s')+' VSP si se completa correctamente.'+(local?' Se reserva primero el saldo de video y después el general.':'')+' ¿Continuar?'))return;
         const prompt='Movimiento suave del flyer; conservar exactamente la marca, textos y logotipo.';
         job={local,requestId:crypto.randomUUID(),confirmedCost:config.cost,creationId,prompt,aspectRatio:item.aspectRatio==='16:9'?'16:9':'9:16',state:'starting'};
         persist(job);
@@ -477,7 +478,7 @@ export function bindEstudio(root,s,ctx) {
           if(job.saved)d.galleryLoaded=false;
           persist(job);ctx.notice(job.saved?'Video guardado en Galería.':'Video IA listo para reproducir y guardar.');}
         else {persist(job);ctx.notice('Video aún pendiente. Consulta el mismo trabajo sin volver a generar.');}
-      }catch(error){if(error.terminal){job.state='failed';persist(job)}throw error}
+      }catch(error){if(error.terminal||error.code==='FRUIT_JOB_NOT_FOUND'){job.state='failed';persist(job)}throw error}
     });
   };
   const display=item=>{
@@ -571,7 +572,7 @@ export function bindEstudio(root,s,ctx) {
       if(!omni&&!f.requestId&&f.visual?.trim())throw Error('Para usar tus personajes elige Gemini.');
       if(omni&&(f.clips.some(Boolean)||(!direct&&!f.wallet?.live)))throw Error('Para usar IA, elige Sin clip de Galería.');
       if(direct&&!confirm('Generar un video nuevo de '+f.summary.seconds+' segundos a 360p con el saldo real de Gemini API. Google puede cobrar incluso si falla el guardado. ¿Autorizar este consumo?'))return;
-      if(omni&&!direct&&!confirm('Enviar esta escena a Gemini Omni y descontar 3 créditos al guardarla en Galería. ¿Continuar?'))return;
+      if(omni&&!direct&&!confirm('Enviar esta escena a Gemini Omni y descontar 3 créditos al guardarla en Galería. Si faltan créditos de video se usará el saldo general. ¿Continuar?'))return;
       const retry=!!f.requestId;
       f.requestId??=crypto.randomUUID();
       let job;
@@ -756,4 +757,3 @@ export function bindEstudio(root,s,ctx) {
     };
   });
 }
-

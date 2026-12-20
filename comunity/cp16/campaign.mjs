@@ -241,9 +241,9 @@ export function mountCampaign(root,s,ctx){
    if(confirm('¿Empezar otra campaña? Tu plan seguirá guardado.')){delete s.campaign;ctx.render()}return;
   }
   if(op==='plan'&&!c.goal.trim()){box.querySelector('textarea').focus();return}
-  if(op==='plan'&&c.auto&&!confirm('Se usará el cupo de flyers y hasta 3 créditos de video. ¿Crear los materiales de la campaña?'))return;
+  if(op==='plan'&&c.auto&&!confirm('Se usará el cupo de flyers y hasta 3 créditos de video, usando el saldo general si hace falta. ¿Crear los materiales de la campaña?'))return;
   if(op==='image'&&!confirm('Se usará el cupo de flyers al guardar. ¿Continuar?'))return;
-  if(op==='video'&&!c.sent&&!confirm('Se descontarán 3 créditos al guardar el video de Gemini Omni. ¿Continuar?'))return;
+  if(op==='video'&&!c.sent&&!confirm('Se descontarán 3 créditos al guardar el video de Gemini Omni, usando el saldo general si hace falta. ¿Continuar?'))return;
   try{
    if(op==='resume'){
     progress('Recuperando los textos pendientes…');
@@ -270,4 +270,3 @@ export function mountCampaign(root,s,ctx){
   finally{progress('')}
  };
 }
-

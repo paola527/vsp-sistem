@@ -60,7 +60,7 @@ function mountFlyers({app,base,authenticate,access,cp16,creative,stageFail,hasBr
    });
   }
  }
- require('./fruta/routes').mount({app,cp16,guard,stageFail});
+ require('./fruta/routes').mount({app,cp16,guard,stageFail,creative});
  app.get(cp16.route+'/creative/engines',...cp16.guard,guard,async(req,res)=>{
   const {availability}=require('./campaign-planner');
   const engines=availability(app.locals.creativeModelStatus);
