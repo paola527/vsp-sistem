@@ -39,3 +39,39 @@ test('campaign transfer opens only the selected composer and resets targets',asy
   assert.equal(s.campaignTransfer,undefined);
  }
 });
+
+test('CP16 campaign recovery and partial results',async t=>{
+ const globals=['document','confirm','fetch'].map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]);
+ t.after(()=>{
+  for(const [name,descriptor] of globals){
+   if(descriptor)Object.defineProperty(globalThis,name,descriptor);
+   else delete globalThis[name];
+  }
+ });
+ const {mountCampaign}=await import('./cp16/campaign.mjs');
+ function setup(){
+  const box={isConnected:true,querySelector:()=>null};
+  global.document={createElement:()=>box};global.confirm=()=>true;
+  const s={active:{key:'k',brandId:'b'},tenant:{id:'t'},campaign:{id:JSON.stringify(['t','k','b']),api:{},goal:'Oferta',open:true,auto:true}};
+  mountCampaign({querySelector:()=>null,prepend(){}},s,{sameSession:()=>true});
+  return {s,c:s.campaign,click:c=>box.onclick({target:{closest:()=>({dataset:{c}})}})};
+ }
+ await t.test('partial plan keeps pending notice',async()=>{
+  const {click,c}=setup();
+  global.fetch=async()=>Response.json({ok:true,plan:{title:'Oferta'},missing:['flyer']});
+  await click('plan');assert.match(c.note,/pendiente/);
+ });
+ await t.test('stop before retrieving media after business change',async()=>{
+  const {click,c,s}=setup();let reads=0;
+  c.plan={visual:'pizza',dialogue:'Hola'};c.record={};c.sent='job';
+  c.api.fruitStatus=async()=>{s.active.key='other';return {state:'saved',mediaId:8}};
+  c.api.source=async()=>{reads++};
+  await click('video');assert.equal(reads,0);
+ });
+ await t.test('existing job is recovered without a new render',async()=>{
+  const {click,c}=setup();c.plan={visual:'pizza',dialogue:'Hola'};c.record={};c.sent='job';
+  c.api.fruitStatus=async()=>({state:'saved',mediaId:8});
+  c.api.source=async()=>({item:{type:'video',id:8,url:'video.mp4'}});
+  await click('video');assert.equal(c.video,'video.mp4');assert.equal(c.sent,null);
+ });
+});
