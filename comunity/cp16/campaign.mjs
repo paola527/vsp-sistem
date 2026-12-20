@@ -4,6 +4,13 @@ import {studioClient} from './flyer.mjs';
 import {esc} from './ui.mjs';
 const labels={flyer:'Flyer publicitario',dialogue:'Animación de 9 segundos',facebook:'Facebook',instagram:'Instagram',tiktok:'Guion para TikTok',calendar:'Calendario sugerido',tracking:'Seguimiento de resultados'};
 const flows=Object.entries(labels).filter(([key])=>key!=='instagram').map(([key,label])=>[key,key==='facebook'?'Facebook e Instagram':label]);
+const extras={title:'Nombre de campaña',visual:'Escena de video',whatsapp:'WhatsApp Business',youtube:'Descripción para YouTube',telegram:'Telegram',shortScript:'Guion de YouTube Shorts'};
+const pendingLabel=key=>/^slide[2-8]$/.test(key)?'Lámina '+key.slice(5):labels[key]||extras[key]||'Texto de campaña';
+function planningNotice(engines){
+ if(engines?.kimi==='empty')return 'La API de Kimi reporta saldo disponible en cero. VSP volverá a consultar el saldo al crear el plan e intentará con Gemini si hace falta.';
+ if(['disabled','denied'].includes(engines?.kimi))return 'Kimi no está disponible para esta cuenta. La planificación depende de Gemini.';
+ return 'VSP solicita el plan primero a Kimi. Gemini puede completar lo que falte.';
+}
 const messages={PLAN_UNAVAILABLE:'Los motores no pudieron completar el plan. Tus avances se conservan.',CAMPAIGN_CONFLICT:'Actualiza las campañas guardadas para abrir la última versión.',KIMI_LIMIT:'Revisa el saldo y los límites de Kimi.',KIMI_DISABLED:'Kimi está desactivado.',PROFILE_UNAVAILABLE:'No se pudo consultar el perfil autorizado.',CAMPAIGN_BUSY:'Ya se prepara una campaña de este negocio.'};
 async function planFor(tenant,key,brandId,goal,requestId,sourceId,resume=false,slides=5){
  const response=await fetch('/api/comunity/tenants/'+encodeURIComponent(tenant)+'/cp16/creative/campaign',{
@@ -31,6 +38,8 @@ export function mountCampaign(root,s,ctx){
    partial:'respuesta parcial',disabled:'desactivado',unconfirmed:'sin confirmar',unreachable:'sin conexión'};
   const show=engines=>{
    if(!current()||!root.isConnected)return;
+   const message=box.querySelector('[data-plan-provider]');
+   if(message)message.textContent=planningNotice(engines);
    const label=k=>states[engines?.[k]]||'sin confirmar';
    const details=['Gemini · '+label('image'),'Seedance · '+label('seedance'),'Omni · '+label('omni'),
     'Kimi · '+label('kimi')+' / Gemini · '+label('planning')];
@@ -50,7 +59,7 @@ export function mountCampaign(root,s,ctx){
   }
   c.check?.then(show);
  }
- const plannerName=()=>({kimi:'Kimi',gemini:'Gemini',mixed:'Kimi y Gemini'}[c.record?.planner]||'Kimi');
+ const plannerName=()=>({kimi:'Kimi',gemini:'Gemini',mixed:'Kimi y Gemini'}[c.record?.planner]||'motor sin confirmar');
  const title=()=>c.plan.title||c.goal.slice(0,100);
  const copyKeys=()=>['facebook','instagram','tiktok'].filter(k=>c.plan[k]);
  const caption=()=>c.plan[c.copy]||c.plan[copyKeys()[0]]||'';
@@ -76,14 +85,17 @@ export function mountCampaign(root,s,ctx){
   ${c.source?'<strong>Pieza elegida · '+esc(c.source.name)+'</strong>':''}
   ${!p?`<section aria-label="Seis entregas"><strong>Una idea, seis entregas y un paquete de 20 piezas</strong><p>Revisa la muestra, valida el diseño y publica los formatos compatibles en conjunto.</p>${flows.map(([key,title],i)=>`<div><small>0${i+1} · ${title}</small></div>`).join('')}</section><label>¿Qué quieres conseguir?<textarea maxlength="700" rows="3" placeholder="Quiero vender más camarones este fin de semana" ${locked}>${esc(c.goal)}</textarea></label>
   <label>Láminas del carrusel<select data-slides ${locked}>${[5,6,7,8].map(n=>`<option value="${n}" ${c.slides===n?'selected':''}>${n} láminas · ${15+n} creaciones</option>`).join('')}</select></label>
-  <label>Estilo de campaña<select data-cstyle ${locked}><option value="">Automático</option>${flyerPresets.map(v=>`<option ${c.style===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label><p>Kimi prepara el plan con tu idea y el perfil autorizado del negocio. Si hace falta, Gemini completa la planificación. Revisa los precios antes de publicar.</p>
+  <label>Estilo de campaña<select data-cstyle ${locked}><option value="">Automático</option>${flyerPresets.map(v=>`<option ${c.style===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
+  <p data-plan-provider>${esc(planningNotice(c.engines))}</p><small>Se usa el perfil autorizado del negocio. Revisa los precios antes de publicar.</small>
   <label>Adjuntar foto de referencia<input type="file" data-product accept="image/jpeg,image/png,image/webp" ${locked}></label>
   ${c.photo?`<div class="vp-sample"><img src="${esc(c.photo)}" alt="Referencia"><button type="button" data-c="clear-photo" ${locked}>Quitar foto</button></div>`:''}
   <button type="button" data-c="sample" ${locked}>Crear muestra para el paquete</button>
   <small>Revisa el flyer antes de usar el cupo y solicitar el video. También puedes elegir el flujo directo.</small>
   <label class="vc-check"><input type="checkbox" ${c.auto?'checked':''} ${locked}>Generar también el flyer 4:5 en Galería y la animación vertical de 9 s con sonido. Usa el cupo de flyers y 3 créditos de video.</label>
   <button type="button" data-c="plan" ${locked}>${c.auto?'Crear campaña con imágenes y video':'Preparar campaña'}</button>`:
-  `<small>${c.profile?'Perfil del negocio consultado':'Sin perfil o catálogo guardado · revisa los datos'} · ${plannerName()} · ${c.record.missing?.length?'Plan parcial guardado':'Plan guardado'}</small>
+  `<strong>Planificación · ${plannerName()}</strong>
+  <small>${c.profile?'Perfil del negocio consultado':'Sin perfil o catálogo guardado · revisa los datos'} · ${c.record.missing?.length?'Plan parcial guardado':'Plan guardado'}</small>
+  ${c.record.missing?.length?'<p>Por completar · '+esc(c.record.missing.map(pendingLabel).join(', '))+'</p>':''}
   ${(c.record.missing?.length||!c.plan.slides)?'<button type="button" data-c="resume" '+locked+'>Completar textos pendientes</button>':''}
   <h3>1 · ${esc(title())}</h3><p>${esc(c.goal)}</p>
   <div class="vc-tools"><button type="button" data-c="download">Descargar plan</button><button type="button" data-c="sharePlan">Compartir plan</button>

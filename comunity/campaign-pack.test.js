@@ -136,7 +136,7 @@ test('sample waits for validation and never sends on approval, even with availab
   assert.equal(body.multi,true);
   assert.equal(body.slides,5);
   calls++;
-  return Response.json({ok:true,plan,id:'123',goal:body.goal,flyerRequest:'flyer',videoRequest:'video',missing:[]});
+  return Response.json({ok:true,plan,id:'123',goal:body.goal,flyerRequest:'flyer',videoRequest:'video',planner:'gemini',missing:['slide3','shortScript']});
  };
  global.confirm=()=>approve;
  const api={
@@ -151,11 +151,14 @@ test('sample waits for validation and never sends on approval, even with availab
   source:async id=>({item:{type:'video',url:'video',id}})
  };
  const active={key:'k',brandId:'b',name:'Demo'};
- const state={id:JSON.stringify(['t','k','b']),goal:'Oferta',photo:'photo',slides:5,open:true,api};
+ const state={id:JSON.stringify(['t','k','b']),goal:'Oferta',photo:'photo',slides:5,open:true,api,engines:{kimi:'empty'}};
  const s={active,tenant:{id:'t'},campaign:state};
  mountCampaign({querySelector:()=>null,prepend(){}},s,{sameSession:()=>true});
+ assert.match(box.innerHTML,/Kimi reporta saldo disponible en cero/);
  const click=op=>box.onclick({target:{closest:()=>({dataset:{c:op}})}});
  await click('sample');
+ assert.match(box.innerHTML,/Planificación · Gemini/);
+ assert.match(box.innerHTML,/Lámina 3, Guion de YouTube Shorts/);
  assert.equal(state.sample.id,'7');assert.equal(save,0);assert.equal(renders,0);
  await click('accept');assert.equal(save,0);assert.equal(renders,0);
  approve=true;state.art='Cambia la luz';
@@ -227,4 +230,69 @@ test('pack route verifies role, explicit approval and source before writing once
  assert.equal(replay.replayed,true);
  assert.equal(replay.item.id,saved.feed);
  assert.equal(writeCount,1);
+});
+
+test('one validated sample prepares 20 pieces, resumes without writes and groups 12 eligible deliveries',async t=>{
+ const {packPanel,batch,routes,linked}=await mod();
+ const before=global.fetch;
+ t.after(()=>{global.fetch=before});
+ const videos=new Set(['vertical','wide','animated','reel','horizontal']);
+ const saved={original:'8000000000000001',omni:'8000000000000002'},gallery=new Map();
+ const active={key:'facebook:1',brandId:'2',managed:true,accounts:accounts.slice(0,2)};
+ const options=accounts.slice(2).map(a=>({key:a.platform+':'+a.accountId,brandId:'2',managed:true,accounts:[a]}));
+ const s={tenant:{id:'1'},active,options};
+ const plan={slides:5,title:'Café',facebook:'Facebook',instagram:'Instagram',telegram:'Telegram',whatsapp:'WhatsApp',
+  youtube:'YouTube',tiktok:'TikTok',shortScript:'Shorts'};
+ const record={id:'00000000-0000-4000-8000-000000000001'};
+ let writes=0,decodes=0,reads=0;
+ global.fetch=async(url,opts)=>{
+  assert.equal(url,'/api/comunity/tenants/1/cp16/creative/campaign/'+record.id+'/pack');
+  assert.equal(opts.headers['x-cp-business'],active.key);
+  const b=JSON.parse(opts.body);
+  if(b.slot==='list')return Response.json({ok:true,saved});
+  assert.equal(b.approved,true);assert.equal(b.flyerId,saved.original);
+  assert.ok(!saved[b.slot]);
+  const video=videos.has(b.slot);
+  assert.equal(video,typeof b.image==='undefined');
+  const id=String(8000000000000003n+BigInt(writes++));
+  const item={id,url:video?'data:video/mp4;base64,AAAA':b.image,type:video?'video':'image'};
+  saved[b.slot]=id;gallery.set(id,item);
+  return Response.json({ok:true,item});
+ };
+ const source=async id=>{reads++;return {item:gallery.get(id)}};
+ const build=async restored=>{
+  const c={brandId:'2',plan,record,api:{source},flyer:{id:saved.original},image:'sample',restorePack:restored,buildPack:!restored};
+  const root={isConnected:true,querySelector:()=>({}),querySelectorAll:()=>[]};
+  const box={querySelector:sel=>sel==='[data-pack]'?root:null};
+  const finished=new Promise(resolve=>{box.onpackready=resolve});
+  packPanel(box,s,c,()=>true,()=> 'data:image/jpeg;base64,AAAA',{decode:async()=>{decodes++}});
+  await finished;
+  assert.equal(c.packing,false);
+  assert.match(root.innerHTML,/20 de 20 creaciones listas/);
+  assert.equal(writes,16);
+  return c;
+ };
+ const first=await build(false);
+ assert.equal(reads,0);assert.equal(decodes,1);
+ const reopened=await build(true);
+ assert.equal(reads,16);assert.equal(decodes,1);
+ assert.deepEqual(first.pack.pieces,reopened.pack.pieces);
+ const rows=routes(linked(s),reopened,'no');
+ let confirmations=0;
+ const sent=new Set();
+ await batch(rows,async(action,b)=>{
+  const key=b.targets[0]+'|'+b.slot;
+  if(action==='check')return ready(action,b);
+  assert.equal(confirmations,1);
+  assert.equal(b.sendConsent,true);
+  assert.equal(sent.has(key),false);sent.add(key);
+  return {mediaId:b.mediaId,targets:[{target:b.targets[0],status:'published',externalId:'fixture'}]};
+ },()=>true,eligible=>{
+  confirmations++;
+  assert.equal(new Set(eligible.map(x=>x.target)).size,4);
+  assert.equal(eligible.length,12);
+  return true;
+ },()=>{});
+ assert.equal(sent.size,12);assert.equal(confirmations,1);
+ assert.equal(rows.filter(x=>!x.body&&x.reason).length,2);
 });
