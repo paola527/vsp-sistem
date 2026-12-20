@@ -1,12 +1,14 @@
+import {packPanel} from './campaign-pack.mjs';
+import {visualStyles,styledIdea} from './design.mjs';
 import {studioClient} from './flyer.mjs';
 import {esc} from './ui.mjs';
 const labels={flyer:'Flyer publicitario',dialogue:'Animación de 9 segundos',facebook:'Facebook',instagram:'Instagram',tiktok:'Guion para TikTok',calendar:'Calendario sugerido',tracking:'Seguimiento de resultados'};
 const flows=Object.entries(labels).filter(([key])=>key!=='instagram').map(([key,label])=>[key,key==='facebook'?'Facebook e Instagram':label]);
 const messages={PLAN_UNAVAILABLE:'Los motores no pudieron completar el plan. Tus avances se conservan.',CAMPAIGN_CONFLICT:'Actualiza las campañas guardadas para abrir la última versión.',KIMI_LIMIT:'Revisa el saldo y los límites de Kimi.',KIMI_DISABLED:'Kimi está desactivado.',PROFILE_UNAVAILABLE:'No se pudo consultar el perfil autorizado.',CAMPAIGN_BUSY:'Ya se prepara una campaña de este negocio.'};
-async function planFor(tenant,key,brandId,goal,requestId,sourceId,resume=false){
+async function planFor(tenant,key,brandId,goal,requestId,sourceId,resume=false,slides=5){
  const response=await fetch('/api/comunity/tenants/'+encodeURIComponent(tenant)+'/cp16/creative/campaign',{
   method:goal?'POST':'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(90000),
-  headers:{'Content-Type':'application/json','x-cp-business':key},body:goal?JSON.stringify({brandId,goal,requestId,sourceId,resume}):undefined});
+  headers:{'Content-Type':'application/json','x-cp-business':key},body:goal?JSON.stringify({brandId,goal,requestId,sourceId,resume,multi:true,slides}):undefined});
  const data=await response.json();
  if(!response.ok||!data.ok||(goal?!data.plan:!Array.isArray(data.items)))throw Error(messages[data.code]||'No se pudo recuperar el plan. Revisa el acceso y vuelve a intentar.');
  return data;
@@ -20,6 +22,7 @@ export function mountCampaign(root,s,ctx){
  if(slot)slot.replaceChildren(box);else root.prepend(box);
  if(s.campaign?.id!==id)s.campaign={id,goal:'',open:false,auto:true,api:studioClient(tenant,brand,key)};
  const c=s.campaign;
+ c.brandId=brand;
  const current=()=>ctx.sameSession()&&scope(s)===id&&s.campaign===c;
  const api=c.api;
  // Show metadata and configuration, without inferring a successful paid generation.
@@ -72,17 +75,20 @@ export function mountCampaign(root,s,ctx){
   ${c.history?`<div class="vc-history">${c.history.map((x,i)=>`<button type="button" data-c="open" data-index="${i}" ${locked}>${esc(x.plan.title||x.goal.slice(0,100))}${x.missing?.length?' · Plan parcial':''}${x.videoState==='failed'?' · Video pendiente':''}</button>`).join('')||'Aún no hay campañas guardadas.'}</div>`:''}
   ${c.source?'<strong>Pieza elegida · '+esc(c.source.name)+'</strong>':''}
   ${!p?`<section aria-label="Seis entregas"><strong>Una idea, seis entregas</strong>${flows.map(([key,title],i)=>`<div><small>0${i+1} · ${title}</small></div>`).join('')}</section><label>¿Qué quieres conseguir?<textarea maxlength="700" rows="3" placeholder="Quiero vender más camarones este fin de semana" ${locked}>${esc(c.goal)}</textarea></label>
-  <p>Kimi prepara el plan con tu idea y el perfil autorizado del negocio. Si hace falta, Gemini completa la planificación. Revisa los precios antes de publicar.</p>
+  <label>Láminas del carrusel<select data-slides ${locked}>${[5,6,7,8].map(n=>`<option value="${n}" ${c.slides===n?'selected':''}>${n} láminas · ${15+n} creaciones</option>`).join('')}</select></label>
+  <label>Estilo de campaña<select data-cstyle ${locked}><option value="">Automático</option>${visualStyles.slice(1,7).map(v=>`<option ${c.style===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label><p>Kimi prepara el plan con tu idea y el perfil autorizado del negocio. Si hace falta, Gemini completa la planificación. Revisa los precios antes de publicar.</p>
   <label class="vc-check"><input type="checkbox" ${c.auto?'checked':''} ${locked}>Generar también el flyer 4:5 en Galería y la animación vertical de 9 s con sonido. Usa el cupo de flyers y 3 créditos de video.</label>
   <button type="button" data-c="plan" ${locked}>${c.auto?'Crear campaña con imágenes y video':'Preparar campaña'}</button>`:
   `<small>${c.profile?'Perfil del negocio consultado':'Sin perfil o catálogo guardado · revisa los datos'} · ${plannerName()} · ${c.record.missing?.length?'Plan parcial guardado':'Plan guardado'}</small>
-  ${c.record.missing?.length?'<button type="button" data-c="resume" '+locked+'>Completar textos pendientes</button>':''}
-  <h3>${esc(title())}</h3><p>${esc(c.goal)}</p>
+  ${(c.record.missing?.length||!c.plan.slides)?'<button type="button" data-c="resume" '+locked+'>Completar textos pendientes</button>':''}
+  <h3>1 · ${esc(title())}</h3><p>${esc(c.goal)}</p>
   <div class="vc-tools"><button type="button" data-c="download">Descargar plan</button><button type="button" data-c="sharePlan">Compartir plan</button>
   ${needsFlyer()&&!c.blockFlyer?`<button type="button" data-c="image" ${locked}>${c.draftId?'Guardar flyer pendiente':'Generar flyer'}</button>`:''}
   ${needsVideo()&&!c.blockVideo?`<button type="button" data-c="video" ${locked}>${c.sent?'Consultar video':'Generar video · 3 créditos'}</button>`:''}</div>`}
-  ${p?destination():''}<strong role="status">${esc(c.busy||c.note||'')}</strong>
-  ${p?`<h3>Presentaciones por red</h3><p>Descarga cada versión aquí. Destino de la campaña usa las piezas originales de Galería.</p><div class="vc-grid">${placementCards(p)}</div><h3>Materiales y plan</h3><div class="vc-grid">${flows.map(([field,title],i)=>`<article><small>0${i+1}</small><h4>${title}</h4>
+  <strong role="status">${esc(c.busy||c.note||'')}</strong>
+  ${p?`<fieldset data-pack></fieldset><fieldset data-group></fieldset>
+  <details class="vp-more"><summary>Presentaciones por red</summary><div class="vc-grid">${placementCards(p)}</div></details>
+  <details class="vp-more"><summary>Acciones individuales del original</summary>${destination()}</details><h3>Materiales y plan</h3><div class="vc-grid">${flows.map(([field,title],i)=>`<article><small>0${i+1}</small><h4>${title}</h4>
   ${field==='flyer'&&c.image?'<img alt="Flyer generado" src="'+esc(c.image)+'">':''}
   ${field==='dialogue'&&c.video?'<video controls playsinline preload="metadata" src="'+esc(c.video)+'"></video>':''}
   ${field==='facebook'?'<b>Facebook</b>':''}<p>${esc(field==='dialogue'?[p.visual,p.dialogue].filter(Boolean).join('\n')||'Pendiente':p[field]||'Pendiente')}</p>
@@ -90,11 +96,15 @@ export function mountCampaign(root,s,ctx){
   ${field==='facebook'?`<hr><b>Instagram</b><p>${esc(p.instagram||'Pendiente')}</p><button type="button" data-c="copy" data-field="instagram">Copiar</button>`:''}</article>`).join('')}</div>
   <p>Tu plan está guardado en Campañas guardadas de este negocio. No se programan ni publican contenidos automáticamente.</p>
   <button type="button" data-c="new" ${locked}>Nueva campaña</button>`:''}</div>`:''}`;
-  if(p)mountPlacements(box,c,current);
+  if(p)mountPlacements(box,c,current,s);
+  const slides=box.querySelector('[data-slides]');
+  if(slides)slides.onchange=()=>c.slides=Number(slides.value);
+  const style=box.querySelector('[data-cstyle]');
+  if(style)style.onchange=()=>c.style=style.value;
   const part=box.querySelector('[data-part]'),copy=box.querySelector('[data-copy]');
   if(part)part.onchange=()=>c.choice=part.value;
   if(copy)copy.onchange=()=>c.copy=copy.value;
-  const area=box.querySelector('textarea'),check=box.querySelector('input');
+  const area=box.querySelector('textarea'),check=box.querySelector('.vc-body > label.vc-check input');
   if(area)area.oninput=()=>{c.goal=area.value};
   if(check)check.onchange=()=>{c.auto=check.checked;box.querySelector('[data-c=plan]').textContent=c.auto?'Crear campaña con imágenes y video':'Preparar campaña'};
  };
@@ -161,6 +171,7 @@ export function mountCampaign(root,s,ctx){
  }
  box.onclick=async event=>{
   const button=event.target.closest('[data-c]');if(!button||!current())return;
+  if(c.packing||c.sending)return ctx.notice('Espera a que termine la operación de campaña.');
   const op=button.dataset.c;
   if(op==='toggle'){c.open=!c.open;c.draw();return}
   const content=field=>field==='dialogue'?[c.plan.visual,c.plan.dialogue].filter(Boolean).join('\n')||'Pendiente':c.plan[field]||'Pendiente';
@@ -189,7 +200,7 @@ export function mountCampaign(root,s,ctx){
      s.campaign={id,goal:'',open:true,auto:true,api,source:item};ctx.render();return;
     }
     const record=c.history[Number(button.dataset.index)];
-    const restored={id,goal:record.goal,open:true,api,plan:record.plan,profile:record.profile,record};
+    const restored={id,restorePack:true,goal:record.goal,open:true,api,plan:record.plan,profile:record.profile,record};
     const missing=[];
     for(const [field,value] of [['source',record.sourceId],['flyer',record.imageSaved&&record.imageId],['clip',record.videoId]]){
      if(value)try{restored[field]=(await api.source(value)).item}catch{missing.push(field)}
@@ -248,18 +259,20 @@ export function mountCampaign(root,s,ctx){
   try{
    if(op==='resume'){
     progress('Recuperando los textos pendientes…');
-    const result=await planFor(tenant,key,brand,c.goal,c.record.id,c.record.sourceId,true);
+    const result=await planFor(tenant,key,brand,c.goal,c.record.id,c.record.sourceId,true,c.plan.slides);
     if(!current())return;
     c.record=result;c.plan=result.plan;c.history=null;c.note='Avances guardados.';
     return;
    }
    if(op==='plan'){
     progress('Preparando las seis entregas…');
-    const signature=JSON.stringify([c.goal,c.source?.id]);
+    const brief=styledIdea(c.goal,c.style);
+    if(brief.length>700)throw Error('Acorta la idea para incluir el estilo dentro de los 700 caracteres.');
+    const signature=JSON.stringify([brief,c.source?.id,c.slides]);
     if(signature!==c.signature){c.signature=signature;c.requestId=crypto.randomUUID()}
-    const result=await planFor(tenant,key,brand,c.goal,c.requestId,c.source?String(c.source.id):null);
+    const result=await planFor(tenant,key,brand,brief,c.requestId,c.source?String(c.source.id):null,false,c.slides);
     if(!current())return;
-    c.record=result;c.plan=result.plan;c.profile=result.profile;c.note=result.missing?.length?'Avances guardados. Puedes completar lo pendiente.':'Plan listo para revisar.';
+    c.goal=result.goal||brief;c.record=result;c.plan=result.plan;c.profile=result.profile;c.note=result.missing?.length?'Avances guardados. Puedes completar lo pendiente.':'Plan listo para revisar.';
    }
    if(op==='image'||op==='video'||(op==='plan'&&c.auto)){
     const outcome=await media(op);
@@ -274,13 +287,14 @@ export function mountCampaign(root,s,ctx){
 
 // Adapt saved media locally. No publication, billing or remote image proxy.
 const placements=[
- ['Facebook','facebook',['Feed','Carrusel','Historia','Reel']],
- ['Instagram','instagram',['Feed','Carrusel','Historia','Reel']],
+ ['Facebook','facebook',['Feed','Cuadrado','Carrusel','Historia','Reel']],
+ ['Instagram','instagram',['Feed','Cuadrado','Carrusel','Historia','Reel']],
  ['TikTok','tiktok',['Video vertical']],
- ['YouTube','title',['Shorts']],
+ ['YouTube','youtube',['Shorts','Video horizontal']],
+ ['WhatsApp Business','whatsapp',['Historia','Estado']],
  ['Google Ads','title',['Display horizontal','Display cuadrado']]
 ];
-const sizes={'Feed':[1080,1350],'Historia':[1080,1920],'Carrusel':[1080,1080],
+const sizes={'Feed':[1080,1350],'Historia':[1080,1920],'Cuadrado':[1080,1080],'Carrusel':[1080,1350],
  'Display horizontal':[1200,628],'Display cuadrado':[1200,1200]};
 function placementCards(plan){
  return placements.map(([name,key,modes],index)=>`<article data-network="${index}">
@@ -288,7 +302,7 @@ function placementCards(plan){
   <label>Formato<select aria-label="Formato de ${name}">${modes.map(mode=>'<option>'+mode+'</option>').join('')}</select></label>
   <div data-preview></div><small role="status"></small><div class="vc-tools"></div>
   <p>${esc(key==='tiktok'?'Guion · '+(plan.tiktok||'Pendiente'):plan[key]||'Texto pendiente')}</p>
-  ${index===4?'<small>Recurso para Display. Revisa texto incrustado, logotipo, títulos, descripción y URL antes de anunciar.</small>':''}
+  ${name==='Google Ads'?'<small>Recurso para Display. Revisa texto incrustado, logotipo, títulos, descripción y URL antes de anunciar.</small>':''}
   </article>`).join('');
 }
 
@@ -313,11 +327,16 @@ function drawPlacement(source,mode,slide,plan){
   const width=source.naturalWidth*scale,height=source.naturalHeight*scale;
   g.drawImage(source,(w-width)/2,(h-height)/2,width,height);
  }else{
-  const copy=slide===1?plan.title:'Envíanos un mensaje para más información';
+  const page=mode==='Carrusel'?slide+1:plan.slides||5;
+  const copy=plan['slide'+page];
+  if(!copy)throw Error('Completa los textos del carrusel.');
   if(!copy?.trim())throw Error();
   g.fillStyle=slide===2?green:cream;
-  g.font='bold 32px sans-serif';g.fillText(slide===1?'02   /   03':'03   /   03',84,112);
+  g.font='bold 32px sans-serif';g.fillText(mode==='Carrusel'?'0'+page+'   /   0'+(plan.slides||5):plan.title?.slice(0,36)||'',84,112);
   g.fillRect(84,160,912,4);
+  const thumbWidth=Math.min(520,390*source.naturalWidth/source.naturalHeight);
+  const thumbHeight=thumbWidth*source.naturalHeight/source.naturalWidth;
+  g.drawImage(source,(w-thumbWidth)/2,h-thumbHeight-86,thumbWidth,thumbHeight);
   let lines,font;
   for(font=88;font>=32;font-=4){
    g.font='bold '+font+'px sans-serif';lines=[''];
@@ -326,20 +345,20 @@ function drawPlacement(source,mode,slide,plan){
     if(lines[last]&&g.measureText(next).width>910)lines.push(word);
     else lines[last]=next;
    }
-   if(lines.length*font*1.2<720&&lines.every(line=>g.measureText(line).width<=910))break;
+   if(lines.length*font*1.2<550&&lines.every(line=>g.measureText(line).width<=910))break;
   }
   if(font<32)throw Error();
-  lines.forEach((line,i)=>g.fillText(line,84,620+(i-(lines.length-1)/2)*font*1.2));
+  lines.forEach((line,i)=>g.fillText(line,84,510+(i-(lines.length-1)/2)*font*1.2));
  }
  return canvas;
 }
 
 function videoIssue(w,h,duration){
  if(!Number.isFinite(duration)||!w||!h||w*16!==h*9||Math.abs(duration-9)>.5)return 'Pendiente de adaptar a 9:16 y 9 s';
- if(w<720)return 'Resolución insuficiente';
+ if(w!==1080||h!==1920)return 'Adaptación pendiente a 1080 × 1920';
  return '';
 }
-function mountPlacements(box,c,current){
+function mountPlacements(box,c,current,s){
  if(!box.querySelector('[data-network]'))return;
  const previewSource=c.image?new Image():null;
  const files=new Map();
@@ -359,7 +378,7 @@ function mountPlacements(box,c,current){
  if(previewSource&&!c.busy)previewSource.decode().then(async()=>{
   for(const mode of Object.keys(sizes)){
    if(!current()||!box.isConnected||!box.contains(firstCard))return;
-   for(let i=0;i<(mode==='Carrusel'?3:1);i++){
+   for(let i=0;i<(mode==='Carrusel'?count:1);i++){
     try{jpeg(mode,i)}catch{/* Retry visibly when the format is selected. */}
    }
    await new Promise(resolve=>setTimeout(resolve,16));
@@ -367,6 +386,10 @@ function mountPlacements(box,c,current){
  }).catch(()=>{});
  const firstCard=box.querySelector('[data-network]');
  if(previewSource){previewSource.crossOrigin='anonymous';previewSource.src=c.image}
+ const count=c.plan.slides||5;
+ packPanel(box,s,c,current,jpeg,previewSource);
+ box.onpackready=null;
+ const refresh=[];box.onpackready=()=>refresh.forEach(fn=>fn());
  box.querySelectorAll('[data-network]').forEach(card=>{
   const [name]=placements[Number(card.dataset.network)];
   const select=card.querySelector('select'),view=card.querySelector('[data-preview]');
@@ -380,8 +403,9 @@ function mountPlacements(box,c,current){
    const mode=select.value,token=++version;
    const valid=()=>current()&&card.isConnected&&version===token;
    view.replaceChildren();actions.replaceChildren();status.textContent='';
-   const suffix=mode==='Carrusel'?' · '+(slide+1)+' de 3':'';
+   const suffix=mode==='Carrusel'?' · '+(slide+1)+' de '+count:'';
    if(!Object.hasOwn(sizes,mode)){
+    if(mode==='Video horizontal'&&!c.pack?.pieces?.horizontal?.url){status.textContent='Prepara la variante horizontal del paquete.';return}
     if(!c.video){status.textContent='Falta el video de campaña.';return}
     const video=document.createElement('video');
     video.controls=true;video.playsInline=true;video.preload='metadata';
@@ -389,7 +413,7 @@ function mountPlacements(box,c,current){
      if(!valid())return;
      const w=video.videoWidth,h=video.videoHeight;
      status.textContent=w+' × '+h+' · '+video.duration.toFixed(1)+' s';
-     const issue=videoIssue(w,h,video.duration);
+     const issue=mode==='Video horizontal'?videoIssue(h,w,video.duration):videoIssue(w,h,video.duration);
      if(issue){status.textContent+=' · '+issue;return}
      const a=document.createElement('a');a.textContent='Descargar '+mode;
      a.download=name+'-'+mode+'.mp4';a.href=video.src;
@@ -397,7 +421,7 @@ function mountPlacements(box,c,current){
      else status.textContent+=' · Descarga desde Galería';
     };
     video.onerror=()=>{if(valid()){actions.replaceChildren();status.textContent='No se pudo abrir el video.'}};
-    video.src=c.video;view.append(video);return;
+    video.src=mode==='Video horizontal'?c.pack?.pieces?.horizontal?.url||'':c.pack?.pieces?.reel?.url||c.video;view.append(video);return;
    }
    if(!previewSource){status.textContent='Falta el flyer de campaña.';return}
    status.textContent='Preparando imagen…';
@@ -409,13 +433,13 @@ function mountPlacements(box,c,current){
     status.textContent=sizes[mode].join(' × ')+suffix;
     view.append(img);
     if(mode==='Carrusel'){
-     button('Anterior',()=>show((slide+2)%3));
-     button('Siguiente',()=>show((slide+1)%3));
+     button('Anterior',()=>show((slide+count-1)%count));
+     button('Siguiente',()=>show((slide+1)%count));
     }
     const a=document.createElement('a');a.href=img.src;
     a.download=name+'-'+mode+'-'+(slide+1)+'.jpg';a.textContent='Descargar imagen'+suffix;actions.append(a);
    }catch{if(valid())status.textContent='No se pudo preparar el formato. Revisa el flyer y el título.'}
   }
-  select.onchange=()=>show();show();
+  select.onchange=()=>show();refresh.push(()=>show());show();
  });
 }

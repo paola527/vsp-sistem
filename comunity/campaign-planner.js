@@ -21,7 +21,7 @@ function extract(raw,fields=limits){
 }
 function decode(raw){
  const plan=extract(raw);
- if(missing(plan,multi,slides).length)throw Error('INVALID_PLAN');
+ if(missing(plan).length)throw Error('INVALID_PLAN');
  return plan;
 }
 const textKey=env=>(env.GEMINI_API_KEY||env.GOOGLE_API_KEY||'').trim();
