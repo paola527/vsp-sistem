@@ -344,15 +344,13 @@ test('Frutanovelas nine-second metered route persists locally, isolates scope an
   [scope.tenantId,scope.brandId,scope.businessKey,randomUUID()]);
  const flyerId=inserted.rows[0].id;
  const animation={requestId:randomUUID(),action:'render',flyerId,clips:[null],credits:2};
- t.mock.method(videoApi,'flyerConfig',()=>({enabled:true,cost:2}));
+ t.mock.method(videoApi,'omniFlyerConfig',()=>({enabled:true,cost:2}));
  let starts=0;
- const run=videoApi.animateFlyer;
  const testVideo=await clip(true);
  assert.equal(await videoApi.validateMp4((await clip(false)).toString('base64')),false);
- t.mock.method(videoApi,'animateFlyer',url=>run(url,{
-   startVideo:async source=>{assert.equal(source,'data:image/png;base64,AAAA');starts++;return {id:'job'}},
-   readVideo:async()=>({id:'job',status:'succeeded',content:{video_url:'https://media.bytepluses.com/example.mp4'}})
-  },async()=>new Response(testVideo),async()=>{}));
+ t.mock.method(provider,'flyer',async source=>{
+  assert.equal(source,'data:image/png;base64,AAAA');starts++;return {video:testVideo};
+ });
  assert.equal((await call({...animation,credits:1})).code,'VIDEO_PRICE_CHANGED');
  assert.equal((await call(animation,null,{'x-brand':'33'})).code,'VIDEO_SCOPE_FORBIDDEN');
  assert.equal((await call({...animation,flyerId:saved.mediaId})).code,'VIDEO_SCOPE_FORBIDDEN');
