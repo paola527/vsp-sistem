@@ -6,9 +6,29 @@ const model='gemini-omni-1.2-flash';
 async function scene(input,key=process.env.GEMINI_API_KEY,send=fetch,seconds=3){
  if(![3,6,9].includes(seconds))throw Error("OMNI_INPUT");
  if(!key||typeof input!=='string'||!input.trim()||input.length>700)throw Error('OMNI_INPUT');
+ return generate(input,key,send,seconds,'9:16');
+}
+// Flyers share the authenticated Interactions call, never the text-only scene contract.
+async function flyer(url,key=process.env.GEMINI_API_KEY,send=fetch){
+ if(!key||typeof url!=='string'||url.length>12000000)throw Error('OMNI_INPUT');
+ const match=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(url);
+ if(!match||match[2].length%4)throw Error('INVALID_SOURCE_IMAGE');
+ const image=require('sharp')(Buffer.from(match[2],'base64'),{limitInputPixels:25000000});
+ const meta=await image.metadata();
+ if(meta.format!==match[1]||!meta.width||!meta.height)throw Error('INVALID_SOURCE_IMAGE');
+ const wide=meta.width>meta.height;
+ // Fit the entire approved artwork without cropping logos or stretching prices.
+ const frame=await image.rotate().resize(wide?1280:720,wide?720:1280,{
+  fit:'contain',background:'#151515'
+ }).jpeg({quality:95}).toBuffer();
+ const input=[{type:'image',mime_type:'image/jpeg',data:frame.toString('base64')},
+  {type:'text',text:'Usa la imagen como primer fotograma. Anima suavemente el producto y la luz. Conserva la composición completa, marca, logotipo, precios y textos fijos y legibles. Sin texto nuevo, cortes ni zoom.'}];
+ return generate(input,key,send,5,wide?'16:9':'9:16',{video_config:{task:'image_to_video'}});
+}
+async function generate(input,key,send,seconds,aspect_ratio,generation_config){
  const response=await send(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(180000),
   headers:{'Content-Type':'application/json','x-goog-api-key':key},
-  body:JSON.stringify({model,input,response_format:{type:'video',duration:seconds+'s',resolution:'360p',aspect_ratio:'9:16'}})});
+  body:JSON.stringify({model,input,response_format:{type:'video',duration:seconds+'s',resolution:'360p',aspect_ratio},generation_config})});
  if(!response.ok)throw Error('OMNI_HTTP_'+response.status);
  const d=await response.json();
  if(d.status!=='completed')throw Error('OMNI_INCOMPLETE');
@@ -71,4 +91,4 @@ async function probe(pool,env=process.env,generate=scene,check=verify,id=ring){
  await pool.query('UPDATE vsp_omni_audit SET state=$2,tokens=$3,video=$4 WHERE id=$1',[id,state,tokens,video]);
  console.info('[FRUTA-OMNI]',state,'tokens',tokens,'bytes',video?.length||0);
 }
-module.exports={probe,scene,verify,id,ring};
+module.exports={probe,scene,flyer,verify,id,ring};

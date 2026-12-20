@@ -38,7 +38,19 @@ async function validateMp4(data){
   return changes>=2;
  }catch{return false;}finally{await fs.rm(dir,{recursive:true,force:true});}
 }
-// The same 5-second Seedance task as the original server. Keep the source and debit in CP16.
+function omniFlyerConfig(env=process.env){
+ const credits=require('./fruta/credits');
+ const cost=credits.charge(5,true);
+ const enabled=env.VSP_VIDEO_ENABLED==='true'&&credits.omniReady(env)&&Number(env.VSP_VIDEO_CREDIT_COST)===cost;
+ return {enabled,cost:enabled?cost:null};
+}
+async function animateOmniFlyer(url){
+ const {video}=await require('./fruta/omni').flyer(url);
+ const data=video.toString('base64');
+ if(!await validateMp4(data))throw Error('OMNI_INVALID_MP4');
+ return 'data:video/mp4;base64,'+data;
+}
+// The existing Seedance diagnostics retain their independent configuration.
 function flyerConfig(env=process.env){
  const credits=require('./fruta/credits');
  const cost=Number(env.VSP_VIDEO_CREDIT_COST);
@@ -85,7 +97,7 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  const allowed=(req,res)=>req.vspSession.source==='comunity'||(stageFail(res,403,'video','LIVE_SOURCE_REQUIRED'),false);
  for(const [prefix,guard] of [[base,[authenticate,access]],...(cp16?[[cp16.route,cp16.guard]]:[])]){
  app.get(prefix+'/creative/video/config',...guard,(req,res)=>{if(!allowed(req,res))return;
-  if(req.cp16&&req.query?.gallery==='render')return send(res,flyerConfig());
+  if(req.cp16&&req.query?.gallery==='render')return send(res,omniFlyerConfig());
   if(req.cp16&&process.env.VSP_CP16_SEEDANCE_ONLY==='true')return send(res,{enabled:false,cost:null});
   const c=readConfig();return send(res,{enabled:c.enabled,cost:c.enabled?c.cost:null});});
  app.post(prefix+'/creative/video',...guard,async(req,res)=>{
@@ -133,6 +145,4 @@ function attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,pr
  });
  }
 }
-module.exports={config,validateMp4,attachVideoRoutes,flyerConfig,animateFlyer,finishVideo};
-
-
+module.exports={omniFlyerConfig,animateOmniFlyer,config,validateMp4,attachVideoRoutes,flyerConfig,animateFlyer,finishVideo};

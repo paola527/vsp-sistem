@@ -2,6 +2,7 @@ import {splitStyledIdea} from './design.mjs';
 export {bindDesign,formatFor,kitFields,toolsRow,shareImage,stopVoice} from './design.mjs';
 const messages={
   CAMPAIGN_CONFLICT:'Actualiza la campaña guardada antes de continuar.',
+  OMNI_FLYER_FAILED:'Gemini Omni no entregó un video válido. Tu flyer sigue en Galería.',
   VIDEO_PRICE_CHANGED:'Cambió el costo de animación. Consulta la tarifa y confirma de nuevo.',
   VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED:'La animación está desactivada. Conservamos tu flyer.',
   INSUFFICIENT_CREDITS:'No hay suficientes créditos para animar este flyer.',
@@ -99,7 +100,7 @@ export function studioClient(tenant,brandId,business){
 }
 
 // Existing video provider owns settlement. The caller keeps the request ID on retry.
-export async function pollVideo(api,job,{alive=()=>true,wait=()=>new Promise(r=>setTimeout(r,3000)),maxPolls=40}={}){
+export async function pollVideo(api,job,{alive=()=>true,wait=()=>new Promise(r=>setTimeout(r,3000)),maxPolls=70}={}){
  for(let i=0;i<maxPolls&&alive();i++){
   const result=await api.videoState(job.requestId,job.local);
   if(!alive())return null;

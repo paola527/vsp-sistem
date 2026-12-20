@@ -40,7 +40,7 @@ function uncertainDelivery(error){
 }
 async function produce({direct,omni,script,clips,summary,scope,requestId,media,run,metered,flyer}){
  if(flyer){
-  const url=await require('../stage-video').animateFlyer(flyer.url);
+  const url=await require('../stage-video').animateOmniFlyer(flyer.url);
   const saved=await media({...scope,operation:'cp16_save',fruitDebit:true,requestId,
    name:('Animación · '+flyer.name).slice(0,120),url});
   if(saved.status!==200||!saved.data?.item?.id)throw Error('SAVE_FAILED');
@@ -127,7 +127,7 @@ function mount({app,cp16,guard,stageFail,creative,run=render}){
   if(flyerId!==undefined){
    if(action!=='render'||!isLocal(flyerId)||!Array.isArray(clips)||clips.length!==1||clips[0]!==null||req.body.omni||req.body.direct||
       !req.flyer.businessKey||req.flyer.tenantId!==req.cp16.tenantId)return fail(res,400,'INVALID_VIDEO_INPUT');
-   const quote=require('../stage-video').flyerConfig();
+   const quote=require('../stage-video').omniFlyerConfig();
    if(!quote.enabled)return fail(res,503,'VIDEO_PROVIDER_OR_TARIFF_NOT_ENABLED');
    if(req.body.credits!==quote.cost)return fail(res,409,'VIDEO_PRICE_CHANGED');
    const source=await app.locals.renderFlyer({...req.flyer,operation:'cp16_source',mediaId:flyerId});
@@ -144,7 +144,7 @@ function mount({app,cp16,guard,stageFail,creative,run=render}){
   if(omni&&!direct&&!credits.omniReady())return fail(res,503,'FRUIT_STORE_OFFLINE');
   if(omni&&(!omniScript(script)||clips.some(Boolean)))return fail(res,400,'INVALID_SCRIPT');
   const id=key(req.flyer,requestId);
-  const engine=flyer?'seedance':omni?'omni':'local';
+  const engine=(flyer||omni)?'omni':'local';
   const hash=createHash('sha256').update(JSON.stringify([script,clips,omni,direct,flyerId])).digest('hex');
   if(action==='render'){
    if(typeof requestId!=='string'||!uuid.test(requestId)||clips.length!==script.scenes.length||
@@ -219,8 +219,7 @@ function mount({app,cp16,guard,stageFail,creative,run=render}){
     if(/^OMNI_(HTTP_\d{3}|INCOMPLETE|INVALID_AUDIO|INVALID_MP4|FORMAT)$|^VIDEO_PROVIDER_(FAILED|HTTP_\d{3})$/.test(e.message))
      console.warn('[VSP-VIDEO]',engine,e.message);
     const known=['INVALID_CLIP','CLIP_UNAVAILABLE','CLIPS_TOO_LARGE','OUTPUT_TOO_LARGE','SAVE_FAILED'];
-    const provider=flyer&&e.providerCode==='ModelNotOpen'?'SEEDANCE_NOT_ACTIVE':
-     flyer&&e.message==='VIDEO_PROVIDER_HTTP_404'?'SEEDANCE_NOT_FOUND':null;
+    const provider=flyer&&/^OMNI_/.test(e.message)?'OMNI_FLYER_FAILED':null;
     job.result={state:'failed',code:provider||(known.includes(e.message)?e.message:'RENDER_FAILED')};
     console.warn('[frutanovelas]',job.result.code);
    }).finally(()=>{

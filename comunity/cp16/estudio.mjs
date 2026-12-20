@@ -459,7 +459,7 @@ export function bindEstudio(root,s,ctx) {
         const config=await api.videoConfig(local);
         if(!current())return;
         if(config.enabled!==true||!Number.isSafeInteger(config.cost)||config.cost<1)throw Error('El motor de video IA o su tarifa todavía no están habilitados.');
-        if(!confirm('Generar video IA de 5 segundos consume '+config.cost+' crédito'+(config.cost===1?'':'s')+' VSP si se completa correctamente.'+(local?' Se reserva primero el saldo de video y después el general.':'')+' ¿Continuar?'))return;
+        if(!confirm((local?'Generar un video con Gemini Omni':'Generar video IA')+' de 5 segundos consume '+config.cost+' crédito'+(config.cost===1?'':'s')+' VSP si se completa correctamente.'+(local?' Se reserva primero el saldo de video y después el general.':'')+' ¿Continuar?'))return;
         const prompt='Movimiento suave del flyer; conservar exactamente la marca, textos y logotipo.';
         job={local,requestId:crypto.randomUUID(),confirmedCost:config.cost,creationId,prompt,aspectRatio:item.aspectRatio==='16:9'?'16:9':'9:16',state:'starting'};
         persist(job);
