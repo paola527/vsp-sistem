@@ -136,15 +136,18 @@ export function mountCampaign(root,s,ctx){
     c.sent=c.record.videoRequest;
     job=await api.fruit({action:'render',omni:true,credits:3,script,clips:[null],requestId:c.sent});
    }
+   if(!current())return;
    progress('Gemini Omni está preparando la animación…');
    for(let i=0;i<100&&job.state==='processing'&&current();i++){
     await new Promise(resolve=>setTimeout(resolve,3000));
     if(!current())return;
     job=await api.fruitStatus(c.sent);
    }
+   if(!current())return;
    if(job.state==='failed'){c.record.videoState='failed';c.sent=null;throw Error('El motor informó un fallo. Revisa el saldo antes de reintentar.')}
    if(job.state!=='saved'||!job.mediaId)throw Error('Consulta el video en unos minutos.');
    const {item}=await api.source(job.mediaId);
+   if(!current())return;
    if(item?.type!=='video'||String(item.id)!==String(job.mediaId)||!item.url)throw Error('Consulta la Galería.');
    c.video=item.url;c.clip=item;c.sent=null;notes.push('Video en Galería.');
    if(current()&&s.studio)s.studio.galleryLoaded=false;
@@ -257,7 +260,11 @@ export function mountCampaign(root,s,ctx){
     if(!current())return;
     c.record=result;c.plan=result.plan;c.profile=result.profile;c.note=result.missing?.length?'Avances guardados. Puedes completar lo pendiente.':'Plan listo para revisar.';
    }
-   if(op==='image'||op==='video'||(op==='plan'&&c.auto))c.note=await media(op);
+   if(op==='image'||op==='video'||(op==='plan'&&c.auto)){
+    const outcome=await media(op);
+    if(!current())return;
+    c.note=op==='plan'?[c.note,outcome].filter(Boolean).join(' '):outcome;
+   }
    c.history=null;
   }catch(e){c.note=e.message}
   finally{progress('')}
