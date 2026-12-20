@@ -4,6 +4,12 @@ const fs = require('fs');
 const path = require('path');
 
 const app = express();
+const { createBotFarmModule } = require('./bot-farm-module');
+app.use(express.static(path.join(__dirname)));
+app.use(createBotFarmModule().router);
+app.get('/comunity-bot-farm.html', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'comunity-bot-farm.html'));
+});
 const PORT = Number(process.env.PORT || 4000);
 
 const META_APP_ID = String(process.env.META_APP_ID || '').trim();
