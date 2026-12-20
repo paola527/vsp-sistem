@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VSP · Módulo Granja de Bots</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --panel: #0b1224;
+      --panel2: #101a33;
+      --border: rgba(255, 255, 255, 0.22);
+      --teal: #2dd4bf;
+      --teal-dark: #0f766e;
+      --indigo: #4f46e5;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --text: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+      padding: 14px;
+    }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      gap: 14px;
+    }
+
+    .top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+
+    .title-group h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .title-group small {
+      opacity: 0.85;
+      font-size: 0.82rem;
+    }
+
+    .badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .badge-ok { background: rgba(16, 185, 129, 0.2); border-color: var(--ok); }
+    .badge-warn { background: rgba(245, 158, 11, 0.2); border-color: var(--warn); }
+    .badge-err { background: rgba(239, 68, 68, 0.2); border-color: var(--err); }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+    }
+    .metric {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .metric span { font-size: 0.76rem; opacity: 0.82; display: block; }
+    .metric strong { font-size: 1.4rem; color: var(--teal); }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 14px;
+    }
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 0.98rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    input, select, button {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-size: 0.85rem;
+      font-family: inherit;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button.primary {
+      background: #0d9488;
+      border-color: var(--teal);
+    }
+    button.indigo {
+      background: var(--indigo);
+      border-color: #818cf8;
+    }
+    button:active { transform: scale(0.98); }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 8px;
+    }
+
+    .bot-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      max-height: 410px;
+      overflow-y: auto;
+    }
+    .bot-item {
+      background: var(--panel2);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 12px;
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .bot-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .bot-meta {
+      font-size: 0.77rem;
+      opacity: 0.86;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .bot-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .logs {
+      background: #03050c;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      max-height: 240px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .log-line { word-break: break-word; }
+    .lvl-INFO { color: #93c5fd; }
+    .lvl-OK { color: #34d399; }
+    .lvl-WARN { color: #fbbf24; }
+    .lvl-ERROR { color: #f87171; }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 8px;
+    }
+    .step-item {
+      background: var(--panel2);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .step-item.done {
+      border-color: var(--ok);
+      background: rgba(16, 185, 129, 0.12);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div class="title-group">
+        <h1>🤖 Granja de Bots <span class="badge badge-warn" id="farmStatus">● Modo Demo</span></h1>
+        <small>Módulo de orquestación, monitoreo, logs y enlace directo a Render</small>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="apiBase" value="https://vsp-sistem-bridge-stage.onrender.com" style="width:240px;" aria-label="URL base del servidor" />
+        <button type="button" onclick="syncBots()">🔄 Sincronizar</button>
+        <button type="button" class="indigo" onclick="runAllActive()">⚡ Ejecutar ciclo</button>
+        <button type="button" class="primary" onclick="startAllBots()">▶ Iniciar todos</button>
+        <button type="button" onclick="pauseAllBots()">⏸ Pausar todos</button>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><span>Bots registrados</span><strong id="mTotal">0</strong></div>
+      <div class="metric"><span>Bots activos</span><strong id="mActive">0</strong></div>
+      <div class="metric"><span>Tareas ejecutadas</span><strong id="mRuns">0</strong></div>
+      <div class="metric"><span>Errores detectados</span><strong id="mErrors">0</strong></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>
+          <span>Bots de la Granja</span>
+          <small id="botsCountLabel">0 bots</small>
+        </h2>
+        <div class="form-grid">
+          <input id="botName" placeholder="Nombre (ej. Bot Monitor FB)" />
+          <select id="botPurpose">
+            <option>Atención WhatsApp</option>
+            <option>Recopilación de datos</option>
+            <option>Automatización de redes</option>
+            <option>Monitoreo / Alertas</option>
+            <option>Trading / Finanzas</option>
+          </select>
+          <select id="botStack">
+            <option>Node.js · Gemini 2.0</option>
+            <option>Python · requests</option>
+            <option>Python · Selenium</option>
+            <option>Discord.py / Telegram API</option>
+          </select>
+          <select id="botHost">
+            <option>Render · PostgreSQL</option>
+            <option>Docker · Redis + Postgres</option>
+            <option>AWS / GCP / Azure</option>
+          </select>
+          <button type="button" class="primary" onclick="addBot()">+ Registrar bot</button>
+        </div>
+        <div class="bot-list" id="botList"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Consola de Logs</span>
+          <button type="button" onclick="clearLogs()" style="padding:4px 8px;font-size:0.75rem;">Limpiar</button>
+        </h2>
+        <div class="logs" id="logsBox"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>
+        <span>Checklist de Arquitectura (9 pasos)</span>
+        <small id="stepsProgress">0 / 9 completados</small>
+      </h2>
+      <div class="steps" id="stepsGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      bots: [
+        {
+          id: 'b_wa_01',
+          name: 'Bot WhatsApp CTA (Ommi)',
+          purpose: 'Atención WhatsApp',
+          stack: 'Node.js · Gemini 2.0',
+          host: 'Render · PostgreSQL',
+          status: 'running',
+          runs: 14,
+          errors: 0,
+          security: 'OAuth / Token EAA***'
+        },
+        {
+          id: 'b_scraper_02',
+          name: 'Bot Recopilador Precios',
+          purpose: 'Recopilación de datos',
+          stack: 'Python · requests',
+          host: 'Docker · Redis + Postgres',
+          status: 'paused',
+          runs: 6,
+          errors: 0,
+          security: 'API Key en ENV'
+        }
+      ],
+      logs: [],
+      steps: [
+        { id: 1, title: '1. Definición de Propósito', done: true },
+        { id: 2, title: '2. Elección de Plataforma', done: true },
+        { id: 3, title: '3. Arquitectura de la Granja', done: true },
+        { id: 4, title: '4. Desarrollo de Bots', done: false },
+        { id: 5, title: '5. Gestión y Logs', done: true },
+        { id: 6, title: '6. Escalabilidad / Docker', done: false },
+        { id: 7, title: '7. Seguridad y Credenciales', done: false },
+        { id: 8, title: '8. Pruebas y Optimización', done: false },
+        { id: 9, title: '9. Mantenimiento continuo', done: false }
+      ]
+    };
+
+    const base = () => document.getElementById('apiBase').value.trim().replace(/\/+$/, '');
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function setConnStatus(isLive) {
+      const badge = document.getElementById('farmStatus');
+      if (isLive) {
+        badge.className = 'badge badge-ok';
+        badge.textContent = '● En vivo';
+      } else {
+        badge.className = 'badge badge-warn';
+        badge.textContent = '● Modo Demo';
+      }
+    }
+
+    function addLog(level, msg) {
+      const time = new Date().toLocaleTimeString('es-MX', { hour12: false });
+      state.logs.unshift({ time, level, msg });
+      if (state.logs.length > 60) state.logs.pop();
+      const box = document.getElementById('logsBox');
+      box.innerHTML = state.logs.map(l =>
+        `<div class="log-line"><span style="opacity:.6">[${l.time}]</span> <strong class="lvl-${l.level}">${l.level}</strong> ${escapeHtml(l.msg)}</div>`
+      ).join('');
+    }
+
+    function clearLogs() {
+      state.logs = [];
+      document.getElementById('logsBox').innerHTML = '';
+    }
+
+    function renderBots() {
+      const list = document.getElementById('botList');
+      list.innerHTML = state.bots.map(b => {
+        const stClass = b.status === 'running' ? 'badge-ok' : (b.status === 'error' ? 'badge-err' : 'badge-warn');
+        const stLabel = b.status === 'running' ? 'Activo' : (b.status === 'error' ? 'Error' : 'Pausado');
+        return `
+          <div class="bot-item">
+            <div class="bot-head">
+              <strong>${escapeHtml(b.name)}</strong>
+              <span class="badge ${stClass}">● ${stLabel}</span>
+            </div>
+            <div class="bot-meta">
+              <span>🎯 ${escapeHtml(b.purpose)}</span>
+              <span>⚙️ ${escapeHtml(b.stack)}</span>
+              <span>☁️ ${escapeHtml(b.host)}</span>
+              <span>📊 ${b.runs} ejec. / ${b.errors} err.</span>
+            </div>
+            <div class="bot-actions">
+              <button type="button" onclick="toggleBot('${escapeHtml(b.id)}')">${b.status === 'running' ? '⏸ Pausar' : '▶ Iniciar'}</button>
+              <button type="button" class="indigo" onclick="simulateRun('${escapeHtml(b.id)}')">⚡ Ejecutar tarea</button>
+              <button type="button" onclick="removeBot('${escapeHtml(b.id)}')">🗑 Quitar</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const active = state.bots.filter(b => b.status === 'running').length;
+      const runs = state.bots.reduce((s, b) => s + (b.runs || 0), 0);
+      const errors = state.bots.reduce((s, b) => s + (b.errors || 0), 0);
+      document.getElementById('mTotal').textContent = state.bots.length;
+      document.getElementById('mActive').textContent = active;
+      document.getElementById('mRuns').textContent = runs;
+      document.getElementById('mErrors').textContent = errors;
+      document.getElementById('botsCountLabel').textContent = `${state.bots.length} bots`;
+    }
+
+    function renderSteps() {
+      const grid = document.getElementById('stepsGrid');
+      grid.innerHTML = state.steps.map(s => `
+        <div class="step-item ${s.done ? 'done' : ''}" onclick="toggleStep(${s.id})">
+          <span>${s.done ? '✅' : '⬜'}</span>
+          <span>${escapeHtml(s.title)}</span>
+        </div>
+      `).join('');
+      const doneCount = state.steps.filter(s => s.done).length;
+      document.getElementById('stepsProgress').textContent = `${doneCount} / ${state.steps.length} completados`;
+    }
+
+    function toggleStep(id) {
+      const step = state.steps.find(s => s.id === id);
+      if (!step) return;
+      step.done = !step.done;
+      renderSteps();
+    }
+
+    async function syncBots() {
+      try {
+        const res = await fetch(`${base()}/api/bot-farm/bots`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data.bots)) {
+          state.bots = data.bots;
+          setConnStatus(true);
+          addLog('OK', `Sincronizado con el servidor (${state.bots.length} bots).`);
+          renderBots();
+          return;
+        }
+      } catch {
+        setConnStatus(false);
+        addLog('WARN', `Sin conexión a ${base()} (usando modo demo local).`);
+      }
+    }
+
+    async function addBot() {
+      const nameInput = document.getElementById('botName');
+      const name = nameInput.value.trim();
+      if (!name) {
+        addLog('WARN', 'Debes escribir un nombre para registrar el nuevo bot.');
+        return;
+      }
+      const bot = {
+        id: 'b_' + Date.now(),
+        name,
+        purpose: document.getElementById('botPurpose').value,
+        stack: document.getElementById('botStack').value,
+        host: document.getElementById('botHost').value,
+        status: 'paused',
+        runs: 0,
+        errors: 0,
+        security: 'Variables ENV'
+      };
+      state.bots.unshift(bot);
+      nameInput.value = '';
+      addLog('OK', `Bot "${bot.name}" registrado (${bot.stack}).`);
+      renderBots();
+      try {
+        await fetch(`${base()}/api/bot-farm/bots`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(bot)
+        });
+      } catch {}
+    }
+
+    async function toggleBot(id) {
+      const bot = state.bots.find(b => b.id === id);
+      if (!bot) return;
+      bot.status = bot.status === 'running' ? 'paused' : 'running';
+      addLog(bot.status === 'running' ? 'OK' : 'WARN', `${bot.name} → ${bot.status === 'running' ? 'INICIADO' : 'PAUSADO'}.`);
+      renderBots();
+      try {
+        await fetch(`${base()}/api/bot-farm/bots/${encodeURIComponent(id)}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: bot.status })
+        });
+      } catch {}
+    }
+
+    async function simulateRun(id) {
+      const bot = state.bots.find(b => b.id === id);
+      if (!bot) return;
+      try {
+        const res = await fetch(`${base()}/api/bot-farm/bots/${encodeURIComponent(id)}/run`, {
+          method: 'POST'
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.bot) Object.assign(bot, data.bot);
+          addLog('OK', `${bot.name}: tarea ejecutada en servidor.`);
+          renderBots();
+          return;
+        }
+      } catch {}
+
+      bot.runs += 1;
+      const failed = Math.random() < 0.12;
+      if (failed) {
+        bot.errors += 1;
+        bot.status = 'error';
+        addLog('ERROR', `${bot.name}: timeout al consultar endpoint externo (reintentar).`);
+      } else {
+        bot.status = 'running';
+        addLog('OK', `${bot.name}: tarea completada correctamente (HTTP 200).`);
+      }
+      renderBots();
+    }
+
+    function removeBot(id) {
+      const bot = state.bots.find(b => b.id === id);
+      if (!bot) return;
+      state.bots = state.bots.filter(b => b.id !== id);
+      addLog('WARN', `Bot eliminado: ${bot.name}.`);
+      renderBots();
+    }
+
+    function startAllBots() {
+      state.bots.forEach(b => { b.status = 'running'; });
+      addLog('OK', 'Todos los bots fueron iniciados.');
+      renderBots();
+    }
+
+    function pauseAllBots() {
+      state.bots.forEach(b => { b.status = 'paused'; });
+      addLog('WARN', 'Todos los bots fueron pausados.');
+      renderBots();
+    }
+
+    function runAllActive() {
+      const active = state.bots.filter(b => b.status === 'running');
+      if (!active.length) {
+        addLog('WARN', 'No hay bots activos para ejecutar ciclo.');
+        return;
+      }
+      active.forEach(b => simulateRun(b.id));
+    }
+
+    // Init
+    addLog('INFO', 'Módulo Granja de Bots inicializado.');
+    syncBots();
+    renderBots();
+    renderSteps();
+  </script>
+</body>
+</html>
