@@ -82,7 +82,7 @@ export function mountCampaign(root,s,ctx){
   ${needsFlyer()&&!c.blockFlyer?`<button type="button" data-c="image" ${locked}>${c.draftId?'Guardar flyer pendiente':'Generar flyer'}</button>`:''}
   ${needsVideo()&&!c.blockVideo?`<button type="button" data-c="video" ${locked}>${c.sent?'Consultar video':'Generar video · 3 créditos'}</button>`:''}</div>`}
   ${p?destination():''}<strong role="status">${esc(c.busy||c.note||'')}</strong>
-  ${p?`<div class="vc-grid">${flows.map(([field,title],i)=>`<article><small>0${i+1}</small><h4>${title}</h4>
+  ${p?`<h3>Presentaciones por red</h3><p>Descarga cada versión aquí. Destino de la campaña usa las piezas originales de Galería.</p><div class="vc-grid">${placementCards(p)}</div><h3>Materiales y plan</h3><div class="vc-grid">${flows.map(([field,title],i)=>`<article><small>0${i+1}</small><h4>${title}</h4>
   ${field==='flyer'&&c.image?'<img alt="Flyer generado" src="'+esc(c.image)+'">':''}
   ${field==='dialogue'&&c.video?'<video controls playsinline preload="metadata" src="'+esc(c.video)+'"></video>':''}
   ${field==='facebook'?'<b>Facebook</b>':''}<p>${esc(field==='dialogue'?[p.visual,p.dialogue].filter(Boolean).join('\n')||'Pendiente':p[field]||'Pendiente')}</p>
@@ -90,6 +90,7 @@ export function mountCampaign(root,s,ctx){
   ${field==='facebook'?`<hr><b>Instagram</b><p>${esc(p.instagram||'Pendiente')}</p><button type="button" data-c="copy" data-field="instagram">Copiar</button>`:''}</article>`).join('')}</div>
   <p>Tu plan está guardado en Campañas guardadas de este negocio. No se programan ni publican contenidos automáticamente.</p>
   <button type="button" data-c="new" ${locked}>Nueva campaña</button>`:''}</div>`:''}`;
+  if(p)mountPlacements(box,c,current);
   const part=box.querySelector('[data-part]'),copy=box.querySelector('[data-copy]');
   if(part)part.onchange=()=>c.choice=part.value;
   if(copy)copy.onchange=()=>c.copy=copy.value;
@@ -269,4 +270,152 @@ export function mountCampaign(root,s,ctx){
   }catch(e){c.note=e.message}
   finally{progress('')}
  };
+}
+
+// Adapt saved media locally. No publication, billing or remote image proxy.
+const placements=[
+ ['Facebook','facebook',['Feed','Carrusel','Historia','Reel']],
+ ['Instagram','instagram',['Feed','Carrusel','Historia','Reel']],
+ ['TikTok','tiktok',['Video vertical']],
+ ['YouTube','title',['Shorts']],
+ ['Google Ads','title',['Display horizontal','Display cuadrado']]
+];
+const sizes={'Feed':[1080,1350],'Historia':[1080,1920],'Carrusel':[1080,1080],
+ 'Display horizontal':[1200,628],'Display cuadrado':[1200,1200]};
+function placementCards(plan){
+ return placements.map(([name,key,modes],index)=>`<article data-network="${index}">
+  <h4>${name}</h4>
+  <label>Formato<select aria-label="Formato de ${name}">${modes.map(mode=>'<option>'+mode+'</option>').join('')}</select></label>
+  <div data-preview></div><small role="status"></small><div class="vc-tools"></div>
+  <p>${esc(key==='tiktok'?'Guion · '+(plan.tiktok||'Pendiente'):plan[key]||'Texto pendiente')}</p>
+  ${index===4?'<small>Recurso para Display. Revisa texto incrustado, logotipo, títulos, descripción y URL antes de anunciar.</small>':''}
+  </article>`).join('');
+}
+
+function drawPlacement(source,mode,slide,plan){
+ const [w,h]=sizes[mode],canvas=document.createElement('canvas');
+ canvas.width=w;canvas.height=h;
+ const g=canvas.getContext('2d');
+ if(!g)throw Error();
+ const green='#163e32',cream='#fbf5e8';
+ g.fillStyle=slide===2?cream:green;g.fillRect(0,0,w,h);
+ // Contain the complete original including prices, legal text and logo.
+ if(!slide){
+  const cover=Math.max(w/source.naturalWidth,h/source.naturalHeight)*1.2;
+  const bw=source.naturalWidth*cover,bh=source.naturalHeight*cover;
+  g.save();
+  if('filter' in g){
+   g.filter='blur(34px)';g.globalAlpha=.42;
+   g.drawImage(source,(w-bw)/2,(h-bh)/2,bw,bh);
+  }
+  g.restore();
+  const scale=Math.min(w/source.naturalWidth,h/source.naturalHeight);
+  const width=source.naturalWidth*scale,height=source.naturalHeight*scale;
+  g.drawImage(source,(w-width)/2,(h-height)/2,width,height);
+ }else{
+  const copy=slide===1?plan.title:'Envíanos un mensaje para más información';
+  if(!copy?.trim())throw Error();
+  g.fillStyle=slide===2?green:cream;
+  g.font='bold 32px sans-serif';g.fillText(slide===1?'02   /   03':'03   /   03',84,112);
+  g.fillRect(84,160,912,4);
+  let lines,font;
+  for(font=88;font>=32;font-=4){
+   g.font='bold '+font+'px sans-serif';lines=[''];
+   for(const word of copy.trim().split(/\s+/)){
+    const last=lines.length-1,next=(lines[last]+' '+word).trim();
+    if(lines[last]&&g.measureText(next).width>910)lines.push(word);
+    else lines[last]=next;
+   }
+   if(lines.length*font*1.2<720&&lines.every(line=>g.measureText(line).width<=910))break;
+  }
+  if(font<32)throw Error();
+  lines.forEach((line,i)=>g.fillText(line,84,620+(i-(lines.length-1)/2)*font*1.2));
+ }
+ return canvas;
+}
+
+function videoIssue(w,h,duration){
+ if(!Number.isFinite(duration)||!w||!h||w*16!==h*9||Math.abs(duration-9)>.5)return 'Pendiente de adaptar a 9:16 y 9 s';
+ if(w<720)return 'Resolución insuficiente';
+ return '';
+}
+function mountPlacements(box,c,current){
+ if(!box.querySelector('[data-network]'))return;
+ const previewSource=c.image?new Image():null;
+ const files=new Map();
+ function jpeg(mode,slide){
+  const key=mode+slide;
+  if(!files.has(key)){
+   const canvas=drawPlacement(previewSource,mode,slide,c.plan);
+   try{
+    const data=canvas.toDataURL('image/jpeg',.94);
+    if(!data.startsWith('data:image/jpeg;'))throw Error();
+    files.set(key,data);
+   }finally{canvas.width=canvas.height=0}
+  }
+  return files.get(key);
+ }
+ // Prepare all image sizes once per mounted campaign, including unseen slides.
+ if(previewSource&&!c.busy)previewSource.decode().then(async()=>{
+  for(const mode of Object.keys(sizes)){
+   if(!current()||!box.isConnected||!box.contains(firstCard))return;
+   for(let i=0;i<(mode==='Carrusel'?3:1);i++){
+    try{jpeg(mode,i)}catch{/* Retry visibly when the format is selected. */}
+   }
+   await new Promise(resolve=>setTimeout(resolve,16));
+  }
+ }).catch(()=>{});
+ const firstCard=box.querySelector('[data-network]');
+ if(previewSource){previewSource.crossOrigin='anonymous';previewSource.src=c.image}
+ box.querySelectorAll('[data-network]').forEach(card=>{
+  const [name]=placements[Number(card.dataset.network)];
+  const select=card.querySelector('select'),view=card.querySelector('[data-preview]');
+  const status=card.querySelector('small'),actions=card.querySelector('.vc-tools');
+  let version=0;
+  function button(label,action){
+   const b=document.createElement('button');b.type='button';b.textContent=label;
+   b.onclick=()=>{if(current()&&card.isConnected)action()};actions.append(b);
+  }
+  async function show(slide=0){
+   const mode=select.value,token=++version;
+   const valid=()=>current()&&card.isConnected&&version===token;
+   view.replaceChildren();actions.replaceChildren();status.textContent='';
+   const suffix=mode==='Carrusel'?' · '+(slide+1)+' de 3':'';
+   if(!Object.hasOwn(sizes,mode)){
+    if(!c.video){status.textContent='Falta el video de campaña.';return}
+    const video=document.createElement('video');
+    video.controls=true;video.playsInline=true;video.preload='metadata';
+    video.onloadedmetadata=()=>{
+     if(!valid())return;
+     const w=video.videoWidth,h=video.videoHeight;
+     status.textContent=w+' × '+h+' · '+video.duration.toFixed(1)+' s';
+     const issue=videoIssue(w,h,video.duration);
+     if(issue){status.textContent+=' · '+issue;return}
+     const a=document.createElement('a');a.textContent='Descargar '+mode;
+     a.download=name+'-'+mode+'.mp4';a.href=video.src;
+     if(/^(data:video\/mp4[;,]|blob:)/i.test(c.video)||new URL(video.src).origin===location.origin)actions.replaceChildren(a);
+     else status.textContent+=' · Descarga desde Galería';
+    };
+    video.onerror=()=>{if(valid()){actions.replaceChildren();status.textContent='No se pudo abrir el video.'}};
+    video.src=c.video;view.append(video);return;
+   }
+   if(!previewSource){status.textContent='Falta el flyer de campaña.';return}
+   status.textContent='Preparando imagen…';
+   try{
+    await previewSource.decode();
+    if(!valid())return;
+    const img=new Image();img.alt=name+' · '+mode+suffix;
+    img.src=jpeg(mode,slide);
+    status.textContent=sizes[mode].join(' × ')+suffix;
+    view.append(img);
+    if(mode==='Carrusel'){
+     button('Anterior',()=>show((slide+2)%3));
+     button('Siguiente',()=>show((slide+1)%3));
+    }
+    const a=document.createElement('a');a.href=img.src;
+    a.download=name+'-'+mode+'-'+(slide+1)+'.jpg';a.textContent='Descargar imagen'+suffix;actions.append(a);
+   }catch{if(valid())status.textContent='No se pudo preparar el formato. Revisa el flyer y el título.'}
+  }
+  select.onchange=()=>show();show();
+ });
 }
