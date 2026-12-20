@@ -187,7 +187,7 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
    const items=[];
    for(const mediaId of ids){
     const source=await call('comunity',{operation:'cp16_source',session:parse(req).session,tenantId:req.cp16.tenantId,brandId:sourceBusiness.brandId,businessKey:sourceBusiness.key,mediaId});
-    if(source.status!==200||source.data?.ok!==true||source.data.item?.id!==mediaId)return fail([403,404].includes(source.status)?source.status:503,'MEDIA_UNAVAILABLE');
+    if(source.status!==200||source.data?.ok!==true||String(source.data.item?.id)!==mediaId)return fail([403,404].includes(source.status)?source.status:503,'MEDIA_UNAVAILABLE');
     items.push(source.data.item);
    }
    const item=items[0];

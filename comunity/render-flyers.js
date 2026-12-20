@@ -124,7 +124,13 @@ async function execute(pool,b){
     (tenant_id,brand_id,business_key,request_id,input_hash,kind,idea,aspect_ratio,media_url,parent_id,revision)
     VALUES($1,$2,$3,$4,$5,'flyer',$6,$7,$8,$9,$10) RETURNING id::text`,
     [...scope,requestId,input,idea,aspectRatio,b.imageUrl,parent,revisions]);
-  if(parent)await db.query(`UPDATE vsp_cp16_media SET replaced=true WHERE ${where} AND id=$4`,[...scope,parent]);
+  if(parent){
+   await db.query(`UPDATE vsp_cp16_media SET replaced=true WHERE ${where} AND id=$4`,[...scope,parent]);
+   // A revised sample replaces its unsaved parent in this campaign only.
+   await db.query(`UPDATE vsp_cp16_campaigns SET flyer_request=$5
+     WHERE ${where} AND flyer_request=(SELECT request_id FROM vsp_cp16_media WHERE ${where} AND id=$4 AND saved_at IS NULL)`,
+    [...scope,parent,requestId]);
+  }
   return pass({id:row.id,quota,revisions,replayed:false});
  });
 }

@@ -1,4 +1,4 @@
-import {singleBrand,visualStyles,splitStyledIdea,styledIdea} from './design.mjs';
+import {singleBrand,flyerPresets,visualStyles,splitStyledIdea,styledIdea} from './design.mjs';
 import {request} from './session.mjs';
 import {studioClient,balance,confirmRevision,pollVideo,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
 import { esc, icon, networks, logo, labels } from './ui.mjs';
@@ -109,9 +109,8 @@ const creativeModes=[
  {name:'Historia para redes',label:'Imagen vertical',style:'Lifestyle natural HD',info:'Crea una imagen vertical para compartir como historia.',idea:'Historia vertical 9:16 para redes. Una mujer adulta sonriente sostiene una hamburguesa con queso en una cafetería. Deja márgenes superior e inferior libres. Sin texto.'},
  {name:'Animar flyer',label:'Movimiento · 5 s',info:'Elige un flyer guardado. Confirma el costo antes de animarlo.'},
  {name:'VSP Animations',label:'Video corto con diálogo · 9 s',info:'Inventa personajes, escribe el diálogo y valida tu guion. El video con voz requiere acceso a Gemini.'},
- {name:'Campaña completa',label:'Kimi · 6 entregas'}
+ {name:'Campaña completa',label:'20 piezas · Publicación conjunta'}
 ];
-const flyerPresets=['Publicitario moderno','Fotografía hiperrealista','Elegante y minimalista','Ilustración artística','Caricatura','Publicidad Vintage Retro'];
 function creativeChoices(d,hasCampaign){
  const modes=hasCampaign?creativeModes:creativeModes.slice(0,-1);
  const i=d.creativeChoice,mode=modes[i],locked=d.busy?'disabled':'';

@@ -119,3 +119,112 @@ test('Meta complete publication protects order, byte upload and final proof',asy
  const bad=await publish({...args,kind:'reel',movie:Buffer.from('test'),request:async()=>reply({success:true})});
  assert.notEqual(bad.status,'published');
 });
+
+test('sample waits for validation and never sends on approval, even with available video credits',async t=>{
+ const {mountCampaign}=await import('./cp16/campaign.mjs');
+ for(const key of ['document','fetch','confirm']){
+  const old=Object.getOwnPropertyDescriptor(globalThis,key);
+  t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]});
+ }
+ const box={isConnected:true,querySelector:()=>null};
+ global.document={createElement:()=>box};
+ const plan={title:'Clericots',visual:'tres copas',dialogue:'¡Vamos!',flyer:'Clericots',slides:5};
+ let calls=0,save=0,renders=0,approve=false,canSave=false;
+ global.fetch=async(url,opts)=>{
+  assert.match(url,/creative\/campaign$/);
+  const body=JSON.parse(opts.body);
+  assert.equal(body.multi,true);
+  assert.equal(body.slides,5);
+  calls++;
+  return Response.json({ok:true,plan,id:'123',goal:body.goal,flyerRequest:'flyer',videoRequest:'video',missing:[]});
+ };
+ global.confirm=()=>approve;
+ const api={
+  generate:async (idea,ratio,parent,photo)=>{assert.equal(ratio,'4:5');assert.equal(photo,'photo');return {id:parent?'8':'7',url:'image',type:'image'}},
+  save:async item=>{assert.equal(item.id,'8');if(!canSave)return {saved:false};save++;return {saved:true}},
+  fruitWallet:async()=>({omni:true,available:3,live:true,enabled:true}),
+  fruit:async b=>{
+   assert.equal(b.script.metadata.campaignStyle,true);
+   if(b.action==='validate')return {summary:{seconds:9}};
+   renders++;return {state:'saved',mediaId:'9'};
+  },
+  source:async id=>({item:{type:'video',url:'video',id}})
+ };
+ const active={key:'k',brandId:'b',name:'Demo'};
+ const state={id:JSON.stringify(['t','k','b']),goal:'Oferta',photo:'photo',slides:5,open:true,api};
+ const s={active,tenant:{id:'t'},campaign:state};
+ mountCampaign({querySelector:()=>null,prepend(){}},s,{sameSession:()=>true});
+ const click=op=>box.onclick({target:{closest:()=>({dataset:{c:op}})}});
+ await click('sample');
+ assert.equal(state.sample.id,'7');assert.equal(save,0);assert.equal(renders,0);
+ await click('accept');assert.equal(save,0);assert.equal(renders,0);
+ approve=true;state.art='Cambia la luz';
+ await click('accept');assert.match(state.note,/Regenera/);assert.equal(renders,0);
+ await click('revise');assert.equal(state.sample.id,'8');
+ await click('accept');assert.match(state.note,/pausó/);assert.equal(save,0);assert.equal(renders,0);
+ assert.equal(state.buildPack,undefined);
+ canSave=true;
+ await click('accept');
+ assert.equal(calls,1);assert.equal(save,1);assert.equal(renders,1);
+ assert.equal(state.buildPack,true);assert.equal(state.clip.id,'9');assert.equal(state.flyer.id,'8');
+});
+test('recover only saved exports from exact tenant, brand and business scope',async()=>{
+ const {inventory,requestId}=require('./campaign-exports');
+ const args=['1','2','facebook:1'];
+ const record={id:'1',flyerRequest:'f',videoRequest:'v',plan:{slides:8}};
+ const db={query:async(sql,params)=>{
+  assert.deepEqual(params.slice(0,3),args);
+  if(sql.includes('FROM vsp_cp16_campaigns'))return {rows:[record]};
+  assert.ok(sql.includes('saved_at IS NOT NULL'));
+  return {rows:[{id:'100',kind:'flyer',request_id:'f'},{id:'200',kind:'import',request_id:requestId(args,record,'card8')},
+   {id:'300',kind:'import',request_id:requestId(['1','3','facebook:1'],record,'card4')}]};
+ }};
+ const result=await inventory(db,args,'1');
+ assert.deepEqual(result.saved,{original:'100',card8:'200'});
+});
+test('quick selectors separate full-resolution formats, ads and text',async()=>{
+ const {matchesFormat,imagesFor}=await mod();
+ const slots=[...imagesFor(8).map(x=>x[2]),'reel','vertical','animated','wide','horizontal',undefined];
+ const selected=index=>slots.filter(k=>matchesFormat(index,k));
+ assert.deepEqual(selected(0),slots);
+ assert.deepEqual(selected(1),['story','end','reel','vertical','animated']);
+ assert.deepEqual(selected(2),['wide','horizontal']);
+ assert.deepEqual(selected(3),['feed',...Array.from({length:8},(_,i)=>'card'+(i+1))]);
+ assert.deepEqual(selected(4),['square']);
+ assert.deepEqual(selected(5),['landscape','display']);
+ assert.deepEqual(selected(6),[undefined]);
+});
+
+test('pack route verifies role, explicit approval and source before writing once to gallery',async()=>{
+ const {mount}=require('./campaign-exports');
+ const args=['1','2','facebook:11'];
+ const id='a0000000-0000-4000-a000-000000000001';
+ const saved={original:'8000000000000001'};
+ let writeCount=0,route,asset;
+ const app={post(path,...handlers){assert.ok(path.endsWith('/:id/pack'));route=handlers.pop()}};
+ const creative=async(req,b)=>{
+  assert.deepEqual([b.tenantId,b.brandId,b.businessKey],args);
+  if(b.operation==='cp16_source'){assert.equal(b.mediaId,saved.feed);return {status:200,data:{ok:true,item:asset}}}
+  assert.equal(b.operation,'cp16_save');assert.equal(b.requestId,'derived');
+  writeCount++;saved.feed='8000000000000002';asset={id:saved.feed,url:b.url,type:'image'};
+  return {status:200,data:{ok:true,item:asset}};
+ };
+ const store=async()=>({saved,keys:{feed:'derived',vertical:'movie'},row:{plan:{title:'Oferta',slides:5}}});
+ mount({app,cp16:{route:'/cp16',guard:[]},creative,store,stageFail:(_,status,area,code)=>({status,code})});
+ const request=(over={},role='owner')=>route({vspSession:{source:'comunity'},cp16:{tenantId:'1',tenant:{role},business:{key:args[2],brandId:'2'}},params:{id},
+  body:{slot:'feed',brandId:'2',flyerId:saved.original,approved:true,...over}},{set(){return this},json:r=>r});
+ assert.equal((await request({},'viewer')).status,403);
+ assert.equal((await request({brandId:'3'})).status,403);
+ assert.equal((await request({approved:false})).status,400);
+ assert.equal((await request({flyerId:'9'})).status,409);
+ assert.equal((await request({slot:'vertical'})).code,'SOURCE_REQUIRED');
+ assert.equal((await request({image:'https://example.invalid'})).status,400);
+ assert.equal(writeCount,0);
+ const data=await require('sharp')({create:{width:1080,height:1350,channels:3,background:'#173e30'}}).jpeg().toBuffer();
+ const image='data:image/jpeg;base64,'+data.toString('base64');
+ assert.equal((await request({image})).item.url,image);
+ const replay=await request({image});
+ assert.equal(replay.replayed,true);
+ assert.equal(replay.item.id,saved.feed);
+ assert.equal(writeCount,1);
+});

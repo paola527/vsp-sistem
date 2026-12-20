@@ -38,7 +38,8 @@ function mount({app,cp16,store,creative,stageFail}){
   const fail=(status,code)=>stageFail(res,status,'campaign',code);
   const {business,tenantId}=req.cp16;
   const {slot,brandId,image,approved}=req.body||{},id=req.params.id;
-  if(req.vspSession.source!=='comunity'||!business?.brandId||String(business.brandId)!==brandId)return fail(403,'BRAND_FORBIDDEN');
+  if(req.vspSession.source!=='comunity'||!business?.brandId||String(business.brandId)!==brandId||
+     !['owner','admin'].includes(req.cp16.tenant?.role))return fail(403,'BRAND_FORBIDDEN');
   if(!uuid.test(id)||typeof slot!=='string'||(slot!=='list'&&approved!==true))return fail(400,'INVALID_REQUEST');
   const send=body=>res.set('Cache-Control','no-store').json({ok:true,...body});
   try{
@@ -50,7 +51,7 @@ function mount({app,cp16,store,creative,stageFail}){
    const scope={tenantId,brandId,businessKey:business.key};
    const read=async mediaId=>{
     const result=await creative(req,{operation:'cp16_source',...scope,mediaId});
-    if(!result.data?.ok||result.data.item?.id!==mediaId)throw Error('MEDIA_UNAVAILABLE');
+    if(result.status!==200||!result.data?.ok||String(result.data.item?.id)!==mediaId)throw Error('MEDIA_UNAVAILABLE');
     return result.data.item;
    };
    if(saved[slot])return send({item:await read(saved[slot]),replayed:true});
@@ -66,7 +67,7 @@ function mount({app,cp16,store,creative,stageFail}){
    const label=names[slot]||'Carrusel '+slot.slice(4);
    const name=(label+' · '+String(row.plan.title||row.id)).replace(/[<>]/g,'').slice(0,100);
    const result=await creative(req,{operation:'cp16_save',mode:'import',...scope,name,url,requestId:keys[slot]});
-   if(!result.data?.ok||!result.data?.item?.id)return fail(409,'EXPORT_UNCONFIRMED');
+   if(result.status!==200||!result.data?.ok||!result.data?.item?.id)return fail(409,'EXPORT_UNCONFIRMED');
    return send({item:result.data.item});
   }catch(err){
    if(err.message==='EXPORT_BUSY')return fail(429,'EXPORT_BUSY');

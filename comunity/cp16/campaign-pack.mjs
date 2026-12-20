@@ -10,6 +10,19 @@ const movies=[
  ['Clip vertical · 5 s','vertical'],['Clip horizontal · 5 s','wide'],['Flyer animado · 5 s','animated'],
  ['VSP Animations · 9 s · Vertical','reel'],['VSP Animations · 9 s · Horizontal','horizontal']
 ];
+const formats=[
+ ['Todas las piezas','Revisa los textos, las imágenes y los videos de la campaña.'],
+ ['9:16 · 1080 × 1920','Reels, historias, TikTok, Shorts y Estados de WhatsApp.',['vertical','animated','reel','story','end']],
+ ['16:9 · 1920 × 1080','YouTube, Facebook Video y página web.',['wide','horizontal']],
+ ['4:5 · 1080 × 1350','Feed de Instagram y Facebook, carrusel y pauta estática.',['feed',...Array.from({length:8},(_,i)=>'card'+(i+1))]],
+ ['1:1 · 1080 × 1080','Feed cuadrado de Instagram y Facebook.',['square']],
+ ['Google Ads · Display','1200 × 628 y 1200 × 1200. Prepara los archivos para descargar.',['landscape','display']],
+ ['Textos y guiones','Publicaciones de Facebook, Instagram y WhatsApp. Guiones para TikTok y Shorts.',[]]
+];
+export const matchesFormat=(index,slot)=>{
+ const slots=formats[index]?.[2];
+ return !slots||(slots.length?slots.includes(slot):!slot);
+};
 const meta=[['feed','Feed','post'],['card1','Carrusel','carousel'],['animated','Historia · 5 s','story'],['reel','Reel · 9 s','reel']];
 const rules={facebook:meta,instagram:meta.map(x=>[...x]),
  youtube:[['reel','Shorts · 9 s','video'],['horizontal','Video horizontal · 9 s','video']],
@@ -209,11 +222,23 @@ export function packPanel(box,s,c,current,jpeg,source){
    ${source?'<div class="vp-sample"><img alt="Flyer para revisar" src="'+esc(c.image)+'"></div>':''}
    <button type="button" data-build ${!source||!c.flyer||c.packing||c.busy||c.sending||complete?'disabled':''}>${complete?'Paquete guardado':Object.keys(pieces).length?'Reanudar piezas pendientes':'Validar flyer y preparar paquete'}</button>
    <small role="status">${esc(pack.step||(!source?'Primero genera el flyer.':'Se reutilizan el flyer y la animación de Galería. Mantén la pantalla abierta.'))}</small>
+   <label>Selector rápido de formato<select data-format>${formats.map(([name],i)=>`<option value="${i}" ${c.format===i?'selected':''}>${name}</option>`).join('')}</select></label>
+   <small data-hint></small>
    <div class="vp-list">${items.map((x,i)=>`<details data-index="${i}">
      <summary>${x.slot==='horizontal'?'↳':String(i+1).padStart(2,'0')} · ${esc(x.name)}
       <small>${esc(x.text?'Texto listo':pack.notes[x.slot]||'Pendiente')}</small></summary>
-     <div class="vp-proof">${x.text?'<p>'+esc(x.text)+'</p>':''}</div>
+     <div class="vp-proof">${x.text?'<p>'+esc(x.text)+'</p><a download="'+esc(x.name)+'.txt" href="data:text/plain;charset=utf-8,'+encodeURIComponent(x.text)+'">Descargar texto</a>':''}</div>
     </details>`).join('')}</div>`;
+  const selector=root.querySelector('[data-format]');
+  selector.onchange=()=>{
+   c.format=Number(selector.value)||0;
+   root.querySelector('[data-hint]').textContent=formats[c.format][1];
+   root.querySelectorAll('[data-index]').forEach(el=>{
+    el.hidden=!matchesFormat(c.format,items[el.dataset.index].slot);
+    if(el.hidden)el.open=false;
+   });
+  };
+  selector.onchange();
   root.querySelectorAll('[data-index]').forEach(el=>{
    const item=items[el.dataset.index];
    if(item.text)return;
@@ -227,8 +252,8 @@ export function packPanel(box,s,c,current,jpeg,source){
  }
  async function build(recover){
   if(!alive()||c.packing||c.sending||c.busy||!source||!c.flyer)return;
-  if(!recover&&!confirm('¿Validar el diseño y guardar sus variantes en Galería? Se prepararán los formatos disponibles sin solicitar otra generación de IA. No se publicará nada.'))return;
-  c.packing=true;
+  if(!recover&&!c.buildPack&&!confirm('¿Validar el diseño y guardar sus variantes en Galería? Se prepararán los formatos disponibles sin solicitar otra generación de IA. No se publicará nada.'))return;
+  c.buildPack=false;c.packing=true;
   const step=t=>{pack.step=t;if(alive())root.querySelector('[role=status]').textContent=t};
   root.querySelector('button').disabled=true;
   try{
@@ -246,7 +271,7 @@ export function packPanel(box,s,c,current,jpeg,source){
      const image=!saved[slot]&&mode?jpeg(mode,i):undefined;
      const item=saved[slot]?(await c.api.source(saved[slot])).item:(await request(slot,image)).item;
      if(!alive())return;
-     if(saved[slot]&&item?.id!==saved[slot])throw Error('Pieza sin verificar');
+     if(saved[slot]&&String(item?.id)!==saved[slot])throw Error('Pieza sin verificar');
      accept(slot,item);
      if(s.studio)s.studio.galleryLoaded=false;
     }catch(e){pack.notes[slot]=e.message||'Pendiente'}
@@ -261,5 +286,6 @@ export function packPanel(box,s,c,current,jpeg,source){
   }
  }
  render();
+ if(c.buildPack&&source&&c.flyer&&!c.busy&&!c.packing){void build(false);return}
  if(c.restorePack&&source&&c.flyer&&!c.busy&&!c.packing){c.restorePack=false;void build(true)}
 }

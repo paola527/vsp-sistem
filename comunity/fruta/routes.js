@@ -28,6 +28,11 @@ function omniScript(script){
 function directPrompt(script){
  const lines=script.scenes.map(s=>String(s.caption||s.motion_prompt).trim());
  const visual=String(script.metadata.visual??script.scenes[0].media_prompt).trim().slice(0,70);
+ if(script.metadata?.campaignStyle===true){
+  const style=String(script.metadata.style||'').slice(0,42);
+  return ('Vertical commercial, 9 seconds. Visual style: '+style+'. Subject: '+visual+
+   '. Keep product consistent. No invented prices, no subtitles. Audible Mexican Spanish. '+lines.join(' ')).slice(0,700);
+ }
  return '3D cartoon. Show only: '+(visual||'subjects in script')+'. Mexican Spanish, audible dialogue, 9 seconds. Follow: '+lines.join('\n');
 }
 // A lost provider response is not proof of a rejected generation. Never rotate its ID.
