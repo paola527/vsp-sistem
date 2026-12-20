@@ -113,6 +113,18 @@ async function settle(db,scope,id,success){
   AND id=$4 AND state='held' AND expires>now()`,[...fields(scope),id,success?'spent':'released']);
  return result.rowCount===1;
 }
+// Only notify the account after the scoped Render transaction has committed.
+// A lost response is safe to retry because Floot only resolves a held token once.
+async function finalize(pool,scope,id,bridge){
+ if(!live()||!bridge)return;
+ const row=await ledger(pool,scope,async(db,args)=>(await db.query(
+  `SELECT general_ref AS ref,state AS outcome FROM vsp_fruta_live_credits
+   WHERE ${where} AND id=$4 AND general_ref IS NOT NULL AND state IN ('spent','released')`,
+   [...args,id])).rows[0]);
+ if(!row?.ref)return;
+ const resolve=()=>bridge({action:'resolve',results:[row]});
+ try{await resolve()}catch{await resolve()}
+}
 async function purchase({pool,scope,action,price,stripe,quoted=price.cents}){
  const read=()=>ledger(pool,scope,async(db,args)=>({
   available:await balance(db,args),
@@ -184,4 +196,4 @@ function mount({app,cp16,guard,base,reply,fail,wallet}){
  });
 }
 const shopReady=()=>Boolean(live()&&pricing()&&checkout());
-module.exports={combined,shopReady,quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger,videoState};
+module.exports={finalize,combined,shopReady,quote,live,omniReady,pricing,charge,reserve,settle,enabled,purchase,mount,ledger,videoState};

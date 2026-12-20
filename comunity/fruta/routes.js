@@ -102,7 +102,7 @@ function mount({app,cp16,guard,stageFail,creative,run=render}){
  const wallet=creative?(req=>async command=>{
   const result=await creative(req,{...command,...req.flyer,operation:'cp16_video_wallet'});
   if(result.status===402&&result.data?.code==='FRUIT_INSUFFICIENT')throw Error('FRUIT_INSUFFICIENT');
-  if(result.status!==200||!result.data?.ok)throw Error('WALLET_UNAVAILABLE');
+  if(result.status!==200||!result.data?.ok)throw Error('WALLET_UNAVAILABLE_'+result.status);
   return result.data;
  }):undefined;
  credits.mount({app,cp16,guard,base,reply,fail,wallet});
@@ -195,25 +195,35 @@ function mount({app,cp16,guard,stageFail,creative,run=render}){
     return fail(res,503,'FRUIT_STORE_OFFLINE');
    }
   }
+  const finalize=()=>credits.finalize(app.locals.vspQaPool,req.flyer,requestId,wallet?.(req)).catch(e=>{
+   console.warn('[VSP-VIDEO] reconciliation pending',/^WALLET_UNAVAILABLE_\d+$/.test(e.message)?e.message:'STORE_ERROR');
+  });
   const job={hash,result:{state:'processing',summary}};
   jobs.set(id,job);
   produce({direct,omni,metered,flyer,script,clips,scope:req.flyer,requestId,summary,media:app.locals.renderFlyer,run})
-   .then(mediaId=>{job.result={state:'saved',mediaId,summary}})
+   .then(async mediaId=>{
+    if(metered)await finalize();
+    job.result={state:'saved',mediaId,summary};
+   })
    .catch(async e=>{
     if(metered&&(flyer||omni)&&uncertainDelivery(e)){
      job.result={state:'uncertain',code:'DELIVERY_UNCONFIRMED'};
      console.warn('[VSP-VIDEO]',engine,'DELIVERY_UNCONFIRMED');
      return;
     }
-    if(metered)await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false)).catch(()=>{});
+    if(metered){
+     await credits.ledger(app.locals.vspQaPool,req.flyer,db=>credits.settle(db,req.flyer,requestId,false))
+       .catch(()=>console.warn('[VSP-VIDEO] release pending'));
+     await finalize();
+    }
     if(/^OMNI_(HTTP_\d{3}|INCOMPLETE|INVALID_AUDIO|INVALID_MP4|FORMAT)$|^VIDEO_PROVIDER_(FAILED|HTTP_\d{3})$/.test(e.message))
      console.warn('[VSP-VIDEO]',engine,e.message);
     const known=['INVALID_CLIP','CLIP_UNAVAILABLE','CLIPS_TOO_LARGE','OUTPUT_TOO_LARGE','SAVE_FAILED'];
-    job.result={state:'failed',code:known.includes(e.message)?e.message:'RENDER_FAILED'};
+    const provider=flyer&&e.providerCode==='ModelNotOpen'?'SEEDANCE_NOT_ACTIVE':
+     flyer&&e.message==='VIDEO_PROVIDER_HTTP_404'?'SEEDANCE_NOT_FOUND':null;
+    job.result={state:'failed',code:provider||(known.includes(e.message)?e.message:'RENDER_FAILED')};
     console.warn('[frutanovelas]',job.result.code);
    }).finally(()=>{
-    if(metered&&credits.live()&&wallet)credits.combined(app.locals.vspQaPool,req.flyer,wallet(req))
-     .catch(()=>console.warn('[VSP-VIDEO] Reconcile on next balance check'));
     busy.delete(engine);setTimeout(()=>jobs.delete(id),1800000).unref()});
   return reply(res,job.result);
  });

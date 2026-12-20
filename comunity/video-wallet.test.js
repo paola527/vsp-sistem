@@ -37,7 +37,13 @@ test('CP16 reserves only the shortfall and reconciles after failure or lost resp
  assert.equal((await balance()).available,268);
  await assert.rejects(reserve(id),/HOLD_CONFLICT/);
  assert.equal(await credits.ledger(pool,scope,d=>credits.settle(d,scope,id,false)),true);
- assert.equal((await balance()).available,270);
+ let retries=0;
+ await credits.finalize(pool,scope,id,async b=>{
+  await bridge(b);if(++retries===1)throw Error('lost response');
+ });
+ assert.equal(retries,2);
+ assert.equal(available,270);
+ await credits.finalize(pool,scope,id,bridge);
  assert.equal((await balance()).available,270);
  const requestId=randomUUID();
  assert.equal(await reserve(requestId,9),true);

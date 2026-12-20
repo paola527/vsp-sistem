@@ -7,6 +7,8 @@ const messages={
   INSUFFICIENT_CREDITS:'No hay suficientes créditos para animar este flyer.',
   VIDEO_SCOPE_FORBIDDEN:'Elige un flyer guardado en el negocio activo.',
   VIDEO_JOB_NOT_FOUND:'No se encontró la animación de este negocio.',
+  SEEDANCE_NOT_ACTIVE:'BytePlus indica que el modelo Seedance no está activado. El flyer sigue en Galería.',
+  SEEDANCE_NOT_FOUND:'BytePlus respondió 404. Revisa el modelo y el acceso a Seedance antes de reintentar.',
   FRUIT_INSUFFICIENT:'Saldo insuficiente entre video y cuenta general. Consulta los créditos del negocio antes de reintentar.',
   FRUIT_QUOTE_REQUIRED:'Consulta el saldo y confirma el costo antes de continuar.',
   FRUIT_STORE_OFFLINE:'La tienda de créditos no está disponible.',
@@ -106,7 +108,7 @@ export async function pollVideo(api,job,{alive=()=>true,wait=()=>new Promise(r=>
     throw Error('No se confirmó un video válido.');
    return {id:String(result.id),url:result.videoUrl,type:'video',name:job.prompt,videoJob:true,saved:result.saved===true,credits:result.credits};
   }
-  if(result.state==='failed')throw Object.assign(Error('El motor no generó el video. No se guardó ningún resultado.'),{terminal:true});
+  if(result.state==='failed')throw Object.assign(Error(messages[result.code]||'El motor no generó el video. No se guardó ningún resultado.'),{terminal:true});
   if(!['processing','starting','uncertain'].includes(result.state))throw Error('Estado del video no confirmado.');
   if(i+1<maxPolls)await wait();
  }
