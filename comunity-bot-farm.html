@@ -114,9 +114,10 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
+      flex-wrap: wrap;
     }
 
-    input, select, button {
+    input, select, textarea, button {
       background: var(--bg);
       color: var(--text);
       border: 1px solid rgba(255, 255, 255, 0.32);
@@ -124,6 +125,12 @@
       padding: 8px 11px;
       font-size: 0.85rem;
       font-family: inherit;
+    }
+    textarea {
+      width: 100%;
+      min-height: 76px;
+      resize: vertical;
+      line-height: 1.4;
     }
     button {
       cursor: pointer;
@@ -141,15 +148,75 @@
 
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
       gap: 8px;
+    }
+    .form-box {
+      background: var(--panel2);
+      border: 1px solid rgba(45, 212, 191, 0.35);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .form-box-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.85rem;
+      color: var(--teal);
+      font-weight: 700;
+    }
+    .form-footer {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .check-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      opacity: 0.9;
+      cursor: pointer;
+    }
+    .check-inline input {
+      width: auto;
+      margin: 0;
+      accent-color: var(--teal);
+    }
+
+    .bot-instructions {
+      background: rgba(5, 8, 17, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.8rem;
+      color: #e2e8f0;
+      white-space: pre-wrap;
+    }
+    .bot-page-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.75rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(79, 70, 229, 0.28);
+      border: 1px solid rgba(129, 140, 248, 0.6);
+      color: #e0e7ff;
+      text-decoration: none;
     }
 
     .bot-list {
       display: flex;
       flex-direction: column;
       gap: 9px;
-      max-height: 410px;
+      max-height: 460px;
       overflow-y: auto;
     }
     .bot-item {
@@ -174,6 +241,12 @@
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
+      align-items: center;
+    }
+    .bot-last-run {
+      font-size: 0.74rem;
+      color: #99f6e4;
+      opacity: 0.9;
     }
     .bot-actions {
       display: flex;
@@ -188,7 +261,7 @@
       padding: 10px;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.78rem;
-      max-height: 240px;
+      max-height: 360px;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
@@ -231,6 +304,7 @@
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <input id="apiBase" value="https://vsp-sistem-bridge-stage.onrender.com" style="width:240px;" aria-label="URL base del servidor" />
+        <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔔 Sonido: ON</button>
         <button type="button" onclick="syncBots()">🔄 Sincronizar</button>
         <button type="button" class="indigo" onclick="runAllActive()">⚡ Ejecutar ciclo</button>
         <button type="button" class="primary" onclick="startAllBots()">▶ Iniciar todos</button>
@@ -251,28 +325,42 @@
           <span>Bots de la Granja</span>
           <small id="botsCountLabel">0 bots</small>
         </h2>
-        <div class="form-grid">
-          <input id="botName" placeholder="Nombre (ej. Bot Monitor FB)" />
-          <select id="botPurpose">
-            <option>Atención WhatsApp</option>
-            <option>Recopilación de datos</option>
-            <option>Automatización de redes</option>
-            <option>Monitoreo / Alertas</option>
-            <option>Trading / Finanzas</option>
-          </select>
-          <select id="botStack">
-            <option>Node.js · Gemini 2.0</option>
-            <option>Python · requests</option>
-            <option>Python · Selenium</option>
-            <option>Discord.py / Telegram API</option>
-          </select>
-          <select id="botHost">
-            <option>Render · PostgreSQL</option>
-            <option>Docker · Redis + Postgres</option>
-            <option>AWS / GCP / Azure</option>
-          </select>
-          <button type="button" class="primary" onclick="addBot()">+ Registrar bot</button>
+
+        <div class="form-box">
+          <div class="form-box-head">
+            <span id="formTitle">➕ Crear nuevo bot y conectarlo a tu página</span>
+            <button type="button" id="cancelEditBtn" style="display:none;padding:4px 9px;font-size:0.75rem;" onclick="cancelEdit()">Cancelar edición</button>
+          </div>
+          <div class="form-grid">
+            <input id="botName" placeholder="Nombre del bot (ej. Asistente FB)" />
+            <select id="botPlatform">
+              <option>WhatsApp / Facebook</option>
+              <option>Facebook Page</option>
+              <option>Instagram</option>
+              <option>TikTok</option>
+              <option>YouTube</option>
+              <option>Web / API</option>
+            </select>
+            <select id="botPurpose">
+              <option>Atención a clientes</option>
+              <option>Responder precios y horarios</option>
+              <option>Pedir reseñas reales</option>
+              <option>Publicar / Promociones</option>
+              <option>Monitoreo / Alertas</option>
+            </select>
+            <input id="botPageName" placeholder="Nombre de la página (ej. Ommi Progreso)" />
+          </div>
+          <input id="botPageUrl" placeholder="Enlace de la página o WhatsApp (ej. https://facebook.com/tupagina o https://wa.me/521...)" />
+          <textarea id="botInstructions" placeholder="Indicaciones simples de sus funciones (ej. Saluda amablemente, da precios y horarios, pide reseña real después de la atención y avisa a un humano si hay quejas)."></textarea>
+          <div class="form-footer">
+            <label class="check-inline" id="autoStartWrap">
+              <input type="checkbox" id="botAutoStart" checked />
+              Iniciar automáticamente al crear
+            </label>
+            <button type="button" class="primary" id="saveBotBtn" onclick="saveBot()">+ Guardar y conectar bot</button>
+          </div>
         </div>
+
         <div class="bot-list" id="botList"></div>
       </div>
 
@@ -295,28 +383,42 @@
   </div>
 
   <script>
+    let editingBotId = null;
+
     const state = {
       bots: [
         {
           id: 'b_wa_01',
           name: 'Bot WhatsApp CTA (Ommi)',
-          purpose: 'Atención WhatsApp',
+          purpose: 'Atención a clientes',
+          platform: 'WhatsApp / Facebook',
+          pageName: 'Ommi Progreso',
+          pageUrl: 'https://wa.me/5219990000000',
+          instructions: 'Saluda amablemente, da precios y horarios del negocio. Si preguntan por un asesor o tienen una queja, pausa y avisa a un humano.',
           stack: 'Node.js · Gemini 2.0',
           host: 'Render · PostgreSQL',
           status: 'running',
           runs: 14,
           errors: 0,
+          lastRunAt: '',
+          lastResult: 'Listo para atender mensajes.',
           security: 'OAuth / Token EAA***'
         },
         {
           id: 'b_scraper_02',
           name: 'Bot Recopilador Precios',
-          purpose: 'Recopilación de datos',
+          purpose: 'Monitoreo / Alertas',
+          platform: 'Web / API',
+          pageName: 'Monitor interno',
+          pageUrl: '',
+          instructions: 'Revisa precios y promociones de referencia una vez al día y registra cambios relevantes en los logs.',
           stack: 'Python · requests',
           host: 'Docker · Redis + Postgres',
           status: 'paused',
           runs: 6,
           errors: 0,
+          lastRunAt: '',
+          lastResult: '',
           security: 'API Key en ENV'
         }
       ],
@@ -344,6 +446,15 @@
         .replace(/"/g, '&quot;');
     }
 
+    function formatShortTime(iso) {
+      if (!iso) return '';
+      try {
+        return new Date(iso).toLocaleTimeString('es-MX', { hour12: false });
+      } catch {
+        return '';
+      }
+    }
+
     function setConnStatus(isLive) {
       const badge = document.getElementById('farmStatus');
       if (isLive) {
@@ -363,6 +474,61 @@
       box.innerHTML = state.logs.map(l =>
         `<div class="log-line"><span style="opacity:.6">[${l.time}]</span> <strong class="lvl-${l.level}">${l.level}</strong> ${escapeHtml(l.msg)}</div>`
       ).join('');
+
+      if (level === 'OK') playAlertSound('ok');
+      else if (level === 'ERROR') playAlertSound('error');
+      else if (level === 'WARN') playAlertSound('warn');
+    }
+
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      const btn = document.getElementById('soundToggleBtn');
+      if (btn) btn.textContent = soundEnabled ? '🔔 Sonido: ON' : '🔕 Sonido: OFF';
+      if (soundEnabled) playAlertSound('ok');
+    }
+
+    function playAlertSound(type) {
+      if (!soundEnabled) return;
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        if (!audioCtx) audioCtx = new AudioContext();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        const now = audioCtx.currentTime;
+        if (type === 'error') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(280, now);
+          osc.frequency.setValueAtTime(200, now + 0.12);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.start(now);
+          osc.stop(now + 0.28);
+        } else if (type === 'warn') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(440, now);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          osc.start(now);
+          osc.stop(now + 0.16);
+        } else {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, now);
+          osc.frequency.setValueAtTime(880, now + 0.08);
+          gain.gain.setValueAtTime(0.09, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+          osc.start(now);
+          osc.stop(now + 0.2);
+        }
+      } catch {}
     }
 
     function clearLogs() {
@@ -375,6 +541,9 @@
       list.innerHTML = state.bots.map(b => {
         const stClass = b.status === 'running' ? 'badge-ok' : (b.status === 'error' ? 'badge-err' : 'badge-warn');
         const stLabel = b.status === 'running' ? 'Activo' : (b.status === 'error' ? 'Error' : 'Pausado');
+        const pageLabel = b.pageName || b.platform || 'Sin página';
+        const safeUrl = b.pageUrl && /^https?:\/\//i.test(b.pageUrl) ? escapeHtml(b.pageUrl) : '';
+        const lastTime = formatShortTime(b.lastRunAt);
         return `
           <div class="bot-item">
             <div class="bot-head">
@@ -382,40 +551,48 @@
               <span class="badge ${stClass}">● ${stLabel}</span>
             </div>
             <div class="bot-meta">
-              <span>🎯 ${escapeHtml(b.purpose)}</span>
-              <span>⚙️ ${escapeHtml(b.stack)}</span>
-              <span>☁️ ${escapeHtml(b.host)}</span>
-              <span>📊 ${b.runs} ejec. / ${b.errors} err.</span>
+              <span>🎯 ${escapeHtml(b.purpose || 'Atención a clientes')}</span>
+              <span>📱 ${escapeHtml(b.platform || 'WhatsApp / Facebook')}</span>
+              ${safeUrl
+                ? `<a class="bot-page-pill" href="${safeUrl}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(pageLabel)}</a>`
+                : `<span class="bot-page-pill">🔗 ${escapeHtml(pageLabel)}</span>`
+              }
+              <span>📊 ${b.runs || 0} ejec. / ${b.errors || 0} err.</span>
             </div>
+            ${b.instructions ? `<div class="bot-instructions"><strong>Funciones:</strong> ${escapeHtml(b.instructions)}</div>` : ''}
+            ${(lastTime || b.lastResult) ? `<div class="bot-last-run">🕒 ${lastTime ? `Última ejec.: ${lastTime}` : 'Estado'}${b.lastResult ? ` · ${escapeHtml(b.lastResult)}` : ''}</div>` : ''}
             <div class="bot-actions">
               <button type="button" onclick="toggleBot('${escapeHtml(b.id)}')">${b.status === 'running' ? '⏸ Pausar' : '▶ Iniciar'}</button>
+              <button type="button" onclick="startEditBot('${escapeHtml(b.id)}')">✏️ Editar</button>
               <button type="button" class="indigo" onclick="simulateRun('${escapeHtml(b.id)}')">⚡ Ejecutar tarea</button>
+              ${safeUrl ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"><button type="button">🌐 Abrir página</button></a>` : ''}
               <button type="button" onclick="removeBot('${escapeHtml(b.id)}')">🗑 Quitar</button>
             </div>
           </div>
         `;
-      }).join('');
+      }).join('') || '<small style="opacity:.75;">No hay bots registrados. Crea el primero arriba.</small>';
 
       const active = state.bots.filter(b => b.status === 'running').length;
-      const runs = state.bots.reduce((s, b) => s + (b.runs || 0), 0);
-      const errors = state.bots.reduce((s, b) => s + (b.errors || 0), 0);
+      const runs = state.bots.reduce((sum, b) => sum + (b.runs || 0), 0);
+      const errors = state.bots.reduce((sum, b) => sum + (b.errors || 0), 0);
+
       document.getElementById('mTotal').textContent = state.bots.length;
       document.getElementById('mActive').textContent = active;
       document.getElementById('mRuns').textContent = runs;
       document.getElementById('mErrors').textContent = errors;
-      document.getElementById('botsCountLabel').textContent = `${state.bots.length} bots`;
+      document.getElementById('botsCountLabel').textContent = `${state.bots.length} ${state.bots.length === 1 ? 'bot' : 'bots'}`;
     }
 
     function renderSteps() {
       const grid = document.getElementById('stepsGrid');
+      const doneCount = state.steps.filter(s => s.done).length;
+      document.getElementById('stepsProgress').textContent = `${doneCount} / ${state.steps.length} completados`;
       grid.innerHTML = state.steps.map(s => `
         <div class="step-item ${s.done ? 'done' : ''}" onclick="toggleStep(${s.id})">
           <span>${s.done ? '✅' : '⬜'}</span>
           <span>${escapeHtml(s.title)}</span>
         </div>
       `).join('');
-      const doneCount = state.steps.filter(s => s.done).length;
-      document.getElementById('stepsProgress').textContent = `${doneCount} / ${state.steps.length} completados`;
     }
 
     function toggleStep(id) {
@@ -437,33 +614,92 @@
           renderBots();
           return;
         }
+        throw new Error('Formato inesperado');
       } catch {
         setConnStatus(false);
-        addLog('WARN', `Sin conexión a ${base()} (usando modo demo local).`);
+        addLog('WARN', 'Sin respuesta del servidor; trabajando en Modo Demo local.');
+        renderBots();
       }
     }
 
-    async function addBot() {
-      const nameInput = document.getElementById('botName');
-      const name = nameInput.value.trim();
+    function startEditBot(id) {
+      const bot = state.bots.find(b => b.id === id);
+      if (!bot) return;
+      editingBotId = bot.id;
+      document.getElementById('formTitle').textContent = `✏️ Editando: ${bot.name}`;
+      document.getElementById('saveBotBtn').textContent = '💾 Guardar cambios';
+      document.getElementById('cancelEditBtn').style.display = 'inline-block';
+      document.getElementById('autoStartWrap').style.display = 'none';
+      document.getElementById('botName').value = bot.name || '';
+      document.getElementById('botPlatform').value = bot.platform || 'WhatsApp / Facebook';
+      document.getElementById('botPurpose').value = bot.purpose || 'Atención a clientes';
+      document.getElementById('botPageName').value = bot.pageName || '';
+      document.getElementById('botPageUrl').value = bot.pageUrl || '';
+      document.getElementById('botInstructions').value = bot.instructions || '';
+      document.getElementById('botName').focus();
+    }
+
+    function cancelEdit() {
+      editingBotId = null;
+      document.getElementById('formTitle').textContent = '➕ Crear nuevo bot y conectarlo a tu página';
+      document.getElementById('saveBotBtn').textContent = '+ Guardar y conectar bot';
+      document.getElementById('cancelEditBtn').style.display = 'none';
+      document.getElementById('autoStartWrap').style.display = 'inline-flex';
+      document.getElementById('botName').value = '';
+      document.getElementById('botPageName').value = '';
+      document.getElementById('botPageUrl').value = '';
+      document.getElementById('botInstructions').value = '';
+    }
+
+    async function saveBot() {
+      const name = document.getElementById('botName').value.trim();
       if (!name) {
-        addLog('WARN', 'Debes escribir un nombre para registrar el nuevo bot.');
+        addLog('WARN', 'Debes escribir un nombre para el bot.');
         return;
       }
+      const payload = {
+        name,
+        platform: document.getElementById('botPlatform').value,
+        purpose: document.getElementById('botPurpose').value,
+        pageName: document.getElementById('botPageName').value.trim(),
+        pageUrl: document.getElementById('botPageUrl').value.trim(),
+        instructions: document.getElementById('botInstructions').value.trim()
+      };
+
+      if (editingBotId) {
+        const bot = state.bots.find(b => b.id === editingBotId);
+        if (bot) {
+          Object.assign(bot, payload);
+          addLog('OK', `Bot "${bot.name}" actualizado (${bot.pageName || bot.platform}).`);
+          renderBots();
+          try {
+            await fetch(`${base()}/api/bot-farm/bots/${encodeURIComponent(editingBotId)}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+          } catch {}
+        }
+        cancelEdit();
+        return;
+      }
+
+      const autoStart = document.getElementById('botAutoStart').checked;
       const bot = {
         id: 'b_' + Date.now(),
-        name,
-        purpose: document.getElementById('botPurpose').value,
-        stack: document.getElementById('botStack').value,
-        host: document.getElementById('botHost').value,
-        status: 'paused',
+        ...payload,
+        stack: 'Node.js · Gemini 2.0',
+        host: 'Render · PostgreSQL',
+        status: autoStart ? 'running' : 'paused',
         runs: 0,
         errors: 0,
+        lastRunAt: '',
+        lastResult: autoStart ? 'Creado e iniciado.' : 'Creado en pausa.',
         security: 'Variables ENV'
       };
       state.bots.unshift(bot);
-      nameInput.value = '';
-      addLog('OK', `Bot "${bot.name}" registrado (${bot.stack}).`);
+      addLog('OK', `Bot "${bot.name}" creado y conectado a ${bot.pageName || bot.platform}.`);
+      cancelEdit();
       renderBots();
       try {
         await fetch(`${base()}/api/bot-farm/bots`, {
@@ -499,43 +735,51 @@
         if (res.ok) {
           const data = await res.json();
           if (data.bot) Object.assign(bot, data.bot);
-          addLog('OK', `${bot.name}: tarea ejecutada en servidor.`);
+          addLog('OK', `${bot.name}: ${bot.lastResult || 'tarea ejecutada en servidor.'}`);
           renderBots();
           return;
         }
       } catch {}
 
-      bot.runs += 1;
+      bot.runs = (bot.runs || 0) + 1;
+      bot.lastRunAt = new Date().toISOString();
       const failed = Math.random() < 0.12;
       if (failed) {
-        bot.errors += 1;
+        bot.errors = (bot.errors || 0) + 1;
         bot.status = 'error';
-        addLog('ERROR', `${bot.name}: timeout al consultar endpoint externo (reintentar).`);
+        bot.lastResult = 'Timeout en consulta externa (reintentar).';
+        addLog('ERROR', `${bot.name}: ${bot.lastResult}`);
       } else {
         bot.status = 'running';
-        addLog('OK', `${bot.name}: tarea completada correctamente (HTTP 200).`);
+        bot.lastResult = `Ejecución local OK (${bot.purpose || 'tarea'}).`;
+        addLog('OK', `${bot.name}: ${bot.lastResult}`);
       }
       renderBots();
     }
 
-    function removeBot(id) {
+    async function removeBot(id) {
       const bot = state.bots.find(b => b.id === id);
       if (!bot) return;
       state.bots = state.bots.filter(b => b.id !== id);
       addLog('WARN', `Bot eliminado: ${bot.name}.`);
       renderBots();
+      try {
+        await fetch(`${base()}/api/bot-farm/bots/${encodeURIComponent(id)}`, {
+          method: 'DELETE'
+        });
+      } catch {}
     }
 
     function startAllBots() {
-      state.bots.forEach(b => { b.status = 'running'; });
-      addLog('OK', 'Todos los bots fueron iniciados.');
-      renderBots();
+      state.bots.forEach(b => {
+        if (b.status !== 'running') toggleBot(b.id);
+      });
     }
 
     function pauseAllBots() {
-      state.bots.forEach(b => { b.status = 'paused'; });
-      addLog('WARN', 'Todos los bots fueron pausados.');
-      renderBots();
+      state.bots.forEach(b => {
+        if (b.status === 'running') toggleBot(b.id);
+      });
     }
 
     function runAllActive() {
