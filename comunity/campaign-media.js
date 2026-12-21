@@ -29,6 +29,8 @@ async function verifyJPEG(slot,url){
  return url;
 }
 function binary(name){
+ // Remotion's reduced FFmpeg lacks fps, pad and setsar. Keep its MP4 probe only.
+ if(name==='ffmpeg')return require('ffmpeg-static');
  try{return path.join(path.dirname(require.resolve('@remotion/compositor-linux-x64-gnu')),name)}
  catch{return name}
 }
@@ -82,4 +84,4 @@ async function encode(slot,urls){
   if(dir)await fs.rm(dir,{recursive:true,force:true});
  }
 }
-module.exports={formats,videos,verifyJPEG,encode,probe};
+module.exports={binary,formats,videos,verifyJPEG,encode,probe};

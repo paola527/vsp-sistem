@@ -226,6 +226,7 @@ export function packPanel(box,s,c,current,jpeg,source){
     return request(slot,image,extra,attempt+1);
    }
    const messages={REVIEW_CONFLICT:'La revisión cambió. Reabre la campaña.',EXPORT_BUSY:'Exportador ocupado. Reintenta las pendientes.',
+    VIDEO_EXPORT_FAILED:'El servidor no pudo convertir el video. Se conserva el original. No vuelvas a generar la campaña.',
     SOURCE_REQUIRED:'Falta completar las imágenes de este video.',CAMPAIGN_CONFLICT:'El flyer guardado cambió. Abre de nuevo la campaña.',
     MEDIA_FORMAT_INVALID:'El archivo no cumple el formato requerido.',BRAND_FORBIDDEN:'Revisa los permisos del negocio.',
     EXPORT_UNCONFIRMED:'Galería no confirmó el archivo.',CAMPAIGN_MISSING:'Campaña no disponible en este negocio.'};
@@ -257,7 +258,7 @@ export function packPanel(box,s,c,current,jpeg,source){
    <progress aria-label="Creaciones listas" value="${ready}" max="${items.length-1}"></progress>
    <small role="status">${esc(pack.step||'Preparando los archivos del negocio…')}</small>
    <div class="vp-strip" data-strip></div>
-   ${!c.packing&&!c.busy&&reason?'<small>'+esc(reason)+'</small>':''}
+   ${!c.packing&&!c.busy&&reason?'<small>'+esc(waiting.filter(x=>pack.notes[x.slot]===reason).map(x=>x.name).join(', ')+' · '+reason)+'</small>':''}
    <button type="button" data-build ${!source||!c.flyer||c.packing||c.busy||c.sending||!canRetry?'hidden disabled':''}>Reintentar solo los formatos pendientes</button>
    <button type="button" data-review ${!hasFormats||c.busy||c.packing||c.sending?'disabled':''}>Revisión del paquete ${items.length-1}</button>
    <label>Selector rápido de formato<select data-format>${formats.map(([name],i)=>`<option value="${i}" ${c.format===i?'selected':''}>${name}</option>`).join('')}</select></label>

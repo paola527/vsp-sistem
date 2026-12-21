@@ -103,7 +103,13 @@ function mount({app,cp16,store,creative,stageFail}){
     if(!sources.every(k=>saved[k]))return fail(409,'SOURCE_REQUIRED');
     const urls=[];
     for(const k of sources)urls.push((await read(saved[k])).url);
-    url=await encode(slot,urls);
+    try{url=await encode(slot,urls)}
+    catch(error){
+     if(['EXPORT_BUSY','MEDIA_FORMAT_INVALID'].includes(error.message))throw error;
+     const code=/^[A-Z0-9_]{1,24}$/.test(String(error.code))?error.code:'UNKNOWN';
+     console.warn('[campaign-video]',slot,error.killed?'TIMEOUT':code);
+     return fail(500,'VIDEO_EXPORT_FAILED');
+    }
    }else url=await verifyJPEG(slot,image);
    const label=names[slot]||'Carrusel '+slot.slice(4);
    const name=(label+' · '+String(row.plan.title||row.id)).replace(/[<>]/g,'').slice(0,100);
