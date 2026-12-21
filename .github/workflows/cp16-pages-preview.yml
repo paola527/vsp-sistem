@@ -1,0 +1,24 @@
+name: CP16 Pages — validación de entrada pública
+on:
+  push:
+    branches: [cp16-github-pages-migracion]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Package and validate public entry without credentials
+        run: node --test scripts/cp16-pages.test.mjs
+      - name: Preserve tested preview artifact (not a deployment)
+        uses: actions/upload-artifact@v4
+        with:
+          name: cp16-public-preview
+          path: .cp16-pages-preview/cp-ui-16/
+          if-no-files-found: error
+          retention-days: 7
