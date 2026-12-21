@@ -50,3 +50,8 @@
 .vp-review [role=status]{font-weight:600}
 .vsp-campaign .vp-review nav button[aria-pressed=true],.vsp-campaign .vp-review [data-op=save],.vsp-campaign [data-review]{background:#1f4f3b;color:white}
 .vp-review .vc-tools{display:flex;gap:8px;flex-wrap:wrap}
+.vsp-campaign [data-c=accept]{display:block;width:100%;background:#164333;color:#fff;margin-top:12px}
+.vsp-campaign [data-pack] progress{display:block;width:100%;height:12px;accent-color:#1f4f3b}
+.vsp-campaign [data-pack] .vp-strip{display:flex;overflow-x:auto;gap:8px;min-width:0;scroll-snap-type:x proximity}
+.vsp-campaign .vp-strip img{width:clamp(100px,34vw,180px);height:clamp(135px,44vw,220px);object-fit:contain;border-radius:10px;background:#e2ede6;flex:none;scroll-snap-align:start}
+.vsp-campaign [data-group][hidden],.vsp-campaign [data-pack][hidden],.vsp-campaign [data-build][hidden]{display:none}

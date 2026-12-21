@@ -37,7 +37,7 @@ function selection(c,platform,slot){
  const keys=slot==='card1'?Array.from({length:c.plan.slides||5},(_,i)=>'card'+(i+1)):[slot];
  const pieces=c.pack?.pieces||{};
  const media=change?change.ids.map(id=>Object.values(pieces).find(x=>String(x.id)===id)||c.pack.assets?.[id]):keys.map(k=>pieces[k]);
- const text=change?.text??(slot==='animated'?'':(c.plan[platform]||'').trim());
+ const text=change?.text??(slot==='animated'?'':(c.plan[platform]||(platform==='ads'?c.plan.title:'')||'').trim());
  return {keys,media,text};
 }
 export function routes(accounts,c,audience){
@@ -211,13 +211,26 @@ export function packPanel(box,s,c,current,jpeg,source){
  const pack=c.pack??={pieces:{},notes:{},step:''};
  const pieces=pack.pieces;
  const controls=[...images.map(([mode,name,slot,i])=>({mode,name,slot,i:i||0})),...movies.map(([name,slot])=>({name,slot}))];
- const request=async(slot,image,extra)=>{
+ const request=async(slot,image,extra,attempt=0)=>{
+  if(!alive())throw Error('Cambió el negocio.');
+
   const response=await fetch('/api/comunity/tenants/'+encodeURIComponent(s.tenant.id)+'/cp16/creative/campaign/'+encodeURIComponent(c.record.id)+'/pack',{
    method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(105000),
    headers:{'Content-Type':'application/json','x-cp-business':s.active.key},
    body:JSON.stringify({brandId:String(s.active.brandId),slot,flyerId:String(c.flyer?.id),approved:slot!=='list',image,...extra})});
-  const result=await response.json();
-  if(!response.ok||!result.ok)throw Error(result.code==='REVIEW_CONFLICT'?'Reabre la campaña. Hay cambios o archivos que verificar.':result.code==='EXPORT_BUSY'?'El exportador está ocupado. Reanuda en un momento.':'Falta confirmar en Galería');
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.ok){
+   const code=result.code;
+   if(slot!=='review'&&attempt<2&&(code==='EXPORT_BUSY'||[502,503,504].includes(response.status))){
+    await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));
+    return request(slot,image,extra,attempt+1);
+   }
+   const messages={REVIEW_CONFLICT:'La revisión cambió. Reabre la campaña.',EXPORT_BUSY:'Exportador ocupado. Reintenta las pendientes.',
+    SOURCE_REQUIRED:'Falta completar las imágenes de este video.',CAMPAIGN_CONFLICT:'El flyer guardado cambió. Abre de nuevo la campaña.',
+    MEDIA_FORMAT_INVALID:'El archivo no cumple el formato requerido.',BRAND_FORBIDDEN:'Revisa los permisos del negocio.',
+    EXPORT_UNCONFIRMED:'Galería no confirmó el archivo.',CAMPAIGN_MISSING:'Campaña no disponible en este negocio.'};
+   throw Error(messages[code]||(response.status===401?'Vuelve a iniciar sesión.':'No se pudo guardar en Galería ('+response.status+').'));
+  }
   return result;
  };
  function accept(slot,item){
@@ -231,15 +244,22 @@ export function packPanel(box,s,c,current,jpeg,source){
   if(!alive())return;
   const items=[...scripts.map(([name,k])=>({name,text:c.plan[k]})),...controls];
   const total=items.filter(x=>x.text||pieces[x.slot]?.saved).length;
-  const both=pieces.horizontal&&pieces.reel;
-  const complete=total===items.length;
+  const ready=total-Number(!!(pieces.horizontal||pieces.reel));
+  const visuals=controls.filter(x=>pieces[x.slot]?.saved);
+  const waiting=controls.filter(x=>!pieces[x.slot]?.saved);
+  const reason=waiting.map(x=>pack.notes[x.slot]).find(Boolean);
+  const hasFormats=visuals.length>0;
+  const canRetry=waiting.some(x=>c.clip||!['horizontal','reel'].includes(x.slot));
+
   root.innerHTML=`<legend>2 · Paquete de campaña</legend>
-   <strong>${total-(both?1:pieces.horizontal||pieces.reel?1:0)} de ${items.length-1} creaciones listas</strong>
+   <strong>${ready} de ${items.length-1} creaciones listas</strong>
    <small>3 textos, 2 guiones, ${images.length} imágenes con ${count} láminas, 3 clips de 5 s sin voz y una animación de 9 s con sonido en dos tamaños. Las dos versiones de 9 s cuentan juntas y se amplían a partir del original.</small>
-   ${source?'<div class="vp-sample"><img alt="Flyer para revisar" src="'+esc(c.image)+'"></div>':''}
-   <button type="button" data-build ${!source||!c.flyer||c.packing||c.busy||c.sending||complete?'disabled':''}>${complete?'Paquete guardado':Object.keys(pieces).length?'Reanudar piezas pendientes':'Validar flyer y preparar paquete'}</button>
-   <small role="status">${esc(pack.step||(!source?'Primero genera el flyer.':'Se reutilizan el flyer y la animación de Galería. Mantén la pantalla abierta.'))}</small>
-   <button type="button" data-review ${!c.flyer||c.busy||c.packing||c.sending?'disabled':''}>Revisión del paquete ${items.length-1}</button>
+   <progress aria-label="Creaciones listas" value="${ready}" max="${items.length-1}"></progress>
+   <small role="status">${esc(pack.step||'Preparando los archivos del negocio…')}</small>
+   <div class="vp-strip" data-strip></div>
+   ${!c.packing&&!c.busy&&reason?'<small>'+esc(reason)+'</small>':''}
+   <button type="button" data-build ${!source||!c.flyer||c.packing||c.busy||c.sending||!canRetry?'hidden disabled':''}>Reintentar solo los formatos pendientes</button>
+   <button type="button" data-review ${!hasFormats||c.busy||c.packing||c.sending?'disabled':''}>Revisión del paquete ${items.length-1}</button>
    <label>Selector rápido de formato<select data-format>${formats.map(([name],i)=>`<option value="${i}" ${c.format===i?'selected':''}>${name}</option>`).join('')}</select></label>
    <small data-hint></small>
    <div class="vp-list">${items.map((x,i)=>`<details data-index="${i}">
@@ -247,6 +267,12 @@ export function packPanel(box,s,c,current,jpeg,source){
       <small>${esc(x.text?'Texto listo':pack.notes[x.slot]||'Pendiente')}</small></summary>
      <div class="vp-proof">${x.text?'<p>'+esc(x.text)+'</p><a download="'+esc(x.name)+'.txt" href="data:text/plain;charset=utf-8,'+encodeURIComponent(x.text)+'">Descargar texto</a>':''}</div>
     </details>`).join('')}</div>`;
+  const strip=root.querySelector('[data-strip]');
+  if(strip?.append){
+   for(const x of visuals.filter(x=>x.mode)){
+    const img=document.createElement('img');img.alt=x.name;img.loading='lazy';img.src=pieces[x.slot].url;strip.append(img);
+   }
+  }
   const selector=root.querySelector('[data-format]');
   selector.onchange=()=>{
    c.format=Number(selector.value)||0;
@@ -267,14 +293,16 @@ export function packPanel(box,s,c,current,jpeg,source){
   });
   root.querySelector('[data-build]').onclick=()=>build(false);
   root.querySelector('[data-review]').onclick=()=>{
-   if(alive()&&!c.busy&&!c.sending&&!c.packing)openReview(box,s,c,alive,request,items.length-1);
+   if(hasFormats&&alive()&&!c.busy&&!c.sending&&!c.packing)openReview(box,s,c,alive,request,items.length-1);
   };
-  groupPanel(box,s,c,current);
+  const destinations=box.querySelector('[data-group]');
+  if(destinations)destinations.hidden=!hasFormats||!!c.packing||!!c.busy;
+  if(hasFormats&&!c.packing&&!c.busy)groupPanel(box,s,c,current);
  }
- async function build(recover){
-  if(!alive()||c.packing||c.sending||c.busy||!source||!c.flyer)return;
-  if(!recover&&!c.buildPack&&!confirm('¿Validar el diseño y guardar sus variantes en Galería? Se prepararán los formatos disponibles sin solicitar otra generación de IA. No se publicará nada.'))return;
-  c.buildPack=false;c.packing=true;
+ async function build(automatic){
+  if(!alive()||c.packing||c.sending||(c.busy&&!c.launchFormats)||!source||!c.flyer)return;
+  if(!automatic&&!confirm('¿Completar únicamente los archivos pendientes con el material aprobado? Sin nuevos cargos de IA ni publicaciones.'))return;
+  c.buildPack=false;c.restorePack=false;c.packing=true;render();
   const step=t=>{pack.step=t;if(alive())root.querySelector('[role=status]').textContent=t};
   root.querySelector('button').disabled=true;
   try{
@@ -283,12 +311,12 @@ export function packPanel(box,s,c,current,jpeg,source){
    pack.review=review||{};pack.assets={};
    if(!alive())return;
    if(saved.original!==String(c.flyer.id))throw Error('Reabre la campaña para actualizar el flyer.');
-   if(!recover)await source.decode();
+   if(images.some(([, ,k])=>!saved[k]&&!pieces[k]?.saved))await source.decode();
    for(const [idx,{mode,name,slot,i}] of controls.entries()){
     if(!alive())return;
-    if(pieces[slot]?.saved||recover&&!saved[slot])continue;
-    if(['reel','horizontal'].includes(slot)&&!saved.omni){pack.notes[slot]='Falta la animación original';continue}
-    step((idx+1)+' / '+controls.length+' · '+name);
+    if(pieces[slot]?.saved&&String(pieces[slot].id)===saved[slot])continue;
+    if(['reel','horizontal'].includes(slot)&&!saved.omni&&!saved[slot]){pack.notes[slot]='Falta la animación original';continue}
+    step((idx+1)+' / '+controls.length+' archivos · '+name);
     try{
      const image=!saved[slot]&&mode?jpeg(mode,i):undefined;
      const item=saved[slot]?(await c.api.source(saved[slot])).item:(await request(slot,image)).item;
@@ -296,7 +324,8 @@ export function packPanel(box,s,c,current,jpeg,source){
      if(saved[slot]&&String(item?.id)!==saved[slot])throw Error('Pieza sin verificar');
      accept(slot,item);
      if(s.studio)s.studio.galleryLoaded=false;
-    }catch(e){pack.notes[slot]=e.message||'Pendiente'}
+    }catch(e){pack.notes[slot]=e.message||'No se completó el archivo.'}
+    render();
    }
    for(const id of new Set(Object.values(pack.review.changes||{}).flatMap(x=>x.ids))){
     if(!alive())return;
@@ -305,17 +334,17 @@ export function packPanel(box,s,c,current,jpeg,source){
     if(String(item.id)===id)pack.assets[id]={...item,saved:true};
    }
    step(Object.keys(pieces).length===controls.length?'Formatos guardados. Revisa las cuentas y los textos.':
-    recover?'Verifica el diseño para continuar.':'Revisa los pendientes. Reanudar conserva lo guardado.');
+    'Avance guardado. Se conservan las piezas terminadas.');
   }catch(e){step(e.message||'No se pudo abrir el flyer.')}
   finally{
    c.packing=false;
    if(alive()){render();box.onpackready?.()}
-   else if(current())c.draw();
+   else if(current()){c.restorePack=true;c.draw()}
   }
  }
  render();
- if(c.buildPack&&source&&c.flyer&&!c.busy&&!c.packing){void build(false);return}
- if(c.restorePack&&source&&c.flyer&&!c.busy&&!c.packing){c.restorePack=false;void build(true)}
+ if(c.launchFormats&&source&&c.flyer&&!c.packing)c.exportTask=build(true);
+ else if((c.buildPack||c.restorePack)&&source&&c.flyer&&!c.busy&&!c.packing)void build(true);
 }
 
 // The review stores scoped gallery IDs and captions, never raw files in the campaign.
@@ -351,6 +380,8 @@ function openReview(box,s,c,current,request,count){
  const pack=c.pack,networks=Object.keys(tabs);
  let tab=0,index=0,media=[],text='',dirty=false,busy=false,notice='',gallery=null,position=0;
  const live=()=>current()&&dialog.isConnected&&dialog.open;
+ const available=(net,k)=>selection(c,net==='styles'?'facebook':net,k).media.some(m=>m?.url);
+ const firstFormat=net=>Math.max(0,reviewFormats[net].findIndex(([k])=>available(net,k)));
  const network=()=>networks[tab];
  const platform=()=>tab?network():'facebook';
  const slot=()=>reviewFormats[network()][index][0];
@@ -358,7 +389,7 @@ function openReview(box,s,c,current,request,count){
  const leave=()=>!dirty||confirm('¿Descartar los cambios sin guardar?');
  dialog.oncancel=e=>{if(busy||!leave())e.preventDefault()};
  dialog.onclose=()=>dialog.remove();
- function navigate(next,format=0){
+ function navigate(next,format=firstFormat(networks[next])){
   if(!leave())return;
   tab=next;index=format;notice='';dirty=false;gallery=null;
   const original=selection(c,platform(),slot());
@@ -378,6 +409,13 @@ function openReview(box,s,c,current,request,count){
   if(!live())return;
   const net=network(),card=slot()==='card1';
   const supported=Object.hasOwn(rules,net);
+  const ready=media.length&&media.every(m=>m?.url);
+  const linkedHere=linked(s).some(a=>a.platform===net&&a.validity==='identity_verified');
+  const missing=pack.notes[slot()]||'Todavía no se guardó este formato.';
+  const clipKey=slot()==='horizontal'?'wide':'vertical';
+  const fallback=!ready&&['reel','horizontal'].includes(slot())&&pack.pieces[clipKey];
+  const videoAction=!c.clip&&['reel','horizontal'].includes(slot())&&box.querySelector('[data-c=video]');
+
   const buttons=(list,active,action)=>list.map((label,i)=>'<button type="button" data-op="'+action+'" data-i="'+i+'" aria-pressed="'+(i===active)+'">'+esc(label)+'</button>').join('');
   const files=Array.from({length:tab?media.length:Math.max(6,media.length)},(_,i)=>i);
   dialog.innerHTML=`<fieldset ${busy?'disabled':''}>
@@ -386,19 +424,21 @@ function openReview(box,s,c,current,request,count){
    <button type="button" data-op="all">Revisar envío de todo el paquete</button></div>
    <nav>${buttons(Object.values(tabs),tab,'tab')}</nav>
    <h3>${esc(tabs[net])} · ${esc(s.active.name)}</h3>
-   ${tab?'<nav>'+buttons(reviewFormats[net].map(x=>x[1]),index,'format')+'</nav>':'<p>Asigna tus diseños de Galería en orden. Se muestran las láminas actuales, puedes sustituirlas por tus seis estilos. Guardar aquí actualiza ambos carruseles de Facebook e Instagram.</p>'}
+   ${tab?'<nav>'+buttons(reviewFormats[net].map(([k,name])=>name+(available(net,k)?'':' · pendiente')),index,'format')+'</nav>':'<p>Asigna tus diseños de Galería en orden. Se muestran las láminas actuales, puedes sustituirlas por tus seis estilos. Guardar aquí actualiza ambos carruseles de Facebook e Instagram.</p>'}
    <small>${supported?esc(linked(s).filter(a=>a.platform===net).map(a=>a.name||a.accountId).join(' · ')||'Sin cuenta enlazada'):tab?'Preparación y descarga. Sin envío automático a este destino.':'Los estilos son referencias para elegir tus imágenes.'}</small>
    <div class="vp-grid">${files.map(i=>`<section><b>${!tab&&flyerPresets[i]?esc(flyerPresets[i]):card?'Lámina '+(i+1):esc(reviewFormats[net][index][1])}</b>
     <div class="vp-proof" data-proof-file="${i}"></div>
-    <button type="button" data-op="gallery" data-i="${i}">${media[i]?'Cambiar':'Elegir'} en Galería</button>
+    <button type="button" data-op="gallery"  data-i="${i}">${media[i]?'Cambiar':'Elegir'} en Galería</button>
     ${card&&media.length>5&&media[i]?'<button type="button" data-op="remove" data-i="'+i+'">Quitar</button>':''}</section>`).join('')}</div>
     ${card&&media.length<8&&files.length===media.length?'<button type="button" data-op="gallery" data-i="'+media.length+'">Agregar foto</button>':''}
     ${gallery?'<section data-choices><b>Galería del negocio</b><button type="button" data-op="back">Volver</button>'+ (gallery.map((m,i)=>'<button type="button" data-op="pick" data-i="'+i+'">'+esc(m.name||m.type)+' · '+esc(m.id)+'</button>').join('')||'<p>Sin archivos compatibles.</p>')+'</section>':''}
     ${tab&&slot()!=='animated'?'<label>Editar texto<textarea rows="4" maxlength="'+(net==='telegram'?1024:2200)+'">'+esc(text)+'</textarea></label>':''}
     <p role="status">${esc(busy?'Procesando…':notice)}</p>
-    <div class="vc-tools"><button type="button" data-op="save">Guardar y validar</button>
-     ${supported?'<button type="button" data-op="one">Publicar esta pieza</button>':''}
-     ${tab&&!card?'<button type="button" data-op="campaign">Preparar pauta</button><button type="button" data-op="schedule">Programar</button>':''}
+    ${fallback?'<div class="vp-proof" data-short><b>Clip disponible · 5 s sin voz</b></div>':''}
+    ${!ready?'<button type="button" data-op="retry">'+(videoAction?esc(videoAction.textContent):'Completar formatos pendientes')+'</button>':''}
+    <div class="vc-tools"><button type="button" data-op="save" ${ready?'':'disabled'}>Guardar y validar</button>
+     ${ready&&supported&&linkedHere?'<button type="button" data-op="one">Publicar esta pieza</button>':''}
+     ${ready&&tab&&!card?'<button type="button" data-op="campaign">Preparar pauta</button><button type="button" data-op="schedule">Programar</button>':''}
     </div>
     <div class="vc-tools"><button type="button" data-op="tab" data-i="${Math.max(0,tab-1)}">Anterior</button>
     <button type="button" data-op="${tab===networks.length-1?'all':'tab'}" data-i="${tab+1}">${tabs[networks[tab+1]]?'Siguiente · '+tabs[networks[tab+1]]:'Revisar destinos'}</button></div>
@@ -406,8 +446,9 @@ function openReview(box,s,c,current,request,count){
   dialog.querySelectorAll('[data-proof-file]').forEach(node=>{
    const m=media[node.dataset.proofFile];
    if(m)mediaView(node,m,tabs[net]+' '+(Number(node.dataset.proofFile)+1));
-   else node.textContent='Pendiente';
+   else node.textContent=missing;
   });
+  if(fallback)mediaView(dialog.querySelector('[data-short]'),fallback,'Clip de 5 s');
   const area=dialog.querySelector('textarea');
   if(area)area.oninput=()=>{text=area.value;dirty=true;dialog.querySelector('[role=status]').textContent='Cambios sin guardar'};
   dialog.querySelectorAll('nav').forEach(nav=>{const active=nav.querySelector('[aria-pressed=true]');if(active)nav.scrollLeft=active.offsetLeft-nav.offsetLeft});
@@ -438,6 +479,13 @@ function openReview(box,s,c,current,request,count){
   const b=e.target.closest('[data-op]');if(!b||busy||!live())return;
   const op=b.dataset.op,i=Number(b.dataset.i);
   if(op==='close'){if(leave())dialog.close();return}
+  if(op==='retry'){
+   if(!leave())return;
+   dialog.close();
+   if(['reel','horizontal'].includes(slot())&&!c.clip&&box.querySelector('[data-c=video]'))box.querySelector('[data-c=video]').click();
+   else box.querySelector('[data-build]').click();
+   return;
+  }
   if(op==='tab')return navigate(i);
   if(op==='format')return navigate(tab,i);
   if(op==='back'){gallery=null;paint();return}
@@ -462,5 +510,7 @@ function openReview(box,s,c,current,request,count){
   }catch(err){notice=err.message||'No se pudo guardar.'}
   finally{busy=false;paint();if(live())dialog.querySelector(gallery?'[data-choices]':'[role=status]')?.scrollIntoView({block:'nearest'})}
  };
- dialog.showModal();navigate(0);
+ dialog.showModal();
+ const first=networks.findIndex(net=>reviewFormats[net].some(([k])=>available(net,k)));
+ navigate(Math.max(0,first));
 }

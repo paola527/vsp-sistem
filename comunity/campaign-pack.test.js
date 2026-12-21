@@ -374,3 +374,69 @@ test('review window opens on six slots, routes the saved order to both networks 
  await click('tab',3);assert.match(dialog.innerHTML,/Foto vertical/);
  await click('all');assert.equal(dialog.open,false);assert.match(root.innerHTML,/Mandar a redes/);
 });
+
+test('saved original resumes missing formats, including a previously interrupted pack, with zero AI requests',async t=>{
+ const {packPanel}=await mod();
+ const saved={original:'10',feed:'11'},writes=[];
+ const state={brandId:'2',record:{id:'demo'},plan:{...c.plan,slides:5},flyer:{id:'10'},image:'sample',restorePack:true,
+  api:{source:async id=>({item:{id,type:'image',url:'data:image/jpeg;base64,AAAA'}})}};
+ t.mock.method(global,'fetch',async(url,opts)=>{
+  assert.match(url,/\/demo\/pack$/);
+  const {slot,image}=JSON.parse(opts.body);
+  if(slot==='list')return Response.json({ok:true,saved});
+  writes.push(slot);
+  return Response.json({ok:true,item:{id:String(12+writes.length),type:image?'image':'video',url:image||'data:video/mp4;base64,AAAA'}});
+ });
+ const root={isConnected:true,querySelector:()=>({}),querySelectorAll:()=>[]};
+ const box={querySelector:q=>q==='[data-pack]'?root:null};
+ const finish=new Promise(resolve=>box.onpackready=resolve);
+ packPanel(box,{tenant:{id:'1'},active:{key:'k',brandId:'2'}},state,()=>true,()=> 'data:image/jpeg;base64,AAAA',{decode:async()=>{}});
+ await finish;
+ assert.equal(writes.length,13);assert.equal(new Set(writes).size,13);
+ assert.equal(state.pack.pieces.feed.id,'11');
+ assert.ok(!writes.includes('feed')&&!writes.includes('reel'));
+ assert.ok(state.pack.pieces.story.saved&&state.pack.pieces.animated.saved);
+ assert.equal(state.restorePack,false);
+});
+test('direct campaign builds images while Omni is pending and finishes both video layouts with one consent',async t=>{
+ const {mountCampaign}=await import('./cp16/campaign.mjs');
+ for(const key of ['document','fetch','confirm','Image']){
+  const old=Object.getOwnPropertyDescriptor(globalThis,key);
+  t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]});
+ }
+ const plan={title:'Producto',visual:'Hamburguesa con papas',dialogue:'¡Hoy!',flyer:'Hamburguesa',slides:5,
+  facebook:'FB',instagram:'IG',tiktok:'Guion',whatsapp:'WA',shortScript:'Short',slide2:'Dos',slide3:'Tres',slide4:'Cuatro',slide5:'Fin'};
+ const root={isConnected:true,querySelector:()=>({}),querySelectorAll:()=>[]};
+ const box={isConnected:true,querySelector:q=>q==='[data-pack]'?root:q==='[data-network]'?{}:null,querySelectorAll:()=>[]};
+ const g=new Proxy({measureText:()=>({width:40})},{get:(obj,k)=>obj[k]||(()=>{})});
+ global.document={createElement:n=>n==='canvas'?{getContext:()=>g,toDataURL:()=> 'data:image/jpeg;base64,AAAA'}:box};
+ global.Image=class{naturalWidth=1080;naturalHeight=1350;async decode(){}};
+ let approvals=0,videos=0,firstImage;
+ const started=new Promise(resolve=>firstImage=resolve);
+ global.confirm=()=>{approvals++;return true};
+ const saved={original:'10'},writes=[];
+ global.fetch=async(url,opts)=>{
+  if(url.endsWith('/campaign'))return Response.json({ok:true,plan,id:'demo',goal:'Oferta',flyerRequest:'f',videoRequest:'v',planner:'gemini',missing:[]});
+  assert.ok(url.endsWith('/demo/pack'));
+  const {slot,image}=JSON.parse(opts.body);
+  if(slot==='list')return Response.json({ok:true,saved});
+  writes.push(slot);
+  if(image)firstImage();
+  const id=saved[slot]=String(writes.length+20);
+  return Response.json({ok:true,item:{id,url:image||'data:video/mp4;base64,AAAA',type:image?'image':'video'}});
+ };
+ const api={generate:async()=>({id:'10',url:'image',type:'image'}),save:async()=>({saved:true}),
+  fruitWallet:async()=>({enabled:true,live:true,available:3}),fruit:async b=>{
+   if(b.action==='validate')return {summary:{seconds:9}};
+   videos++;await started;saved.omni='12';return {state:'saved',mediaId:'12'};
+  },source:async id=>({item:{id,type:'video',url:'movie'}})};
+ const state={id:JSON.stringify(['t','k','b']),goal:'Oferta',slides:5,open:true,api,auto:true};
+ const s={active:{key:'k',brandId:'b',accounts:[]},tenant:{id:'t'},campaign:state};
+ mountCampaign({querySelector:()=>null,prepend(){}},s,{sameSession:()=>true});
+ await box.onclick({target:{closest:()=>({dataset:{c:'plan'}})}});
+ for(let i=0;i<30&&state.packing;i++)await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(approvals,1);assert.equal(videos,1);
+ assert.equal(writes.length,16);assert.equal(new Set(writes).size,16);
+ assert.match(root.innerHTML,/20 de 20/);
+ assert.ok(state.pack.pieces.reel&&state.pack.pieces.horizontal);
+});
