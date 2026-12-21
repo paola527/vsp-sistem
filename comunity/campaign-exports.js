@@ -14,7 +14,7 @@ function requestId(args,row,slot){
 }
 // Scope and campaign IDs always come from the same guarded request. No cross-business asset lookup.
 async function inventory(db,args,id){
- const row=(await db.query('SELECT id,plan,flyer_request AS "flyerRequest",video_request AS "videoRequest" FROM vsp_cp16_campaigns WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4',[...args,id])).rows[0];
+ const row=(await db.query('SELECT id,plan,review,flyer_request AS "flyerRequest",video_request AS "videoRequest" FROM vsp_cp16_campaigns WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4',[...args,id])).rows[0];
  if(!row)return null;
  const keys=Object.fromEntries(slots(row.plan.slides).map(k=>[k,requestId(args,row,k)]));
  const ids=new Map(Object.entries({...keys,original:row.flyerRequest,omni:row.videoRequest}).map(([key,value])=>[value,key]));
@@ -32,6 +32,42 @@ function inputs(slot,n){
  if(slot==='animated')return ['story'];
  return ['omni'];
 }
+const editable={
+ facebook:['feed','card1','reel','animated'],instagram:['feed','card1','reel','animated'],
+ youtube:['reel','horizontal'],telegram:['feed','reel'],whatsapp:['story','reel'],
+ tiktok:['story','reel'],ads:['landscape','display']
+};
+async function saveReview(db,args,id,rev,changes){
+ if(!Number.isSafeInteger(rev)||rev<0||!changes||typeof changes!=='object'||Array.isArray(changes))return null;
+ const clean={},expected=new Map();
+ for(const [key,value] of Object.entries(changes)){
+  const [platform,slot]=key.split('.');
+  if(!Object.hasOwn(editable,platform)||!editable[platform].includes(slot)||key!==platform+'.'+slot||
+     !value||typeof value.text!=='string'||value.text.length>(platform==='telegram'?1024:2200)||
+     (slot==='animated'&&value.text)||!Array.isArray(value.ids))return null;
+  const ids=value.ids;
+  if(slot==='card1'?ids.length<5||ids.length>8:ids.length!==1)return null;
+  if(new Set(ids).size!==ids.length)return null;
+  for(const media of ids){
+   if(typeof media!=='string'||!/^\d{1,18}$/.test(media))return null;
+   const video=['reel','animated','horizontal'].includes(slot);
+   if(expected.has(media)&&expected.get(media)!==video)return null;
+   expected.set(media,video);
+  }
+  clean[key]={ids,text:value.text};
+ }
+ if(expected.size){
+  const assets=await db.query(`SELECT id::text,media_url LIKE 'data:video/mp4%' AS video FROM vsp_cp16_media
+   WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=ANY($4::bigint[])
+   AND saved_at IS NOT NULL AND NOT replaced`,[...args,[...expected.keys()]]);
+  if(assets.rows.length!==expected.size||assets.rows.some(m=>expected.get(m.id)!==m.video))return null;
+ }
+ const review={rev:rev+1,changes:clean};
+ const updated=await db.query(`UPDATE vsp_cp16_campaigns SET review=$5::jsonb
+   WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4
+   AND coalesce((review->>'rev')::int,0)=$6 RETURNING id`,[...args,id,JSON.stringify(review),rev]);
+ return updated.rows.length?review:null;
+}
 function mount({app,cp16,store,creative,stageFail}){
  const path=cp16.route+'/creative/campaign/:id/pack';
  app.post(path,...cp16.guard,async(req,res)=>{
@@ -46,7 +82,12 @@ function mount({app,cp16,store,creative,stageFail}){
    const found=await store(req,(db,args)=>inventory(db,args,id));
    if(!found)return fail(404,'CAMPAIGN_MISSING');
    const {saved,row,keys}=found;
-   if(slot==='list')return send({saved});
+   if(slot==='list')return send({saved,review:row.review});
+   if(slot==='review'){
+    if(!saved.original||saved.original!==req.body.flyerId)return fail(409,'CAMPAIGN_CONFLICT');
+    const review=await store(req,(db,args)=>saveReview(db,args,id,req.body.rev,req.body.changes));
+    return review?send({review}):fail(409,'REVIEW_CONFLICT');
+   }
    if(!Object.hasOwn(keys,slot)||!saved.original||saved.original!==req.body.flyerId)return fail(409,'CAMPAIGN_CONFLICT');
    const scope={tenantId,brandId,businessKey:business.key};
    const read=async mediaId=>{
@@ -100,10 +141,17 @@ async function authorizedMedia(pool,args,b){
  if(!Object.hasOwn(shapes,platform)||typeof slot!=='string'||!Object.hasOwn(shapes[platform],slot)||
     shapes[platform][slot]!==b.type||b.type==='story'&&b.text!=='')return null;
  const found=await require('./render-subscriptions').withTenant(pool,args[0],db=>inventory(db,args,b.campaignId));
- if(!found||found.saved[slot]!==b.mediaId)return null;
+ if(!found||(found.row.review?.rev||0)!==(b.reviewRev??0))return null;
+ const change=found.row.review?.changes?.[platform+'.'+slot];
+ if(change){
+  if(change.ids[0]!==b.mediaId||change.text!==b.text)return null;
+  if(slot==='card1'&&JSON.stringify(change.ids)!==JSON.stringify(b.cards))return null;
+  return change.ids;
+ }
+ if(found.saved[slot]!==b.mediaId)return null;
  if(slot!=='card1')return [b.mediaId];
  const ids=inputs('vertical',found.row.plan.slides||5).map(key=>found.saved[key]);
  if(ids.some(x=>!x)||!Array.isArray(b.cards)||ids.length!==b.cards.length||ids.some((id,i)=>id!==b.cards[i]))return null;
  return ids;
 }
-module.exports={inventory,requestId,slots,inputs,mount,destination,authorizedMedia};
+module.exports={saveReview,inventory,requestId,slots,inputs,mount,destination,authorizedMedia};

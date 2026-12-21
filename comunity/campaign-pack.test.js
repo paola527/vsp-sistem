@@ -296,3 +296,81 @@ test('one validated sample prepares 20 pieces, resumes without writes and groups
  assert.equal(sent.size,12);assert.equal(confirmations,1);
  assert.equal(rows.filter(x=>!x.body&&x.reason).length,2);
 });
+test('review saves only business gallery ids, rejects stale and incompatible changes',async()=>{
+ const {saveReview}=require('./campaign-exports');
+ const scope=['tenant','brand','business'],id='campaign';
+ let writes=0;
+ const db={query:async(sql,args)=>{
+  assert.deepEqual(args.slice(0,3),scope);
+  if(sql.startsWith('SELECT')){
+   assert.match(sql,/saved_at IS NOT NULL AND NOT replaced/);
+   return {rows:args[3].filter(x=>x!=='90').map(id=>({id,video:id==='91'}))};
+  }
+  assert.match(sql,/review->>'rev'/);assert.equal(args[3],id);
+  if(args[5]!==writes)return {rows:[]};
+  writes++;return {rows:[{id}]};
+ }};
+ const apply=(ids,key='facebook.card1')=>saveReview(db,scope,id,0,{[key]:{ids,text:'Oferta'}});
+ const cards=['1','2','3','4','5','6'];
+ for(const invalid of [cards.slice(0,4),[...cards,'1'],[...cards,'90'],[...cards,'91']])assert.equal(await apply(invalid),null);
+ assert.equal(await apply(['1'],'instagram.reel'),null);
+ assert.equal(await apply(['1'],'unknown.feed'),null);
+ assert.equal((await apply(cards)).rev,1);
+ assert.equal(await apply(cards),null);assert.equal(writes,1);
+});
+test('review routes six saved images in order and isolates edits by network and format',async()=>{
+ const {routes}=await mod();
+ const ids=['16','17','18','19','20','30'];
+ const changed={...c,pack:{pieces,assets:{30:{id:'30',url:'asset',saved:true}},review:{rev:3,changes:{
+  'facebook.card1':{ids,text:'Carrete'},'instagram.card1':{ids,text:'IG'},'facebook.feed':{ids:['30'],text:'Nuevo'}
+ }}}};
+ const rows=routes(accounts,changed,'no');
+ assert.equal(rows[0].body.text,'Nuevo');assert.equal(rows[0].body.mediaId,'30');
+ assert.equal(rows[4].body.text,'etiqueta');assert.equal(rows[4].body.mediaId,'12');
+ assert.equal(rows[1].body.reviewRev,3);assert.deepEqual(rows[1].body.cards,ids);
+ assert.deepEqual(rows[5].body.cards,ids);assert.equal(rows[5].body.text,'IG');
+ delete changed.pack.assets[30];
+ assert.equal(routes(accounts,changed,'no')[1].body,undefined);
+});
+test('Mandar a redes rehearses selected routes with no network request',async t=>{
+ const {groupPanel}=await mod();
+ let calls=0;t.mock.method(global,'fetch',async()=>{calls++;throw Error('network')});
+ const nodes={},root={isConnected:true,querySelector:x=>nodes[x]??={},querySelectorAll:()=>[]};
+ const s={active:{name:'Prueba',key:'k',accounts},tenant:{id:'1'}};
+ const state={...c,audience:'no',omit:new Set(['facebook:1|feed'])};
+ groupPanel({querySelector:()=>root},s,state,()=>true);
+ assert.match(root.innerHTML,/data-rehearse checked/);
+ root.querySelector('[data-rehearse]').checked=true;
+ await nodes['[data-group-send]'].onclick();
+ assert.match(state.batchNote,/11 rutas · 0 envíos/);
+ state.onlyReview='instagram.card1';
+ groupPanel({querySelector:()=>root},s,state,()=>true);
+ await nodes['[data-group-send]'].onclick();
+ assert.match(state.batchNote,/1 ruta · 0 envíos/);assert.equal(calls,0);
+});
+test('review window opens on six slots, routes the saved order to both networks and returns to global review',async t=>{
+ const {packPanel,routes}=await mod();
+ const original=global.document;
+ t.after(()=>{if(original)global.document=original;else delete global.document});
+ const nodes={},dialog={isConnected:true,setAttribute(){},showModal(){this.open=true},close(){this.open=false},querySelectorAll:()=>[],querySelector:()=>null};
+ global.document={createElement:name=>{assert.equal(name,'dialog');return dialog}};
+ const root={isConnected:true,querySelector:sel=>nodes[sel]??={},querySelectorAll:()=>[],scrollIntoView(){}};
+ const box={append:n=>assert.equal(n,dialog),querySelector:()=>root};
+ const state={...c,plan:{...c.plan,slides:5},pack:{pieces,notes:{}},image:'sample'};
+ let saves=0;
+ t.mock.method(global,'fetch',async(url,opts)=>{
+  const b=JSON.parse(opts.body);
+  assert.equal(b.slot,'review');assert.equal(b.rev,0);
+  assert.deepEqual(b.changes['facebook.card1'].ids,['16','17','18','19','20','12']);
+  assert.equal(b.changes['instagram.card1'].text,'etiqueta');
+  saves++;return {ok:true,json:async()=>({ok:true,review:{rev:1,changes:b.changes}})};
+ });
+ packPanel(box,{tenant:{id:'t'},active:{key:'k',brandId:'b',accounts}},state,()=>true,()=>{},null);
+ nodes['[data-review]'].onclick();
+ assert.match(dialog.innerHTML,/Publicidad Vintage Retro/);
+ const click=(op,i)=>dialog.onclick({target:{closest:()=>({dataset:{op,i}})}});
+ await click('save');assert.equal(saves,1);
+ assert.equal(routes(accounts,state,'no')[5].body.cards.length,6);
+ await click('tab',3);assert.match(dialog.innerHTML,/Foto vertical/);
+ await click('all');assert.equal(dialog.open,false);assert.match(root.innerHTML,/Mandar a redes/);
+});

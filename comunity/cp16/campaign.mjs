@@ -8,8 +8,8 @@ const extras={title:'Nombre de campaña',visual:'Escena de video',whatsapp:'What
 const pendingLabel=key=>/^slide[2-8]$/.test(key)?'Lámina '+key.slice(5):labels[key]||extras[key]||'Texto de campaña';
 function planningNotice(engines){
  if(engines?.kimi==='empty')return 'La API de Kimi reporta saldo disponible en cero. VSP volverá a consultar el saldo al crear el plan e intentará con Gemini si hace falta.';
- if(['disabled','denied'].includes(engines?.kimi))return 'Kimi no está disponible para esta cuenta. La planificación depende de Gemini.';
- return 'VSP solicita el plan primero a Kimi. Gemini puede completar lo que falte.';
+ if(['disabled','denied'].includes(engines?.kimi))return 'Gemini prepara el plan de campaña.';
+ return 'VSP prepara el plan con los motores habilitados.';
 }
 const messages={PLAN_UNAVAILABLE:'Los motores no pudieron completar el plan. Tus avances se conservan.',CAMPAIGN_CONFLICT:'Actualiza las campañas guardadas para abrir la última versión.',KIMI_LIMIT:'Revisa el saldo y los límites de Kimi.',KIMI_DISABLED:'Kimi está desactivado.',PROFILE_UNAVAILABLE:'No se pudo consultar el perfil autorizado.',CAMPAIGN_BUSY:'Ya se prepara una campaña de este negocio.'};
 async function planFor(tenant,key,brandId,goal,requestId,sourceId,resume=false,slides=5){
@@ -207,6 +207,14 @@ export function mountCampaign(root,s,ctx){
   }
   return notes.join(' ');
  }
+ c.reviewAction=(item,text,op)=>{
+  if(!current()||!item?.id||s.pauta?.busy||s.pauta?.saving||s.pauta?.immediateChecking)return false;
+  if(s.pauta&&(s.pauta.editId||s.pauta.budget||s.pauta.text)&&!confirm('¿Sustituir el borrador del formulario?'))return false;
+  s.items=[item,...(s.items||[]).filter(x=>String(x.id)!==String(item.id))];s.item=item;
+  c.open=false;s.pauta=null;s.intent=op;
+  s.campaignTransfer={key,brand,tenant,text,calendar:c.plan.calendar||'',mediaId:String(item.id)};
+  ctx.go('pautar');return true;
+ };
  box.onclick=async event=>{
   const button=event.target.closest('[data-c]');if(!button||!current())return;
   if(c.packing||c.sending)return ctx.notice('Espera a que termine la operación de campaña.');
