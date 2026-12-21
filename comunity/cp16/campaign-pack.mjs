@@ -241,6 +241,16 @@ export async function queueStyles(s,c,replace,rev){
  if(!response.ok||!data?.job?.state)throw Error(data?.code==='FLYER_QUOTA_EXHAUSTED'?'Cupo insuficiente. Conservamos la muestra.':'Producción sin confirmar. Consulta el avance antes de reintentar.');
  return data.job;
 }
+function productionLabel(pack){
+ if(pack.submitting)return 'Enviando solicitud…';
+ const job=pack.job;
+ if(!['queued','running'].includes(job?.state))return '';
+ if(pack.refreshFailed)return 'Avance sin confirmar';
+ if(job.state==='queued')return 'En cola…';
+ const index=cards20.indexOf(job.slot);
+ if(index>=0)return 'Generando imagen '+(index+1)+' de '+cards20.length+'…';
+ return job.slot?'Preparando adaptaciones…':'Procesando paquete…';
+}
 export function packPanel(box,s,c,current,jpeg,source){
  const root=box.querySelector('[data-pack]');
  if(!root)return;
@@ -294,15 +304,16 @@ export function packPanel(box,s,c,current,jpeg,source){
   const waiting=controls.filter(x=>!pieces[x.slot]?.saved);
   const reason=waiting.map(x=>pack.notes[x.slot]).find(Boolean);
   const hasFormats=visuals.length>0&&(!c.smart||c.v2);
+  const activity=c.smart?productionLabel(pack):'';
   const canRetry=waiting.some(x=>c.clip||!['horizontal','reel'].includes(x.slot));
 
   root.innerHTML=`<legend>2 · Paquete de campaña</legend>
    <strong>${c.smart&&!c.v2?'Muestra guardada':ready+' de '+max+' creaciones listas'}</strong>
-   ${pack.offer&&!c.v2?'<button type="button" data-produce>Crear paquete de 20 · revisar presupuesto</button>':''}
-   ${c.v2&&pack.job?.error==='STYLE_DUPLICATE'?'<button type="button" data-duplicate>Regenerar diseño repetido</button>':''}
+   ${activity?`<button type="button" disabled data-progress>${esc(activity)}</button>`:pack.offer&&!c.v2?'<button type="button" data-produce>Crear paquete de 20 · revisar presupuesto</button>':''}
+   ${!activity&&c.v2&&pack.job?.error==='STYLE_DUPLICATE'?'<button type="button" data-duplicate>Regenerar diseño repetido</button>':''}
    ${c.smart?'<small>3 textos, 2 guiones, 6 diseños, 1 carrusel, 3 historias, 2 clips, 1 flyer animado, 1 animación y 1 anuncio. Las adaptaciones se muestran aparte.</small>':`<small>3 textos, 2 guiones, ${images.length} imágenes con ${count} láminas, 3 clips de 5 s sin voz y una animación de 9 s con sonido en dos tamaños. Las dos versiones de 9 s cuentan juntas y se amplían a partir del original.</small>`}
    <progress aria-label="Creaciones listas" value="${ready}" max="${max}"></progress>
-   <small role="status">${esc(pack.step||'Preparando los archivos del negocio…')}</small>
+   <small role="status">${esc(pack.submitting?'Espera la confirmación del servidor.':pack.step||activity||'Preparando los archivos del negocio…')}</small>
    ${c.v2?'<small>'+ (cards20.every(k=>pieces[k]?.saved)?'Carrusel de 6 listo':'Carrusel pendiente')+' · '+(pieces.reel&&pieces.horizontal?'Animación en ambos tamaños':'Animación pendiente')+' · '+(pieces.display&&pieces.landscape?'Google Ads listo':'Google Ads pendiente')+'</small>':''}
    <div class="vp-strip" data-strip></div>
    ${!c.packing&&!c.busy&&reason?'<small>'+esc(waiting.filter(x=>pack.notes[x.slot]===reason).map(x=>x.name).join(', ')+' · '+reason)+'</small>':''}
@@ -355,13 +366,13 @@ export function packPanel(box,s,c,current,jpeg,source){
   if(!alive()||c.packing||c.busy||c.sending)return;
   if(!confirm(replace?'¿Regenerar este estilo? Se usará hasta 1 flyer y deberás validar de nuevo los formatos. Los anteriores quedan en Galería.':
    '¿Crear seis diseños diferentes y sus adaptaciones? Se usarán hasta 6 flyers. La muestra y los videos existentes se conservan. Sin nuevos créditos de video ni publicación.'))return;
-  c.packing=true;render();
+  c.packing=true;pack.submitting=true;render();
   try{
    const job=await queueStyles(s,c,replace,pack.job?.rev);
    if(!alive())return;
    c.v2=true;c.pack={pieces:{},notes:{},job};c.restorePack=true;
   }catch(e){pack.step=e.message}
-  finally{c.packing=false;if(alive())c.draw()}
+  finally{pack.submitting=false;c.packing=false;if(alive())c.draw()}
  }
  if(c.smart)c.regenerateStyle=i=>cards20[i]&&produce(cards20[i]);
  let automaticRecovery=false;
@@ -397,7 +408,7 @@ export function packPanel(box,s,c,current,jpeg,source){
     return;
    }
    if(!c.v2){c.v2=true;c.pack={pieces:{},notes:{},job};c.restorePack=true;return}
-   pack.job=job;pack.review=review||{};pack.assets??={};
+   pack.refreshFailed=false;pack.job=job;pack.review=review||{};pack.assets??={};
    for(const k of Object.keys(pieces))if(job.completed[k]!==pieces[k].id)delete pieces[k];
    for(const [slot,id] of Object.entries(job.completed)){
     if(pieces[slot]?.id===id)continue;
@@ -418,7 +429,7 @@ export function packPanel(box,s,c,current,jpeg,source){
     job.error==='STYLE_DUPLICATE'?'Diseño repetido en '+label+'. Se requiere autorización para regenerarlo.':
     job.state==='uncertain'?'Resultado sin confirmar en '+label+'. No se repetirá el cobro. '+(job.error||''):
     job.state==='failed'?'Pendiente · '+label+' · '+job.error:'En producción · '+label+'. Puedes cerrar y volver a la campaña.';
-  }catch(e){pack.step=e.message||'Sin conexión. Consulta el avance.'}
+  }catch(e){pack.refreshFailed=true;pack.step=e.message||'Sin conexión. Consulta el avance.'}
   finally{
    c.packing=false;
    if(alive()){
