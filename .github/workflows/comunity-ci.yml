@@ -1,7 +1,7 @@
 name: Comunity VSP — pruebas aisladas
 on:
   push:
-    branches: [comunity-vsp-integration, vsp-copia-mejorada, meta-org-20261216, fv-frutanovelas-9s-500-20261217]
+    branches: [comunity-vsp-integration, vsp-copia-mejorada, meta-org-20261216, fv-frutanovelas-9s-500-20261217, cp16-github-pages-migracion]
     paths:
       - 'comunity/**'
       - 'floot-comunity/helpers/comunityFlyers.tsx'
@@ -46,6 +46,10 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Install pinned FFmpeg binary for real MP4 regression
+        run: |
+          npm rebuild ffmpeg-static --ignore-scripts=false
+          node -e 'const p=require("ffmpeg-static"); require("node:fs").accessSync(p,require("node:fs").constants.X_OK); require("node:child_process").execFileSync(p,["-version"],{stdio:"inherit"})'
       - name: Repeated migration proves idempotence
         run: |
           npm run migrate:comunity
