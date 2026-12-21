@@ -20,9 +20,10 @@ function store(req,fn){
  return require('./render-subscriptions').withTenant(req.app.locals.vspQaPool,args[0],db=>fn(db,args));
 }
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const present=row=>({...row,missing:missing(row.plan)});
+const present=row=>({...row,missing:missing(row.plan,!!row.plan.slides,row.plan.slides)});
 function mount({app,cp16,parse,call,creative,stageFail,ask,backup}){
  const pending=new Set();
+ require('./campaign-exports').mount({app,cp16,store,creative,stageFail});
  // Rotate only a definitively released attempt, never an active or uncertain job.
  app.post(cp16.route+'/creative/campaign/:id/retry-video',...cp16.guard,async(req,res)=>{
   const fail=(status,code)=>stageFail(res,status,'campaign',code);
@@ -55,7 +56,8 @@ function mount({app,cp16,parse,call,creative,stageFail,ask,backup}){
   const fail=(status,code)=>stageFail(res,status,'campaign',code);
   const {business:b,tenantId}=req.cp16;
   if(req.vspSession.source!=='comunity'||!b?.brandId||String(b.brandId)!==req.body?.brandId)return fail(403,'BRAND_FORBIDDEN');
-  const {goal,requestId,sourceId=null}=req.body;
+  const {goal,requestId,sourceId=null,slides=5}=req.body;
+  if(!Number.isInteger(slides)||slides<5||slides>8)return fail(400,'INVALID_REQUEST');
   if(!uuid.test(String(requestId))||typeof requestId!=='string'||(sourceId!==null&&(typeof sourceId!=='string'||!/^\d{1,19}$/.test(sourceId))))return fail(400,'INVALID_REQUEST');
   if(typeof goal!=='string'||!goal.trim()||goal.length>700)return fail(400,'INVALID_GOAL');
   const id=JSON.stringify([tenantId,b.key,b.brandId]);
@@ -72,11 +74,14 @@ function mount({app,cp16,parse,call,creative,stageFail,ask,backup}){
    const previous=await store(req,async(db,args)=>(await db.query(selectPlan+' AND c.id=$4',[...args,requestId])).rows[0]);
    if(previous){
     if(previous.goal!==goal.trim()||previous.sourceId!==sourceId)return ()=>fail(409,'CAMPAIGN_CONFLICT');
-    if(req.body.resume!==true||!missing(previous.plan).length)
+    if(req.body.resume!==true||!missing(previous.plan,req.body.multi===true||!!previous.plan.slides,previous.plan.slides||slides).length)
      return ()=>res.set('Cache-Control','no-store').json({ok:true,...present(previous)});
    }
    const channel=b.accounts.find(a=>a.validity==='identity_verified');
+   const multi=req.body.multi===true||!!previous?.plan?.slides;
+   const count=previous?.plan?.slides||slides;
    const context={business:b.name,goal:goal.trim()};
+   if(multi)context.carouselSlides=count;
    if(sourceId){
     const source=await creative(req,{operation:'cp16_source',tenantId,brandId:String(b.brandId),businessKey:b.key,mediaId:sourceId});
     if(!source.data?.ok||!source.data.item)return ()=>fail(404,'MEDIA_NOT_FOUND');
@@ -99,13 +104,14 @@ function mount({app,cp16,parse,call,creative,stageFail,ask,backup}){
    }
    const balance=status.balance;
    const {plan,planner}=await planCampaign(JSON.stringify(context),{
-    ask,backup,balance,previous:previous?.plan,priorPlanner:previous?.planner,
+    ask,backup,balance,multi,slides:count,previous:previous?.plan,priorPlanner:previous?.planner,
     report:(engine,result)=>{
      console.info('[VSP-PLAN]',engine,result);
      if(engine==='kimi'&&result==='KIMI_QUOTA')status.balance='unknown';
      status[engine==='kimi'?'kimi':'planning']=result==='ok'?'available':result==='partial'?'partial':'unconfirmed';
     }
    });
+   if(multi)plan.slides=count;
    const saved=await store(req,async(db,args)=>{
     const current=await db.query(`SELECT 1 FROM vsp_cp16_planner_leases c WHERE ${scoped}
      AND token=$4 AND expires>now() FOR UPDATE`,[...args,token]);

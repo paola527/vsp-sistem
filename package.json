@@ -12,16 +12,17 @@
     "test:frutanovelas": "node comunity/fruta/check.cjs"
   },
   "dependencies": {
-    "google-auth-library": "^9.15.1",
-    "express": "^4.21.2",
-    "sharp": "0.34.5",
-    "pg": "^8.16.3",
-    "@remotion/renderer": "4.0.538",
     "@remotion/bundler": "4.0.538",
-    "remotion": "4.0.538",
+    "@remotion/renderer": "4.0.538",
+    "@sparticuz/chromium": "138.0.2",
+    "express": "^4.21.2",
+    "ffmpeg-static": "5.2.0",
+    "google-auth-library": "^9.15.1",
+    "pg": "^8.16.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "@sparticuz/chromium": "138.0.2"
+    "remotion": "4.0.538",
+    "sharp": "0.34.5"
   },
   "engines": {
     "node": ">=20.0.0"

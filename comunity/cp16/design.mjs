@@ -57,7 +57,8 @@ export const kitFields=`<fieldset class="brand-kit">
  <label>Estilo habitual<input data-style maxlength="160" placeholder="Ej. cálido, con luz natural"></label>
  <button type="button" data-save-style>Guardar identidad</button>
  </fieldset>`;
-async function resize(file,logo){
+export const flyerPresets=['Publicitario moderno','Fotografía hiperrealista','Elegante y minimalista','Ilustración artística','Caricatura','Publicidad Vintage Retro'];
+export async function resize(file,logo){
  if(!file?.size||file.size>20000000||!/^image\/(png|jpeg|webp|heic|heif|avif)$/i.test(file.type))
   throw Error('Elige una foto de hasta 20 MB en un formato compatible con tu dispositivo.');
  const img=new Image(),src=URL.createObjectURL(file);

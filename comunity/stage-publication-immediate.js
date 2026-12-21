@@ -2,6 +2,7 @@
 // PI: existing gallery and CP16 authorization are authoritative.
 // Identity verification alone is not authorization to send.
 const {mediaCompatible}=require('./stage-publication-schedules');
+const exportsForCampaign=require('./campaign-exports');
 const publicationEngine=require('./stage-publication-engine');
 const additional=require('./stage-publication-additional');
 const {pageAccess,pagePublicationPermissions,readGraph,instagramPublicationPermissions}=require('./stage-meta-checks');
@@ -36,7 +37,7 @@ async function deliverInstagramMedia({prepared,item,pool,seal,env,store}){
  return delivered;
 }
 function validate(body,business){
- if(!body||typeof body.mediaId!=='string'||!id.test(body.mediaId)||typeof body.text!=='string'||body.text.length>2200||!['post','story','reel','video'].includes(body.type)||body.consent!==true||!Array.isArray(body.targets)||!body.targets.length||body.targets.length>12||new Set(body.targets).size!==body.targets.length)return 'INVALID_PUBLICATION';
+ if(!body||typeof body.mediaId!=='string'||!id.test(body.mediaId)||typeof body.text!=='string'||body.text.length>2200||(!['post','story','reel','video'].includes(body.type)&&!(body.campaignId&&body.type==='carousel'))||body.consent!==true||!Array.isArray(body.targets)||!body.targets.length||body.targets.length>12||new Set(body.targets).size!==body.targets.length)return 'INVALID_PUBLICATION';
  const authorized=(business.accounts||[]).filter(a=>a.validity==='identity_verified').map(a=>a.platform+':'+a.accountId);
  if(body.targets.some(t=>typeof t!=='string'||!authorized.includes(t)))return 'CHANNEL_REQUIRED';
  if(body.targets.some(t=>t.startsWith('whatsapp:'))&&(body.targets.length!==1||body.privacy!=='PRIVATE_MESSAGE'||body.text.trim()!==''||!['post','video'].includes(body.type)||typeof body.recipient!=='string'||!/^[1-9]\d{6,14}$/.test(body.recipient)))return 'WHATSAPP_PRIVATE_TEMPLATE_REQUIRED';
@@ -172,18 +173,57 @@ function mount({app,cp16,parse,call,stageFail,unseal,seal,config,storeMedia=requ
  const scope=req=>[req.cp16.tenantId,String(req.cp16.business.brandId),req.cp16.business.key];
  async function run(req,res,write){
   const fail=(status,c)=>stageFail(res,status,'publication_immediate',c);
-  const b=req.body,business=req.cp16.business;
+  const b=req.body,sourceBusiness=req.cp16.business;
+  const campaign=b?.campaignId!==undefined;
+  const business=campaign?exportsForCampaign.destination(req.cp16,b):sourceBusiness;
+  if(!business)return fail(403,'CHANNEL_REQUIRED');
   const invalid=validate(b,business);
   if(invalid)return fail(invalid==='CHANNEL_REQUIRED'?403:400,invalid);
   if(b.privacy==='PRIVATE_MESSAGE'&&!b.targets.every(t=>t.startsWith('whatsapp:')))return fail(400,'WHATSAPP_PRIVATE_TEMPLATE_REQUIRED');
   if(write&&(b.sendConsent!==true||!['PUBLIC','PRIVATE_MESSAGE'].includes(b.privacy)||b.privacy==='PRIVATE_MESSAGE'&&!b.targets.every(t=>t.startsWith('whatsapp:'))))return fail(400,'SEND_CONSENT_REQUIRED');
   try{
-   const source=await call('comunity',{operation:'cp16_source',session:parse(req).session,tenantId:req.cp16.tenantId,brandId:business.brandId,businessKey:business.key,mediaId:b.mediaId});
-   if(source.status!==200||source.data?.ok!==true)return fail([403,404].includes(source.status)?source.status:503,'MEDIA_UNAVAILABLE');
-   const item=source.data.item;
+   const ids=campaign?await exportsForCampaign.authorizedMedia(app.locals.vspQaPool,scope(req),b):[b.mediaId];
+   if(!ids)return fail(403,'CAMPAIGN_ASSET_MISMATCH');
+   const items=[];
+   for(const mediaId of ids){
+    const source=await call('comunity',{operation:'cp16_source',session:parse(req).session,tenantId:req.cp16.tenantId,brandId:sourceBusiness.brandId,businessKey:sourceBusiness.key,mediaId});
+    if(source.status!==200||source.data?.ok!==true||String(source.data.item?.id)!==mediaId)return fail([403,404].includes(source.status)?source.status:503,'MEDIA_UNAVAILABLE');
+    items.push(source.data.item);
+   }
+   const item=items[0];
    if(!mediaCompatible(item,b))return fail(400,'MEDIA_FORMAT_INVALID');
    const pool=app.locals?.vspQaPool,cfg=config?.(),targets=[];
    for(const target of b.targets){
+    const extended=campaign&&['story','reel','carousel'].includes(b.type)&&/^(facebook|instagram):/.test(target);
+    if(extended){
+     const ig=target.startsWith('instagram:');
+     if(ig&&!instagramEnabled(env)){targets.push({target,status:'blocked',code:'INSTAGRAM_POSTING_DISABLED'});continue}
+     const parts=[];
+     let grant,movie;
+     try{
+      grant=await (ig?igGrantFor:grantFor)({pool,unseal,config:cfg,tenantId:req.cp16.tenantId,target,business});
+      if(b.type==='carousel'){
+       for(const asset of items){
+        if(asset.type!=='image')throw code('MEDIA_FORMAT_INVALID');
+        if(ig)parts.push(await prepareInstagramMedia(asset,env));
+        else parts.push(image(asset).bytes);
+       }
+      }else movie=additional.bytes(item,'video').data;
+     }catch(e){
+      targets.push({target,status:'blocked',code:['META_REAUTHORIZE','INSTAGRAM_REAUTHORIZE','MEDIA_FORMAT_INVALID','INSTAGRAM_MEDIA_NOT_VERIFIED'].includes(e.code)?e.code:'PERMISSION_UNCONFIRMED'});
+      continue;
+     }
+     if(!write){targets.push({target,status:'ready',code:'PERMISSION_VERIFIED'});continue}
+     try{
+      const result=await dispatch({pool,scope:scope(req),b,item,target,grant,config:cfg,send:async args=>{
+       const images=[];
+       for(const [i,part] of parts.entries())images.push(ig?(await deliverInstagramMedia({prepared:part,item:items[i],pool,seal,env,store:storeMedia})).url:part);
+       return require('./campaign-meta').publish({...args,kind:b.type,images,movie});
+      }});
+      targets.push(result);
+     }catch{targets.push({target,status:'uncertain',code:'RECORD_UNCONFIRMED'})}
+     continue;
+    }
     if(!supported(b,item,target,env)){targets.push({target,status:'blocked',code:target.startsWith('instagram:')&&b.type==='post'&&item.type==='image'&&b.privacy==='PUBLIC'?'INSTAGRAM_POSTING_DISABLED':'PROVIDER_OR_FORMAT_NOT_ENABLED'});continue;}
     let grant,prepared;
     const ig=target.startsWith('instagram:'),wa=target.startsWith('whatsapp:'),other=additional.supports(b,item,target,env);

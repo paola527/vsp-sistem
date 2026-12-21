@@ -110,3 +110,5 @@ CREATE TABLE IF NOT EXISTS vsp_cp16_planner_leases (
 ALTER TABLE vsp_fruta_live_credits ADD COLUMN IF NOT EXISTS general_units integer NOT NULL DEFAULT 0;
 ALTER TABLE vsp_fruta_live_credits ADD COLUMN IF NOT EXISTS general_ref uuid;
 CREATE UNIQUE INDEX IF NOT EXISTS vsp_fruta_general_ref ON vsp_fruta_live_credits(general_ref) WHERE general_ref IS NOT NULL;
+
+ALTER TABLE vsp_cp16_campaigns ADD COLUMN IF NOT EXISTS review jsonb NOT NULL DEFAULT '{}'::jsonb;
