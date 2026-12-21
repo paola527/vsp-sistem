@@ -168,6 +168,7 @@ if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
   const app = createStageApp();
   app.listen(port, () => {
+    app.locals.startCampaignWorker?.();
     console.log(`STAGE listening on ${port}`);
     if(app.locals.vspQaPool)require('./comunity/render-creative-check').start(app.locals.vspQaPool)
       .catch(e=>console.error('[V10-RENDER] failed',e.code||'STORAGE_NOT_READY'));

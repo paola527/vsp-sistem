@@ -84,7 +84,7 @@ async function appendVideo(db,args,id,found,job){
 }
 function start(pool,geminiRouter){
  worker.start(pool,executor(pool,geminiRouter));
- require('./campaign-recovery').recover(pool).then(x=>console.info('[AC14-RECOVERY]',JSON.stringify(x))).catch(()=>console.warn('[AC14-RECOVERY] unavailable'));
+ require('./campaign-recovery').verify(pool).then(x=>console.info('[AC14-RECOVERY]',JSON.stringify(x))).catch(()=>console.warn('[AC14-RECOVERY] unavailable'));
  // The paid Omni route saves independently, sometimes after the browser disconnects.
  // Reconcile only saved originals for authorized jobs. Never start a provider here.
  async function reconcile(){

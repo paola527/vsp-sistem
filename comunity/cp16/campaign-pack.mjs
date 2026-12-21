@@ -293,7 +293,7 @@ export function packPanel(box,s,c,current,jpeg,source){
   const visuals=controls.filter(x=>pieces[x.slot]?.saved);
   const waiting=controls.filter(x=>!pieces[x.slot]?.saved);
   const reason=waiting.map(x=>pack.notes[x.slot]).find(Boolean);
-  const hasFormats=visuals.length>0;
+  const hasFormats=visuals.length>0&&(!c.smart||c.v2);
   const canRetry=waiting.some(x=>c.clip||!['horizontal','reel'].includes(x.slot));
 
   root.innerHTML=`<legend>2 · Paquete de campaña</legend>
@@ -317,6 +317,7 @@ export function packPanel(box,s,c,current,jpeg,source){
     </details>`).join('')}</div>`;
   const strip=root.querySelector('[data-strip]');
   if(strip?.append){
+   if(c.smart&&!c.v2)for(const x of visuals.filter(x=>!x.mode))mediaView(strip,pieces[x.slot],x.name);
    for(const x of visuals.filter(x=>x.mode)){
     const img=document.createElement('img');img.alt=x.name;img.loading='lazy';img.src=pieces[x.slot].url;strip.append(img);
    }
@@ -382,8 +383,15 @@ export function packPanel(box,s,c,current,jpeg,source){
       pack.step='Recuperando sin IA · '+name;render();
       const result=await request(key);
       if(!result.item?.id)throw Error('No se confirmó el archivo.');
-      pack.legacy++;
+      saved[key]=String(result.item.id);pack.legacy++;
      }
+    }
+    // Keep the recovered prior videos immediately playable, without claiming new designs.
+    for(const [,key] of movies)if(saved[key]&&!pieces[key]){
+     const {item}=await c.api.source(saved[key]);
+     if(!alive())return;
+     if(String(item?.id)!==saved[key])throw Error('Video sin confirmar.');
+     accept(key,item);
     }
     pack.step=intelligent?('Versión anterior · '+pack.legacy+' archivos en Galería. Reutilizan una foto. Activa los seis estilos para crear el paquete de 20.'):'Producción no disponible en este entorno.';
     return;

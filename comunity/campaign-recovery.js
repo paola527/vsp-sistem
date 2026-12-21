@@ -1,13 +1,13 @@
 'use strict';
-// One-off STAGE recovery of the explicitly requested historical campaign.
+// Read-only STAGE acceptance check of the explicitly requested historical campaign.
 // Match the approved title and the first 157 normalized letters of the recorded script.
 // Never search by account name alone. No customer strings or media in operational logs.
-const {inventory,inputs}=require('./campaign-exports');
+const {inventory}=require('./campaign-exports');
 const {renderFlyer}=require('./render-flyers');
 const {withTenant}=require('./render-subscriptions');
-const {encode}=require('./campaign-media');
+const {videos,verifyJPEG}=require('./campaign-media');
 const worker=require('./campaign-worker');
-async function recover(pool){
+async function verify(pool){
  await worker.ensure(pool);
  const normalized=field=>"regexp_replace(translate(lower(plan->>'"+field+"'),'áéíóúüñ','aeiouun'),'[^a-z]','','g')";
  const matches=await pool.query(`SELECT tenant_id,brand_id,business_key,id FROM vsp_cp16_campaigns
@@ -21,29 +21,23 @@ async function recover(pool){
  const read=()=>withTenant(pool,tenantId,db=>inventory(db,args,id));
  const found=await read();
  if(!found?.saved.original||!found.saved.omni||found.row.review?.v2||found.row.plan.slides!==5)return {matches:1,eligible:false};
- const {saved,keys}=found;
- const results={matches:1,existing:Object.keys(saved).length-2};
- for(const slot of ['vertical','wide','animated','reel','horizontal']){
-  if(saved[slot]){results[slot]='existing';continue}
-  const urls=[];
-  try{
-   for(const k of inputs(slot,5)){
-    if(!saved[k])throw Error('SOURCE_REQUIRED');
-    const src=await renderFlyer(pool,{...scope,operation:'cp16_source',mediaId:saved[k]});
-    if(src.data?.item?.id!==saved[k])throw Error('SOURCE_REQUIRED');
-    urls.push(src.data.item.url);
-   }
-   const url=await encode(slot,urls);
-   const current=await read();
-   if(current.keys[slot]!==keys[slot]||current.row.review?.v2)break;
-   if(!current.saved[slot]){
-    const label={vertical:'Clip vertical',wide:'Clip horizontal',animated:'Flyer animado',reel:'Reel',horizontal:'Video horizontal'}[slot];
-    await renderFlyer(pool,{...scope,operation:'cp16_save',mode:'import',name:(label+' · '+found.row.plan.title).slice(0,100),requestId:keys[slot],url});
-   }
-   results[slot]=(await read()).saved[slot]?'saved':'unconfirmed';
-  }catch(e){results[slot]=['SOURCE_REQUIRED','MEDIA_FORMAT_INVALID','EXPORT_BUSY'].includes(e.message)?e.message:'encode_failed'}
+ const {saved}=found;
+ const report={matches:1,files:Object.keys(saved).length-2,verifiedJPEGs:0,videoFiles:0,similarToFlyer:0};
+ async function source(k){
+  const r=await renderFlyer(pool,{...scope,operation:'cp16_source',mediaId:saved[k]});
+  return r.data?.item?.url;
  }
- results.after=Object.keys((await read()).saved).length-2;
- return results;
+ const original=await source('original');
+ for(const key of Object.keys(saved)){
+  if(['original','omni'].includes(key))continue;
+  const url=await source(key);
+  if(Object.hasOwn(videos,key)){
+   if(url?.startsWith('data:video/mp4;base64,'))report.videoFiles++;
+  }else{
+   await verifyJPEG(key,url);report.verifiedJPEGs++;
+   if(await require('./campaign-styles').visuallySimilar(original,url))report.similarToFlyer++;
+  }
+ }
+ return report;
 }
-module.exports={recover};
+module.exports={verify};

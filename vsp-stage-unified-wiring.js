@@ -638,7 +638,7 @@ function attachFlootAuth(app, auth, geminiApiKey, geminiRouter) {
   const cp16=require('./comunity/cp16-context').mount({app,base,authenticate,access,parse,call,registry:loadRegistry,stageFail,origin:metaOrigin});
    require('./comunity/stage-video').attachVideoRoutes({app,base,authenticate,access,parse,call,stageFail,cp16});
   if(app.locals.vspQaPool&&process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag')
-    require('./comunity/campaign-production').start(app.locals.vspQaPool,geminiRouter);
+    app.locals.startCampaignWorker=()=>require('./comunity/campaign-production').start(app.locals.vspQaPool,geminiRouter);
   require('./comunity/campaign').mount({app,cp16,parse,call,creative,stageFail});
   require('./comunity/stage-flyers').mountFlyers({app,base,authenticate,access,cp16,creative,stageFail,hasBrand,geminiRouter});
   require('./comunity/stage-publication-schedules').mountPublicationSchedules({app,cp16,parse,call,stageFail});
