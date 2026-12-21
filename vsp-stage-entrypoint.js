@@ -1,3 +1,5 @@
+// Stage kill switch before any provider module loads.
+process.env.VSP_KIMI_CREATIVE='false';
 const express = require('express');
 const path = require('path');
 const { Pool } = require('pg');

@@ -5,7 +5,7 @@ const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const names={feed:'Flyer',square:'Cuadrado',display:'Display cuadrado',landscape:'Display horizontal',story:'Historia',end:'Cierre',
  vertical:'Clip vertical',wide:'Clip horizontal',animated:'Flyer animado',reel:'Reel',horizontal:'Video horizontal'};
 function slots(count=5){
- return [...Object.keys(formats).filter(k=>!k.startsWith('card')||Number(k.slice(4))<=count),...Object.keys(videos)];
+ return [...Object.keys(formats).filter(k=>k!=='story2'&&(!k.startsWith('card')||Number(k.slice(4))<=count)),...Object.keys(videos)];
 }
 function requestId(args,row,slot){
  const hex=createHash('sha256').update(JSON.stringify(['campaign-v1',...args,row.id,row.flyerRequest,row.plan.slides||5,slot,
@@ -33,9 +33,9 @@ function inputs(slot,n){
  return ['omni'];
 }
 const editable={
- facebook:['feed','card1','reel','animated'],instagram:['feed','card1','reel','animated'],
- youtube:['reel','horizontal'],telegram:['feed','reel'],whatsapp:['story','reel'],
- tiktok:['story','reel'],ads:['landscape','display']
+ facebook:['feed','card1','reel','animated','story','story2','end','vertical','square'],instagram:['feed','card1','reel','animated','story','story2','end','vertical','square'],
+ youtube:['reel','horizontal','vertical','wide'],telegram:['feed','reel'],whatsapp:['story','reel','story2','end','vertical'],
+ tiktok:['story','reel','story2','end','vertical'],ads:['landscape','display']
 };
 async function saveReview(db,args,id,rev,changes){
  if(!Number.isSafeInteger(rev)||rev<0||!changes||typeof changes!=='object'||Array.isArray(changes))return null;
@@ -50,11 +50,11 @@ async function saveReview(db,args,id,rev,changes){
   if(new Set(ids).size!==ids.length)return null;
   for(const media of ids){
    if(typeof media!=='string'||!/^\d{1,18}$/.test(media))return null;
-   const video=['reel','animated','horizontal'].includes(slot);
+   const video=['reel','animated','horizontal','vertical','wide'].includes(slot);
    if(expected.has(media)&&expected.get(media)!==video)return null;
    expected.set(media,video);
   }
-  clean[key]={ids,text:value.text};
+  clean[key]={ids,text:value.text,validated:value.validated===true};
  }
  if(expected.size){
   const assets=await db.query(`SELECT id::text,media_url LIKE 'data:video/mp4%' AS video FROM vsp_cp16_media
@@ -63,7 +63,7 @@ async function saveReview(db,args,id,rev,changes){
   if(assets.rows.length!==expected.size||assets.rows.some(m=>expected.get(m.id)!==m.video))return null;
  }
  const review={rev:rev+1,changes:clean};
- const updated=await db.query(`UPDATE vsp_cp16_campaigns SET review=$5::jsonb
+ const updated=await db.query(`UPDATE vsp_cp16_campaigns SET review=review||$5::jsonb
    WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4
    AND coalesce((review->>'rev')::int,0)=$6 RETURNING id`,[...args,id,JSON.stringify(review),rev]);
  return updated.rows.length?review:null;
@@ -82,7 +82,19 @@ function mount({app,cp16,store,creative,stageFail}){
    const found=await store(req,(db,args)=>inventory(db,args,id));
    if(!found)return fail(404,'CAMPAIGN_MISSING');
    const {saved,row,keys}=found;
-   if(slot==='list')return send({saved,review:row.review});
+   const production=require('./campaign-production'),worker=require('./campaign-worker');
+   const enabled=process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&req.app?.locals?.vspQaPool;
+   if(slot==='list'||slot==='produce'||slot==='resume-job'){
+    if(!enabled)return slot==='list'?send({saved,review:row.review}):fail(503,'WORKER_UNAVAILABLE');
+    await worker.ensure(enabled);
+    if(slot!=='list'){
+     const job=await store(req,(db,args)=>production.command(db,args,id,req.body));
+     if(job?.denied)return fail(409,job.denied);
+     return job?.state?send({job}):fail(409,'CAMPAIGN_CONFLICT');
+    }
+    const job=await store(req,async(db,args)=>production.appendVideo(db,args,id,found,await worker.status(db,args,id)));
+    return send({saved,review:row.review,job,intelligent:true});
+   }
    if(slot==='review'){
     if(!saved.original||saved.original!==req.body.flyerId)return fail(409,'CAMPAIGN_CONFLICT');
     const review=await store(req,(db,args)=>saveReview(db,args,id,req.body.rev,req.body.changes));
@@ -147,7 +159,7 @@ async function authorizedMedia(pool,args,b){
  if(!Object.hasOwn(shapes,platform)||typeof slot!=='string'||!Object.hasOwn(shapes[platform],slot)||
     shapes[platform][slot]!==b.type||b.type==='story'&&b.text!=='')return null;
  const found=await require('./render-subscriptions').withTenant(pool,args[0],db=>inventory(db,args,b.campaignId));
- if(!found||(found.row.review?.rev||0)!==(b.reviewRev??0))return null;
+ if(!found||found.row.review?.v2||(found.row.review?.rev||0)!==(b.reviewRev??0))return null;
  const change=found.row.review?.changes?.[platform+'.'+slot];
  if(change){
   if(change.ids[0]!==b.mediaId||change.text!==b.text)return null;

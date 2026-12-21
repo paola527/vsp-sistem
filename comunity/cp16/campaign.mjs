@@ -1,4 +1,4 @@
-import {packPanel} from './campaign-pack.mjs';
+import {packPanel,queueStyles} from './campaign-pack.mjs';
 import {flyerPresets,styledIdea,resize,splitStyledIdea} from './design.mjs';
 import {studioClient} from './flyer.mjs';
 import {esc} from './ui.mjs';
@@ -27,7 +27,7 @@ export function mountCampaign(root,s,ctx){
  const slot=root.querySelector('[data-campaign-slot]');
  box.className='vsp-campaign';
  if(slot)slot.replaceChildren(box);else root.prepend(box);
- if(s.campaign?.id!==id)s.campaign={id,goal:'',open:false,auto:true,api:studioClient(tenant,brand,key)};
+ if(s.campaign?.id!==id)s.campaign={id,goal:'',open:false,smart:true,slides:6,auto:false,api:studioClient(tenant,brand,key)};
  const c=s.campaign;
  c.brandId=brand;
  const current=()=>ctx.sameSession()&&scope(s)===id&&s.campaign===c;
@@ -84,15 +84,15 @@ export function mountCampaign(root,s,ctx){
   ${c.history?`<div class="vc-history">${c.history.map((x,i)=>`<button type="button" data-c="open" data-index="${i}" ${locked}>${esc(x.plan.title||x.goal.slice(0,100))}${x.missing?.length?' · Plan parcial':''}${x.videoState==='failed'?' · Video pendiente':''}</button>`).join('')||'Aún no hay campañas guardadas.'}</div>`:''}
   ${c.source?'<strong>Pieza elegida · '+esc(c.source.name)+'</strong>':''}
   ${!p?`<section aria-label="Seis entregas"><strong>Una idea para tu paquete de campaña</strong><p>Revisa la muestra, valida el diseño y publica los formatos compatibles en conjunto.</p>${flows.map(([key,title],i)=>`<div><small>0${i+1} · ${title}</small></div>`).join('')}</section><label>¿Qué quieres conseguir?<textarea maxlength="700" rows="3" placeholder="Quiero vender más camarones este fin de semana" ${locked}>${esc(c.goal)}</textarea></label>
-  <label>Láminas del carrusel<select data-slides ${locked}>${[5,6,7,8].map(n=>`<option value="${n}" ${c.slides===n?'selected':''}>${n} láminas · ${15+n} creaciones</option>`).join('')}</select></label>
+  ${c.smart?'<small>20 creaciones · 6 estilos y carrusel de 6 láminas. Las adaptaciones van incluidas.</small>':`<label>Láminas del carrusel<select data-slides ${locked}>${[5,6,7,8].map(n=>`<option value="${n}" ${c.slides===n?'selected':''}>${n} láminas · ${15+n} creaciones</option>`).join('')}</select></label>`}
   <label>Estilo de campaña<select data-cstyle ${locked}><option value="">Automático</option>${flyerPresets.map(v=>`<option ${c.style===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label>
   <p data-plan-provider>${esc(planningNotice(c.engines))}</p><small>Se usa el perfil autorizado del negocio. Revisa los precios antes de publicar.</small>
   <label>Adjuntar foto de referencia<input type="file" data-product accept="image/jpeg,image/png,image/webp" ${locked}></label>
   ${c.photo?`<div class="vp-sample"><img src="${esc(c.photo)}" alt="Referencia"><button type="button" data-c="clear-photo" ${locked}>Quitar foto</button></div>`:''}
   <button type="button" data-c="sample" ${locked}>Crear muestra para el paquete</button>
-  <small>Valida una sola vez para preparar todos los formatos. O usa la creación directa de abajo.</small>
+${c.smart?'<small>Primero revisa la muestra. El presupuesto se confirma antes de producir.</small><button type="button" data-c="plan" '+locked+'>Solo preparar textos</button>':`  <small>Valida una sola vez para preparar todos los formatos. O usa la creación directa de abajo.</small>
   <label class="vc-check"><input type="checkbox" ${c.auto?'checked':''} ${locked}>Creación directa con flyer, carrusel, historias, clips y animación de 9 s con sonido. Usa el cupo de flyers y 3 créditos de video.</label>
-  <button type="button" data-c="plan" ${locked}>${c.auto?'Crear paquete completo ahora':'Preparar campaña'}</button>`:
+  <button type="button" data-c="plan" ${locked}>${c.auto?'Crear paquete completo ahora':'Preparar campaña'}</button>`}`:
   `<strong>Planificación · ${plannerName()}</strong>
   <small>${c.profile?'Perfil del negocio consultado':'Sin perfil o catálogo guardado · revisa los datos'} · ${c.record.missing?.length?'Plan parcial guardado':'Plan guardado'}</small>
   ${c.record.missing?.length?'<p>Por completar · '+esc(c.record.missing.map(pendingLabel).join(', '))+'</p>':''}
@@ -103,12 +103,12 @@ export function mountCampaign(root,s,ctx){
    <label>Editar instrucciones de diseño<textarea rows="5" data-art maxlength="1800" ${locked}>${esc(c.art)}</textarea></label>
    <button type="button" data-c="revise" ${locked}>Regenerar muestra</button>
    <button type="button" data-c="dismiss" ${locked}>Quitar de la vista</button>
-   <button type="button" data-c="accept" ${locked}>Validar y preparar ${15+(p.slides||5)} creaciones</button></div>`:''}
+   <button type="button" data-c="accept" ${locked}>${c.smart?"Validar y revisar presupuesto":"Validar y preparar "+(15+(p.slides||5))+" creaciones"}</button></div>`:''}
   ${needsFlyer()&&!c.sample&&!c.blockFlyer?`<button type="button" data-c="preview" ${locked}>${c.draftId?'Recuperar muestra':'Crear muestra para validar'}</button>`:''}
   ${needsVideo()&&!c.sample&&!c.blockVideo&&(!needsFlyer()||c.sent)?`<button type="button" data-c="video" ${locked}>${c.sent?'Consultar video':'Generar video · 3 créditos'}</button>`:''}</div>`}
   <strong role="status">${esc(c.busy||c.note||'')}</strong>
-  ${p?`${c.sample?'<p>Al validar se guardará la muestra y comenzará la producción. Un flyer y hasta 3 créditos de video. Sin publicar.</p>':''}<fieldset data-pack></fieldset><fieldset data-group></fieldset>
-  <details class="vp-more" ${c.image?'':'hidden'}><summary>Presentaciones por red</summary><div class="vc-grid">${placementCards(p)}</div></details>
+  ${p?`${c.sample?'<p>Revisa la oferta y el precio. El presupuesto incluye la muestra, seis diseños y el video si falta. Sin publicar.</p>':''}<fieldset data-pack></fieldset><fieldset data-group></fieldset>
+  <details class="vp-more" ${c.image&&!c.smart?'':'hidden'}><summary>Presentaciones por red</summary><div class="vc-grid">${placementCards(p)}</div></details>
   <details class="vp-more"><summary>Acciones individuales del original</summary>${destination()}</details><h3>Materiales y plan</h3><div class="vc-grid">${flows.map(([field,title],i)=>`<article><small>0${i+1}</small><h4>${title}</h4>
   ${field==='flyer'&&c.image?'<img alt="Flyer generado" src="'+esc(c.image)+'">':''}
   ${field==='dialogue'&&c.video?'<video controls playsinline preload="metadata" src="'+esc(c.video)+'"></video>':''}
@@ -174,7 +174,12 @@ export function mountCampaign(root,s,ctx){
    }catch(e){return 'Flyer pendiente. '+e.message+' Se pausó la creación del video.'}
   }
   // Start non-billable exports immediately, independently of the video provider.
-  if(current()&&c.flyer&&c.image&&op!=='video'){
+  if(current()&&c.flyer&&c.image&&op!=='video'&&c.smart){
+   progress('Enviando la producción aprobada…');
+   await queueStyles(s,c);
+   if(!current())return;
+   c.v2=true;
+  }else if(current()&&c.flyer&&c.image&&op!=='video'){
    c.launchFormats=true;
    progress('Preparando los formatos del flyer aprobado…');
    c.launchFormats=false;
@@ -258,10 +263,10 @@ export function mountCampaign(root,s,ctx){
     if(op==='use'){
      const {item}=await api.source(s.item.id);
      if(!current())return;
-     s.campaign={id,goal:'',open:true,auto:true,api,source:item};ctx.render();return;
+     s.campaign={id,goal:'',open:true,smart:true,slides:6,auto:false,api,source:item};ctx.render();return;
     }
     const record=c.history[Number(button.dataset.index)];
-    const restored={id,restorePack:true,goal:record.goal,open:true,api,plan:record.plan,profile:record.profile,record};
+    const restored={id,smart:true,restorePack:true,goal:record.goal,open:true,api,plan:record.plan,profile:record.profile,record};
     const missing=[];
     for(const [field,value] of [['source',record.sourceId],['flyer',record.imageSaved&&record.imageId],['clip',record.videoId]]){
      if(value)try{restored[field]=(await api.source(value)).item}catch{missing.push(field)}
@@ -319,6 +324,7 @@ export function mountCampaign(root,s,ctx){
    if(confirm('¿Empezar otra campaña? Tu plan seguirá guardado.')){delete s.campaign;ctx.render()}return;
   }
   if(['plan','sample'].includes(op)&&!c.goal.trim()){box.querySelector('textarea').focus();return}
+  if(c.smart&&op==='sample'&&!confirm('¿Generar una muestra con IA? Solo se descontará un flyer al guardar.'))return;
   if(op==='plan'&&c.auto&&!confirm('Se usará el cupo de flyers y hasta 3 créditos de video, usando el saldo general si hace falta. ¿Crear los materiales de la campaña?'))return;
   if(op==='video'&&!c.sent&&!confirm('Se descontarán 3 créditos al guardar el video de Gemini Omni, usando el saldo general si hace falta. ¿Continuar?'))return;
   try{
@@ -341,7 +347,7 @@ export function mountCampaign(root,s,ctx){
    }
    if(op==='accept'){
     if(c.art?.trim()!==c.renderedArt?.trim()){c.note='Regenera la muestra para ver tus cambios antes de validar.';return}
-    if(!c.sample||!confirm('¿Guardar el flyer, preparar el paquete y generar el video? Se usará un flyer y hasta 3 créditos de video, incluido saldo general si hace falta. Sin publicación.'))return;
+    if(!c.sample||!confirm(c.smart?'¿Confirmar el paquete de 20? Se guardará la muestra y se crearán 6 diseños (7 flyers en total). '+(needsVideo()&&!c.sent?'Hasta 3 créditos de video, incluido saldo general si hace falta. ':'Sin cargo nuevo de video. ')+'Sin publicar.':'¿Guardar el flyer, preparar el paquete y generar el video? Se usará un flyer y hasta 3 créditos de video, incluido saldo general si hace falta. Sin publicación.'))return;
     c.note=await media('accept');
     return;
    }
@@ -491,6 +497,7 @@ function mountPlacements(box,c,current,s){
  if(previewSource){previewSource.crossOrigin='anonymous';previewSource.src=c.image}
  const count=c.plan.slides||5;
  packPanel(box,s,c,current,jpeg,previewSource);
+ if(c.smart)return;
  box.onpackready=null;
  const refresh=[];box.onpackready=()=>refresh.forEach(fn=>fn());
  box.querySelectorAll('[data-network]').forEach(card=>{
