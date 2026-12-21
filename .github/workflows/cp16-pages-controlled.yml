@@ -1,0 +1,60 @@
+name: CP16 Pages — publicación controlada
+on:
+  workflow_dispatch:
+    inputs:
+      publish_public_entry:
+        description: 'Publicar SOLO entrada pública CP16; no migra autenticación. Mantiene sitio existente.'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: existing
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a9103342792d217e959215b4b5e6b8ea175f1606
+          path: cp16
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate pinned public entry
+        working-directory: cp16
+        run: node --test scripts/cp16-pages.test.mjs
+      - name: Assemble existing public pages and separate CP16 entry
+        run: |
+          mkdir -p site/cp-ui-16
+          for file in index.html acceso.html app.js styles.css comunity-bot-farm.html; do
+            cp "existing/$file" "site/$file"
+            cmp "existing/$file" "site/$file"
+          done
+          cp -R cp16/.cp16-pages-preview/cp-ui-16/. site/cp-ui-16/
+          touch site/.nojekyll
+          test -f site/cp-ui-16/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    if: inputs.publish_public_entry == true
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy public entry only
+        id: deployment
+        uses: actions/deploy-pages@v4
