@@ -1,0 +1,941 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VSP · Granja Mundial de Bots</title>
+  <style>
+    :root {
+      --bg: #050811;
+      --panel: #0b1224;
+      --panel2: #101a33;
+      --border: rgba(255, 255, 255, 0.22);
+      --teal: #2dd4bf;
+      --teal-dark: #0f766e;
+      --indigo: #4f46e5;
+      --ok: #10b981;
+      --warn: #f59e0b;
+      --handoff: #fb923c;
+      --err: #ef4444;
+      --text: #ffffff;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+      padding: 14px;
+    }
+
+    .wrap { max-width: 1160px; margin: 0 auto; display: grid; gap: 14px; }
+
+    .top {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+      background: linear-gradient(135deg, #0b1224 0%, #0f1d38 100%);
+      border: 1px solid rgba(45, 212, 191, 0.45);
+      border-radius: 14px; padding: 14px 16px;
+    }
+
+    .title-group h1 { margin: 0; font-size: 1.2rem; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .title-group small { opacity: 0.85; font-size: 0.82rem; }
+
+    .badge {
+      font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+      border: 1px solid var(--border); display: inline-flex; align-items: center; gap: 5px;
+    }
+    .badge-ok { background: rgba(16, 185, 129, 0.2); border-color: var(--ok); color: #a7f3d0; }
+    .badge-warn { background: rgba(245, 158, 11, 0.2); border-color: var(--warn); color: #fde68a; }
+    .badge-handoff { background: rgba(251, 146, 60, 0.22); border-color: var(--handoff); color: #fed7aa; }
+    .badge-err { background: rgba(239, 68, 68, 0.2); border-color: var(--err); color: #fca5a5; }
+    .badge-world { background: rgba(45, 212, 191, 0.18); border-color: var(--teal); color: var(--teal); }
+
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .metric { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+    .metric span { font-size: 0.75rem; opacity: 0.82; display: block; }
+    .metric strong { font-size: 1.35rem; color: var(--teal); }
+    .metric strong.handoff-num { color: var(--handoff); }
+    .metric strong.err-num { color: #f87171; }
+
+    .grid { display: grid; grid-template-columns: 1.38fr 1fr; gap: 14px; }
+    @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .card h2 { margin: 0; font-size: 0.98rem; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    input, select, textarea, button {
+      background: var(--bg); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.32);
+      border-radius: 10px; padding: 8px 11px; font-size: 0.85rem; font-family: inherit;
+    }
+    textarea { width: 100%; min-height: 76px; resize: vertical; line-height: 1.4; }
+    button { cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.primary { background: #0d9488; border-color: var(--teal); }
+    button.indigo { background: var(--indigo); border-color: #818cf8; }
+    button.cap-btn { background: rgba(245, 158, 11, 0.16); border-color: #f59e0b; color: #fde68a; }
+    button.handoff-btn { background: rgba(251, 146, 60, 0.2); border-color: var(--handoff); color: #fed7aa; }
+    button:active { transform: scale(0.98); }
+
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+    .form-box {
+      background: var(--panel2); border: 1px solid rgba(45, 212, 191, 0.35);
+      border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .form-box-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.85rem; color: var(--teal); font-weight: 700; }
+    .check-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; opacity: 0.9; cursor: pointer; }
+    .check-inline input { width: auto; margin: 0; accent-color: var(--teal); }
+
+    /* Carrusel inteligente */
+    .wizard-pills { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 8px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+    .wizard-pills::-webkit-scrollbar { height: 5px; }
+    .wizard-pills::-webkit-scrollbar-thumb { background: rgba(45, 212, 191, 0.35); border-radius: 999px; }
+    .wizard-pill {
+      flex: 0 0 auto; scroll-snap-align: start; background: var(--bg); color: #cbd5e1;
+      border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 999px; padding: 8px 13px;
+      font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    .wizard-pill.active { background: rgba(13, 148, 136, 0.28); border-color: var(--teal); color: #fff; box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.18); }
+    .wizard-pill.done { border-color: rgba(16, 185, 129, 0.55); color: #a7f3d0; }
+    .wizard-track { display: flex; overflow: hidden; border-radius: 10px; background: rgba(5, 8, 17, 0.65); border: 1px solid rgba(255, 255, 255, 0.12); }
+    .wizard-slide { display: none; width: 100%; padding: 12px; flex-direction: column; gap: 9px; }
+    .wizard-slide.active { display: flex; }
+    .wizard-slide-title { font-size: 0.9rem; font-weight: 800; color: var(--teal); display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .wizard-slide-sub { font-size: 0.78rem; color: #cbd5e1; margin-top: -4px; }
+    .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+    .summary-box { background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 9px; padding: 8px 10px; font-size: 0.76rem; }
+    .summary-box strong { display: block; color: var(--teal); font-size: 0.72rem; margin-bottom: 2px; }
+    .wizard-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    /* 9 módulos */
+    .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+    .module-card {
+      position: relative; background: var(--bg); border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 12px; padding: 10px 10px 10px 11px; text-align: left; color: var(--text);
+      cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+    }
+    .module-card:hover { border-color: var(--teal); background: rgba(13, 148, 136, 0.12); }
+    .module-card.active { border-color: var(--teal); background: rgba(13, 148, 136, 0.24); box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.18); }
+    .module-card strong { font-size: 0.82rem; color: #fff; padding-right: 18px; }
+    .module-card small { font-size: 0.72rem; color: #94a3b8; line-height: 1.25; }
+    .step-field-label { font-size: 0.8rem; font-weight: 700; color: #e2e8f0; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .active-module-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      background: rgba(79, 70, 229, 0.2); border: 1px solid rgba(129, 140, 248, 0.55);
+      border-radius: 10px; padding: 8px 12px; font-size: 0.82rem;
+    }
+    .active-module-banner strong { color: #c7d2fe; }
+
+    /* Botón de ayuda amarillo (?) */
+    .help-q {
+      position: absolute; top: 6px; right: 6px; width: 19px; height: 19px; border-radius: 999px;
+      background: #facc15; color: #050811; border: 1.5px solid #050811; font-size: 0.7rem; font-weight: 900;
+      display: inline-flex; align-items: center; justify-content: center; padding: 0; line-height: 1; cursor: pointer; z-index: 5;
+    }
+    .help-q-inline { position: static; margin-left: 6px; flex: 0 0 auto; }
+
+    /* Modales */
+    .help-backdrop {
+      position: fixed; inset: 0; background: rgba(3, 5, 12, 0.78);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+      z-index: 999; backdrop-filter: blur(4px);
+    }
+    .help-backdrop.open { display: flex; }
+    .help-sheet {
+      width: 100%; max-width: 500px; background: var(--panel); border: 1px solid #facc15;
+      border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+    }
+    .help-sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.14); padding-bottom: 8px; }
+    .help-sheet-title { font-size: 1rem; font-weight: 800; color: #fde047; }
+    .help-block { background: var(--panel2); border: 1px solid rgba(255,255,255,0.14); border-radius: 10px; padding: 10px 12px; font-size: 0.84rem; color: #e2e8f0; }
+    .help-block strong { display: block; color: var(--teal); margin-bottom: 4px; font-size: 0.78rem; text-transform: uppercase; }
+    .help-block ol { margin: 4px 0 0; padding-left: 18px; }
+    .cap-bar-wrap { width: 100%; height: 12px; background: #03050c; border: 1px solid rgba(255,255,255,0.18); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+    .cap-bar-fill { height: 100%; width: 1%; background: linear-gradient(90deg, #10b981, #2dd4bf); }
+
+    /* Lista de bots */
+    .filter-bar { display: flex; flex-direction: column; gap: 8px; background: var(--panel2); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 10px 12px; }
+    .filter-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .filter-row input[type="search"] { flex: 1 1 200px; }
+    .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-pill { padding: 5px 10px; font-size: 0.76rem; border-radius: 999px; background: var(--bg); border: 1px solid rgba(255,255,255,0.22); color: #cbd5e1; }
+    .filter-pill.active { background: rgba(13, 148, 136, 0.28); border-color: var(--teal); color: #fff; }
+
+    .bot-list { display: flex; flex-direction: column; gap: 9px; max-height: 520px; overflow-y: auto; }
+    .bot-item { background: var(--panel2); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 7px; }
+    .bot-item.is-handoff { border-color: var(--handoff); box-shadow: 0 0 0 1px rgba(251, 146, 60, 0.25); }
+    .bot-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .bot-meta { font-size: 0.76rem; opacity: 0.88; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .bot-kpi-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .kpi-chip { font-size: 0.72rem; padding: 2px 8px; border-radius: 999px; background: rgba(5, 8, 17, 0.75); border: 1px solid rgba(255,255,255,0.16); color: #cbd5e1; }
+    .kpi-chip strong { color: var(--teal); }
+    .bot-instructions { background: rgba(5, 8, 17, 0.72); border: 1px solid rgba(255,255,255,0.12); border-radius: 8px; padding: 8px 10px; font-size: 0.8rem; color: #e2e8f0; white-space: pre-wrap; }
+    .bot-page-pill { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; padding: 3px 9px; border-radius: 999px; background: rgba(79, 70, 229, 0.28); border: 1px solid rgba(129, 140, 248, 0.6); color: #e0e7ff; text-decoration: none; }
+    .bot-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .test-reply-box { background: #03050c; border: 1px solid rgba(45, 212, 191, 0.4); border-radius: 10px; padding: 10px 12px; font-size: 0.84rem; color: #e2e8f0; white-space: pre-wrap; }
+    .version-item { background: var(--bg); border: 1px solid rgba(255,255,255,0.16); border-radius: 9px; padding: 8px 10px; font-size: 0.78rem; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+    .logs { background: #03050c; border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; padding: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; max-height: 440px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+    .log-line { word-break: break-word; }
+    .lvl-INFO { color: #93c5fd; }
+    .lvl-OK { color: #34d399; }
+    .lvl-WARN { color: #fbbf24; }
+    .lvl-ERROR { color: #f87171; }
+    .lvl-HANDOFF { color: #fb923c; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div class="title-group">
+        <h1>
+          🌍 Granja Mundial
+          <span class="badge badge-world">Edición Clase Mundial</span>
+          <span class="badge badge-warn" id="farmStatus">● Modo Demo</span>
+        </h1>
+        <small>Mantiene tus 9 módulos, carrusel guiado y ayudas `?`, más Handoff, Clonación, Versiones y Multi-negocio</small>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="apiBase" value="https://vsp-sistem-bridge-stage.onrender.com" style="width:220px;" aria-label="URL base del servidor" />
+        <input id="tenantInput" value="ommi-progreso" style="width:125px;" title="Negocio (tenantId)" aria-label="Negocio" />
+        <button type="button" class="cap-btn" id="capacityBtn" onclick="openModal('capacityModal')">📊 Capacidad: 1 / 1000</button>
+        <button type="button" onclick="openApiStatus()">🔌 Conexiones API</button>
+        <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔔 Sonido: ON</button>
+        <button type="button" id="syncBtn" onclick="syncBots()">🔄 Sincronizar</button>
+        <button type="button" class="indigo" onclick="runAllActive()">⚡ Ejecutar ciclo</button>
+        <button type="button" class="primary" onclick="startAllBots()">▶ Iniciar todos</button>
+        <button type="button" onclick="pauseAllBots()">⏸ Pausar todos</button>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric"><span>Bots registrados</span><strong id="mTotal">0</strong></div>
+      <div class="metric"><span>Bots activos</span><strong id="mActive">0</strong></div>
+      <div class="metric"><span>🟠 Requiere humano</span><strong class="handoff-num" id="mHandoff">0</strong></div>
+      <div class="metric"><span>Tasa de éxito global</span><strong id="mSuccess">100%</strong></div>
+      <div class="metric"><span>Errores detectados</span><strong class="err-num" id="mErrors">0</strong></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>
+          <span>Bots de la Granja Mundial</span>
+          <small id="botsCountLabel">0 bots</small>
+        </h2>
+
+        <div class="form-box">
+          <div class="form-box-head">
+            <span id="formTitle">🧠 Carrusel guiado por módulo: elige qué hará el bot</span>
+            <button type="button" id="cancelEditBtn" style="display:none;padding:4px 9px;font-size:0.75rem;" onclick="cancelEdit()">Cancelar edición</button>
+          </div>
+
+          <div class="module-grid" id="moduleGrid"></div>
+
+          <div class="active-module-banner">
+            <span>Módulo activo: <strong id="activeModuleTitle">Atención a clientes</strong></span>
+            <button type="button" class="help-q help-q-inline" onclick="openHelp(activeModuleKey)">?</button>
+          </div>
+
+          <div class="wizard-pills" id="wizardPills">
+            <button type="button" class="wizard-pill active" data-step="0" onclick="goWizardStep(0)">Paso 1 · Nombre</button>
+            <button type="button" class="wizard-pill" data-step="1" onclick="goWizardStep(1)">Paso 2 · Modo e info</button>
+            <button type="button" class="wizard-pill" data-step="2" onclick="goWizardStep(2)">Paso 3 · Ubicar página</button>
+            <button type="button" class="wizard-pill" data-step="3" onclick="goWizardStep(3)">Paso 4 · Enlazar página</button>
+            <button type="button" class="wizard-pill" data-step="4" onclick="goWizardStep(4)">Paso 5 · Tarea y límite</button>
+            <button type="button" class="wizard-pill" data-step="5" onclick="goWizardStep(5)">Paso 6 · Resumen y listo</button>
+          </div>
+
+          <div class="wizard-track">
+            <div class="wizard-slide active" data-slide="0">
+              <div class="wizard-slide-title">
+                <span>Paso 1 · Llenar el nombre del bot</span>
+                <button type="button" class="help-q help-q-inline" onclick="openHelp('paso1')">?</button>
+              </div>
+              <div class="wizard-slide-sub">Escribe un nombre fácil de reconocer para todo tu equipo.</div>
+              <label class="step-field-label" for="botName">Nombre del bot</label>
+              <input id="botName" placeholder="Ejemplo: Bot Atención Ommi Progreso" oninput="updateWizardSummary()" />
+              <label class="step-field-label" for="botPurpose">Módulo / función principal</label>
+              <select id="botPurpose" onchange="onPurposeSelectChange()">
+                <option>Atención a clientes</option>
+                <option>Precios, horarios y ubicación</option>
+                <option>Agendar citas y apartados</option>
+                <option>Canalización de clientes</option>
+                <option>Pedir y agradecer reseñas reales</option>
+                <option>Promociones y avisos</option>
+                <option>Seguimiento a interesados</option>
+                <option>Monitoreo y alertas</option>
+                <option>Crear usuarios y accesos</option>
+              </select>
+            </div>
+
+            <div class="wizard-slide" data-slide="1">
+              <div class="wizard-slide-title">
+                <span>Paso 2 · Fijar el modo e información que dará</span>
+                <button type="button" class="help-q help-q-inline" onclick="openHelp('paso2')">?</button>
+              </div>
+              <div class="wizard-slide-sub">Describe cómo debe atender. Si detecta palabras como "asesor", "queja" o "reembolso", se pone solo en 🟠 Requiere humano.</div>
+              <label class="step-field-label" for="botInstructions">Modo de atención e información oficial</label>
+              <textarea id="botInstructions" placeholder="Ejemplo: Saluda amablemente, da precios y horarios reales. Si hay una queja o piden asesor, pausa y avisa a un humano." oninput="updateWizardSummary()"></textarea>
+              <label class="step-field-label" for="botFaqs">Conocimiento oficial (FAQs / Precios)</label>
+              <textarea id="botFaqs" style="min-height:64px;" placeholder="Ejemplo: Horario: Lun-Sáb 9am-7pm · Consulta: $350 · Dirección: Calle 60 #123" oninput="updateWizardSummary()"></textarea>
+              <label class="step-field-label" for="botGoal">Objetivo de este bot</label>
+              <input id="botGoal" placeholder="Ejemplo: Responder en menos de 1 minuto y evitar perder clientes." oninput="updateWizardSummary()" />
+            </div>
+
+            <div class="wizard-slide" data-slide="2">
+              <div class="wizard-slide-title">
+                <span>Paso 3 · Ubicar la página</span>
+                <button type="button" class="help-q help-q-inline" onclick="openHelp('paso3')">?</button>
+              </div>
+              <label class="step-field-label" for="botPlatform">Red social / plataforma</label>
+              <select id="botPlatform" onchange="updateWizardSummary()">
+                <option>WhatsApp / Facebook</option>
+                <option>Facebook Page</option>
+                <option>Instagram</option>
+                <option>Google Maps / Reseñas</option>
+                <option>TikTok</option>
+                <option>YouTube</option>
+                <option>Web / API</option>
+              </select>
+              <label class="step-field-label" for="botPageName">Nombre de la página o negocio</label>
+              <input id="botPageName" placeholder="Ejemplo: Ommi Progreso" oninput="updateWizardSummary()" />
+            </div>
+
+            <div class="wizard-slide" data-slide="3">
+              <div class="wizard-slide-title">
+                <span>Paso 4 · Enlazar la página</span>
+                <button type="button" class="help-q help-q-inline" onclick="openHelp('paso4')">?</button>
+              </div>
+              <label class="step-field-label" for="botPageUrl">Enlace directo de la página (URL)</label>
+              <input id="botPageUrl" placeholder="https://wa.me/521..." oninput="updateWizardSummary()" />
+              <div class="form-grid">
+                <div>
+                  <label class="step-field-label" for="botWhereRun">Dónde corre</label>
+                  <input id="botWhereRun" value="Render · COMUNITY VSP®" oninput="updateWizardSummary()" />
+                </div>
+                <div>
+                  <label class="step-field-label" for="botHost">Servidor / almacenamiento</label>
+                  <select id="botHost" onchange="updateWizardSummary()">
+                    <option>Render · PostgreSQL</option>
+                    <option>Render · Memoria (Demo)</option>
+                    <option>Docker · Redis + Postgres</option>
+                    <option>Webhook Meta / Cloud</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="wizard-slide" data-slide="4">
+              <div class="wizard-slide-title">
+                <span>Paso 5 · Qué tarea ejecutará, horario y límite</span>
+                <button type="button" class="help-q help-q-inline" onclick="openHelp('paso5')">?</button>
+              </div>
+              <label class="step-field-label" for="botTask">Tarea exacta</label>
+              <input id="botTask" placeholder="Ejemplo: Responder mensaje entrante con precios, horario y ubicación." oninput="updateWizardSummary()" />
+              <div class="form-grid">
+                <div>
+                  <label class="step-field-label" for="botSchedule">Cuándo se ejecuta</label>
+                  <select id="botSchedule" onchange="updateWizardSummary()">
+                    <option>Al recibir mensaje (Webhook)</option>
+                    <option>Manual (al tocar Ejecutar)</option>
+                    <option>Cada hora</option>
+                    <option>Diario</option>
+                    <option>Semanal</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="step-field-label" for="botRateLimit">Límite (msg/min)</label>
+                  <input id="botRateLimit" type="number" min="1" max="500" value="30" oninput="updateWizardSummary()" />
+                </div>
+                <div>
+                  <label class="step-field-label" for="botStack">Motor / herramienta</label>
+                  <select id="botStack" onchange="updateWizardSummary()">
+                    <option>Node.js · Gemini 2.0</option>
+                    <option>Meta Cloud API · WhatsApp</option>
+                    <option>Graph API · Facebook / IG</option>
+                    <option>Webhook + Reglas automáticas</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="wizard-slide" data-slide="5">
+              <div class="wizard-slide-title">🚀 Paso 6 · Resumen de la cadena y guardar</div>
+              <div class="summary-grid" id="wizardSummary"></div>
+              <label class="check-inline" id="autoStartWrap">
+                <input type="checkbox" id="botAutoStart" checked />
+                Iniciar automáticamente al crear
+              </label>
+            </div>
+          </div>
+
+          <div class="wizard-nav">
+            <button type="button" id="wizardPrevBtn" onclick="moveWizard(-1)">⬅ Anterior</button>
+            <small id="wizardStepLabel" style="opacity:.82;">Paso 1 de 6</small>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="wizardNextBtn" class="indigo" onclick="moveWizard(1)">Siguiente ➡</button>
+              <button type="button" class="primary" id="saveBotBtn" onclick="saveBot()">+ Guardar y conectar bot</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-row">
+            <input type="search" id="botSearch" placeholder="🔍 Buscar por nombre, página, tarea o negocio..." oninput="renderBots()" />
+            <select id="platformFilter" onchange="renderBots()">
+              <option value="all">Todas las plataformas</option>
+              <option value="WhatsApp / Facebook">WhatsApp / Facebook</option>
+              <option value="Facebook Page">Facebook Page</option>
+              <option value="Instagram">Instagram</option>
+              <option value="Google Maps / Reseñas">Google Maps / Reseñas</option>
+              <option value="TikTok">TikTok</option>
+              <option value="YouTube">YouTube</option>
+              <option value="Web / API">Web / API</option>
+            </select>
+            <button type="button" onclick="clearFilters()" style="padding:7px 10px;font-size:0.76rem;">Limpiar filtros</button>
+          </div>
+          <div class="filter-row" style="font-size:0.76rem;color:#cbd5e1;">
+            <label class="check-inline">
+              <input type="checkbox" id="filterByTenant" onchange="renderBots()" />
+              Filtrar solo negocio actual (<span id="tenantFilterLabel">ommi-progreso</span>)
+            </label>
+          </div>
+          <div class="filter-pills" id="statusFilterPills">
+            <button type="button" class="filter-pill active" data-filter="all" onclick="setStatusFilter('all')">Todos</button>
+            <button type="button" class="filter-pill" data-filter="running" onclick="setStatusFilter('running')">🟢 Activos</button>
+            <button type="button" class="filter-pill" data-filter="handoff" onclick="setStatusFilter('handoff')">🟠 Requiere humano</button>
+            <button type="button" class="filter-pill" data-filter="paused" onclick="setStatusFilter('paused')">🟡 Pausados</button>
+            <button type="button" class="filter-pill" data-filter="error" onclick="setStatusFilter('error')">🔴 Con error</button>
+          </div>
+        </div>
+
+        <div class="bot-list" id="botList"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Consola de Logs y Auditoría</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" onclick="exportBackupJson()" style="padding:4px 8px;font-size:0.75rem;">⬇ JSON</button>
+            <button type="button" onclick="document.getElementById('importJsonInput').click()" style="padding:4px 8px;font-size:0.75rem;">⬆ JSON</button>
+            <input type="file" id="importJsonInput" accept="application/json,.json" style="display:none;" onchange="importBackupJson(event)" />
+            <button type="button" onclick="exportLogsCsv()" style="padding:4px 8px;font-size:0.75rem;">⬇ CSV</button>
+            <button type="button" onclick="clearLogs()" style="padding:4px 8px;font-size:0.75rem;">Limpiar</button>
+          </div>
+        </h2>
+        <div class="logs" id="logsBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modales -->
+  <div class="help-backdrop" id="capacityModal" onclick="if(event.target.id==='capacityModal') closeModal('capacityModal')">
+    <div class="help-sheet">
+      <div class="help-sheet-head"><div class="help-sheet-title">📊 Capacidad de Granja Mundial</div><button type="button" onclick="closeModal('capacityModal')">Cerrar ✕</button></div>
+      <div class="help-block"><strong>Uso actual</strong><div id="capSummaryText"></div><div class="cap-bar-wrap"><div class="cap-bar-fill" id="capBarFill"></div></div></div>
+      <div class="help-block"><strong>Para llegar al 100%</strong><ol><li>Conecta <code>DATABASE_URL</code> (PostgreSQL/Supabase) en Render.</li><li>Pega <code>GEMINI_API_KEY</code> y <code>META_ACCESS_TOKEN</code> en Render.</li></ol></div>
+    </div>
+  </div>
+
+  <div class="help-backdrop" id="apiModal" onclick="if(event.target.id==='apiModal') closeModal('apiModal')">
+    <div class="help-sheet">
+      <div class="help-sheet-head"><div class="help-sheet-title">🔌 Estado de Conexiones API</div><button type="button" onclick="closeModal('apiModal')">Cerrar ✕</button></div>
+      <div class="help-block"><div id="apiStatusList">⏳ Verificando...</div></div>
+    </div>
+  </div>
+
+  <div class="help-backdrop" id="helpModal" onclick="if(event.target.id==='helpModal') closeModal('helpModal')">
+    <div class="help-sheet">
+      <div class="help-sheet-head"><div class="help-sheet-title" id="helpModalTitle">? Guía rápida</div><button type="button" onclick="closeModal('helpModal')">Cerrar ✕</button></div>
+      <div class="help-block"><strong>¿Qué es?</strong><div id="helpWhat"></div></div>
+      <div class="help-block"><strong>¿Cómo usarlo?</strong><ol id="helpHow"></ol></div>
+    </div>
+  </div>
+
+  <div class="help-backdrop" id="testBotModal" onclick="if(event.target.id==='testBotModal') closeModal('testBotModal')">
+    <div class="help-sheet" style="border-color:var(--teal);">
+      <div class="help-sheet-head"><strong style="color:var(--teal);">💬 Probar respuesta (IA + Handoff automático)</strong><button type="button" onclick="closeModal('testBotModal')">Cerrar ✕</button></div>
+      <div id="testBotMeta" style="font-size:0.85rem;font-weight:700;">—</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" class="filter-pill" onclick="quickTestMsg('¿Cuánto cuesta y cuál es el horario?')">⚡ ¿Cuánto cuesta?</button>
+        <button type="button" class="filter-pill" onclick="quickTestMsg('Quiero agendar una cita para mañana')">⚡ Quiero una cita</button>
+        <button type="button" class="filter-pill" onclick="quickTestMsg('Quiero hablar con un asesor')">⚡ Quiero un asesor</button>
+      </div>
+      <textarea id="testBotInput" placeholder="Prueba escribir: 'Quiero un reembolso o hablar con un asesor' para ver el Handoff automático."></textarea>
+      <div style="display:flex;justify-content:flex-end;"><button type="button" class="primary" onclick="runBotReplyTest()">⚡ Probar ahora</button></div>
+      <div class="test-reply-box" id="testBotOutput">Escribe un mensaje arriba y toca "Probar ahora".</div>
+    </div>
+  </div>
+
+  <div class="help-backdrop" id="versionModal" onclick="if(event.target.id==='versionModal') closeModal('versionModal')">
+    <div class="help-sheet" style="border-color:var(--teal);">
+      <div class="help-sheet-head"><strong style="color:var(--teal);">🕒 Historial de versiones</strong><button type="button" onclick="closeModal('versionModal')">Cerrar ✕</button></div>
+      <div id="versionList" style="display:grid;gap:8px;"></div>
+    </div>
+  </div>
+
+  <div class="help-backdrop" id="deleteConfirmModal" onclick="if(event.target.id==='deleteConfirmModal') closeModal('deleteConfirmModal')">
+    <div class="help-sheet" style="max-width:400px;border-color:var(--err);">
+      <div class="help-sheet-head"><strong style="color:#fca5a5;">🗑 Confirmar eliminación</strong><button type="button" onclick="closeModal('deleteConfirmModal')">Cerrar ✕</button></div>
+      <div id="deleteConfirmText" style="font-size:0.9rem;"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button type="button" onclick="closeModal('deleteConfirmModal')">Cancelar</button>
+        <button type="button" style="background:#dc2626;border-color:#f87171;" onclick="confirmRemoveBot()">Sí, quitar</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const FARM_MAX_CAPACITY = 1000;
+    const HANDOFF_KEYWORDS = ['asesor', 'humano', 'queja', 'reclamo', 'reembolso', 'demanda', 'enojado', 'mal servicio'];
+    let editingBotId = null;
+    let wizardStep = 0;
+    const WIZARD_TOTAL = 6;
+    let activeModuleKey = 'atencion';
+    let statusFilter = 'all';
+    let testingBotId = null;
+    let pendingDeleteBotId = null;
+    let soundEnabled = true;
+
+    const MODULES = [
+      { key: 'atencion', icon: '💬', title: 'Atención a clientes', short: 'Dudas frecuentes 24/7', purpose: 'Atención a clientes' },
+      { key: 'precios', icon: '💲', title: 'Precios y horarios', short: 'Costos y ubicación real', purpose: 'Precios, horarios y ubicación' },
+      { key: 'citas', icon: '📅', title: 'Agendar citas', short: 'Apartados y reservaciones', purpose: 'Agendar citas y apartados' },
+      { key: 'canalizacion', icon: '🧭', title: 'Canalización', short: 'Dirigir al área correcta', purpose: 'Canalización de clientes' },
+      { key: 'resenas', icon: '⭐', title: 'Reseñas reales', short: 'Pedir y agradecer opiniones', purpose: 'Pedir y agradecer reseñas reales' },
+      { key: 'promos', icon: '📣', title: 'Promos y avisos', short: 'Ofertas y publicaciones', purpose: 'Promociones y avisos' },
+      { key: 'seguimiento', icon: '🔁', title: 'Seguimiento', short: 'Recuperar interesados', purpose: 'Seguimiento a interesados' },
+      { key: 'alertas', icon: '🚨', title: 'Monitoreo y alertas', short: 'Vigilar páginas y avisar', purpose: 'Monitoreo y alertas' },
+      { key: 'usuarios', icon: '👤', title: 'Crear usuarios', short: 'Correos, roles y contraseñas', purpose: 'Crear usuarios y accesos' }
+    ];
+
+    const HELP_GUIDES = {
+      atencion: { title: '💬 Atención a clientes', what: 'Responde dudas 24/7.', how: ['Paso 1: Dale un nombre.', 'Paso 2: Escribe las reglas y cuándo pasar a humano.'] },
+      precios: { title: '💲 Precios y horarios', what: 'Da costos y horarios oficiales.', how: ['Pega tu lista real de precios en el Paso 2.'] },
+      citas: { title: '📅 Agendar citas', what: 'Pide nombre, día y hora.', how: ['Indica tus horarios disponibles.'] },
+      canalizacion: { title: '🧭 Canalización', what: 'Dirige al área correcta.', how: ['Define reglas: mayoreo → Ventas, queja → Soporte.'] },
+      resenas: { title: '⭐ Reseñas reales', what: 'Pide reseñas a clientes satisfechos.', how: ['Pega el link directo de reseñas en el Paso 4.'] },
+      promos: { title: '📣 Promos y avisos', what: 'Difunde ofertas vigentes.', how: ['Indica la promoción y su fecha límite.'] },
+      seguimiento: { title: '🔁 Seguimiento', what: 'Retoma interesados.', how: ['Programa un mensaje amable de recordatorio.'] },
+      alertas: { title: '🚨 Monitoreo y alertas', what: 'Vigila páginas y avisa fallas.', how: ['Pega la URL exacta a vigilar.'] },
+      usuarios: { title: '👤 Crear usuarios', what: 'Organiza altas de accesos.', how: ['Define correo, rol y reglas de contraseña segura.'] },
+      paso1: { title: 'Paso 1 · Nombre', what: 'Nombre visible para todo el equipo.', how: ['Ej. Bot Atención Ommi.'] },
+      paso2: { title: 'Paso 2 · Modo e info', what: 'Instrucciones del bot.', how: ['Escríbelas claras; incluye qué hacer ante quejas.'] },
+      paso3: { title: 'Paso 3 · Ubicar página', what: 'Plataforma y negocio.', how: ['Elige canal y nombre de la página.'] },
+      paso4: { title: 'Paso 4 · Enlazar página', what: 'Link directo de la página.', how: ['Debe iniciar con https://.'] },
+      paso5: { title: 'Paso 5 · Tarea y límite', what: 'Acción exacta y rate limit.', how: ['Configura cuántos msg/min puede enviar.'] }
+    };
+
+    const state = {
+      bots: [
+        {
+          id: 'b_wa_01',
+          tenantId: 'ommi-progreso',
+          name: 'Bot WhatsApp CTA (Ommi)',
+          purpose: 'Atención a clientes',
+          goal: 'Responder en menos de 1 minuto y cerrar más reservaciones.',
+          task: 'Responder mensaje entrante con precios, horario y ubicación.',
+          schedule: 'Al recibir mensaje (Webhook)',
+          platform: 'WhatsApp / Facebook',
+          pageName: 'Ommi Progreso',
+          pageUrl: 'https://wa.me/5219993501139',
+          whereRun: 'Render · COMUNITY VSP®',
+          instructions: 'Saluda amablemente, da precios y horarios reales. Si hay queja o piden asesor, pausa y avisa a un humano.',
+          rateLimitPerMin: 30,
+          avgLatencyMs: 920,
+          version: 1,
+          versions: [{ version: 1, at: new Date().toISOString(), instructions: 'Saluda amablemente, da precios y horarios reales. Si hay queja o piden asesor, pausa y avisa a un humano.' }],
+          status: 'running',
+          runs: 24,
+          errors: 0
+        }
+      ],
+      logs: []
+    };
+
+    const base = () => document.getElementById('apiBase').value.trim().replace(/\/+$/, '');
+    const tenant = () => document.getElementById('tenantInput').value.trim() || 'default';
+    const STORAGE_KEY = 'vsp_granja_mundial_bots_v1';
+    const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const openModal = (id) => document.getElementById(id).classList.add('open');
+    const closeModal = (id) => document.getElementById(id).classList.remove('open');
+
+    function persistLocal() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state.bots));
+      } catch {}
+    }
+
+    function loadLocal() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length) state.bots = parsed;
+      } catch {}
+    }
+
+    function exportBackupJson() {
+      const payload = {
+        app: 'VSP Granja Mundial',
+        exportedAt: new Date().toISOString(),
+        bots: state.bots
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `granja-mundial-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      addLog('OK', `Respaldo JSON exportado (${state.bots.length} bots).`);
+    }
+
+    function importBackupJson(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result || '{}'));
+          const imported = Array.isArray(data) ? data : data.bots;
+          if (!Array.isArray(imported)) throw new Error('Formato inválido');
+          state.bots = imported;
+          persistLocal();
+          renderBots();
+          addLog('OK', `Respaldo importado (${state.bots.length} bots restaurados).`);
+        } catch (err) {
+          addLog('ERROR', `No se pudo importar JSON (${err.message}).`);
+        }
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    }
+
+    function clearFilters() {
+      document.getElementById('botSearch').value = '';
+      document.getElementById('platformFilter').value = 'all';
+      document.getElementById('filterByTenant').checked = false;
+      setStatusFilter('all');
+    }
+
+    function quickTestMsg(text) {
+      document.getElementById('testBotInput').value = text;
+      runBotReplyTest();
+    }
+
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      document.getElementById('soundToggleBtn').textContent = soundEnabled ? '🔔 Sonido: ON' : '🔕 Sonido: OFF';
+    }
+
+    function addLog(level, msg) {
+      const time = new Date().toLocaleTimeString('es-MX', { hour12: false });
+      state.logs.unshift({ time, level, msg });
+      if (state.logs.length > 80) state.logs.pop();
+      document.getElementById('logsBox').innerHTML = state.logs.map((l) =>
+        `<div class="log-line"><span style="opacity:.6">[${l.time}]</span> <strong class="lvl-${l.level}">${l.level}</strong> ${escapeHtml(l.msg)}</div>`
+      ).join('');
+    }
+
+    function clearLogs() { state.logs = []; document.getElementById('logsBox').innerHTML = ''; }
+    function exportLogsCsv() {
+      if (!state.logs.length) return addLog('WARN', 'No hay logs para exportar.');
+      const csv = 'hora,nivel,mensaje\n' + state.logs.map((l) => `"${l.time}","${l.level}","${String(l.msg).replace(/"/g, '""')}"`).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      a.download = `granja-mundial-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    }
+
+    function openHelp(key) {
+      const info = HELP_GUIDES[key];
+      if (!info) return;
+      document.getElementById('helpModalTitle').textContent = info.title;
+      document.getElementById('helpWhat').textContent = info.what;
+      document.getElementById('helpHow').innerHTML = info.how.map((h) => `<li>${escapeHtml(h)}</li>`).join('');
+      openModal('helpModal');
+    }
+
+    async function openApiStatus() {
+      openModal('apiModal');
+      const box = document.getElementById('apiStatusList');
+      try {
+        const res = await fetch(`${base()}/api/bot-farm/connections`);
+        const d = await res.json();
+        const c = d.connections || {};
+        box.innerHTML = [
+          `<div>🟢 <strong>Panel ↔ Render</strong></div>`,
+          `<div>${c.database ? '🟢' : '🟡'} <strong>DATABASE_URL</strong></div>`,
+          `<div>${c.gemini ? '🟢' : '🟡'} <strong>GEMINI_API_KEY</strong></div>`,
+          `<div>${c.meta ? '🟢' : '🟡'} <strong>META_ACCESS_TOKEN</strong></div>`
+        ].join('');
+      } catch {
+        box.innerHTML = '<div>🟡 Modo Demo (sin respuesta de /api/bot-farm/connections).</div>';
+      }
+    }
+
+    function renderModuleGrid() {
+      document.getElementById('moduleGrid').innerHTML = MODULES.map((m) => `
+        <div class="module-card ${m.key === activeModuleKey ? 'active' : ''}" onclick="selectModule('${m.key}')">
+          <button type="button" class="help-q" onclick="event.stopPropagation();openHelp('${m.key}')">?</button>
+          <strong>${m.icon} ${escapeHtml(m.title)}</strong>
+          <small>${escapeHtml(m.short)}</small>
+        </div>
+      `).join('');
+    }
+
+    function selectModule(key, goFirst = true) {
+      const m = MODULES.find((x) => x.key === key);
+      if (!m) return;
+      activeModuleKey = m.key;
+      document.getElementById('activeModuleTitle').textContent = `${m.icon} ${m.title}`;
+      document.getElementById('botPurpose').value = m.purpose;
+      renderModuleGrid();
+      if (goFirst) goWizardStep(0); else updateWizardSummary();
+    }
+
+    function onPurposeSelectChange() {
+      const m = MODULES.find((x) => x.purpose === document.getElementById('botPurpose').value);
+      if (m) selectModule(m.key, false);
+    }
+
+    function goWizardStep(idx) {
+      wizardStep = Math.max(0, Math.min(WIZARD_TOTAL - 1, idx));
+      document.querySelectorAll('.wizard-slide').forEach((el) => el.classList.toggle('active', Number(el.dataset.slide) === wizardStep));
+      document.querySelectorAll('.wizard-pill').forEach((btn) => {
+        const s = Number(btn.dataset.step);
+        btn.classList.toggle('active', s === wizardStep);
+        btn.classList.toggle('done', s < wizardStep);
+      });
+      document.getElementById('wizardPrevBtn').disabled = wizardStep === 0;
+      document.getElementById('wizardNextBtn').style.display = wizardStep === WIZARD_TOTAL - 1 ? 'none' : 'inline-block';
+      document.getElementById('wizardStepLabel').textContent = `Paso ${wizardStep + 1} de ${WIZARD_TOTAL}`;
+      updateWizardSummary();
+    }
+    const moveWizard = (d) => goWizardStep(wizardStep + d);
+
+    function updateWizardSummary() {
+      const items = [
+        ['1. Nombre y módulo', `${document.getElementById('botName').value.trim() || 'Sin nombre'} · ${document.getElementById('botPurpose').value}`],
+        ['2. Página', `${document.getElementById('botPlatform').value} · ${document.getElementById('botPageName').value.trim() || 'Sin página'}`],
+        ['3. Límite', `${document.getElementById('botRateLimit').value || 30} msg/min`],
+        ['4. Tenant', tenant()]
+      ];
+      document.getElementById('wizardSummary').innerHTML = items.map(([k, v]) => `<div class="summary-box"><strong>${escapeHtml(k)}</strong><span>${escapeHtml(v)}</span></div>`).join('');
+    }
+
+    function setStatusFilter(f) {
+      statusFilter = f;
+      document.querySelectorAll('#statusFilterPills .filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.filter === f));
+      renderBots();
+    }
+
+    function renderBots() {
+      const tenantLabel = document.getElementById('tenantFilterLabel');
+      if (tenantLabel) tenantLabel.textContent = tenant();
+      const onlyTenant = document.getElementById('filterByTenant')?.checked;
+      const q = (document.getElementById('botSearch').value || '').trim().toLowerCase();
+      const plat = document.getElementById('platformFilter').value;
+      const filtered = state.bots.filter((b) => {
+        if (onlyTenant && (b.tenantId || 'default') !== tenant()) return false;
+        if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+        if (plat !== 'all' && b.platform !== plat) return false;
+        if (q && ![b.name, b.pageName, b.purpose, b.tenantId, b.faqs].join(' ').toLowerCase().includes(q)) return false;
+        return true;
+      });
+      document.getElementById('botList').innerHTML = filtered.length ? filtered.map((b) => {
+        const runs = b.runs || 0, errs = b.errors || 0;
+        const okPct = runs > 0 ? Math.max(0, Math.round(((runs - errs) / runs) * 100)) : 100;
+        const stClass = b.status === 'running' ? 'badge-ok' : b.status === 'handoff' ? 'badge-handoff' : b.status === 'error' ? 'badge-err' : 'badge-warn';
+        const stLabel = b.status === 'running' ? 'Activo' : b.status === 'handoff' ? 'Requiere humano' : b.status === 'error' ? 'Error' : 'Pausado';
+        const safeUrl = b.pageUrl && /^https?:\/\//i.test(b.pageUrl) ? escapeHtml(b.pageUrl) : '';
+        return `
+          <div class="bot-item ${b.status === 'handoff' ? 'is-handoff' : ''}">
+            <div class="bot-head">
+              <strong>${escapeHtml(b.name)} <span style="opacity:.65;font-size:.74rem;">v${b.version || 1}</span></strong>
+              <span class="badge ${stClass}">● ${stLabel}</span>
+            </div>
+            <div class="bot-meta">
+              <span>🏢 ${escapeHtml(b.tenantId || tenant())}</span>
+              <span>🎯 ${escapeHtml(b.purpose)}</span>
+              ${safeUrl ? `<a class="bot-page-pill" href="${safeUrl}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(b.pageName || b.platform)}</a>` : `<span class="bot-page-pill">🔗 ${escapeHtml(b.pageName || b.platform)}</span>`}
+            </div>
+            <div class="bot-kpi-row">
+              <span class="kpi-chip">Éxito: <strong>${okPct}%</strong></span>
+              <span class="kpi-chip">Latencia: <strong>${((b.avgLatencyMs || 900) / 1000).toFixed(1)}s</strong></span>
+              <span class="kpi-chip">Límite: <strong>${b.rateLimitPerMin || 30}/min</strong></span>
+              <span class="kpi-chip">Ejec.: <strong>${runs}</strong> · Err.: <strong>${errs}</strong></span>
+            </div>
+            ${b.instructions ? `<div class="bot-instructions">${escapeHtml(b.instructions)}</div>` : ''}
+            ${b.faqs ? `<div class="bot-instructions"><strong>FAQs / Precios:</strong> ${escapeHtml(b.faqs)}</div>` : ''}
+            <div class="bot-actions">
+              <button type="button" onclick="toggleBot('${escapeHtml(b.id)}')">${b.status === 'running' ? '⏸ Pausar' : '▶ Iniciar'}</button>
+              ${b.status === 'handoff' ? `<button type="button" class="handoff-btn" onclick="resolveHandoff('${escapeHtml(b.id)}')">✅ Resolver humano</button>` : ''}
+              <button type="button" class="indigo" onclick="runBotTask('${escapeHtml(b.id)}')">⚡ Ejecutar</button>
+              <button type="button" onclick="openTestBot('${escapeHtml(b.id)}')">💬 Probar</button>
+              <button type="button" onclick="cloneBot('${escapeHtml(b.id)}')">📄 Clonar</button>
+              <button type="button" onclick="openVersions('${escapeHtml(b.id)}')">🕒 v${b.version || 1}</button>
+              <button type="button" onclick="startEditBot('${escapeHtml(b.id)}')">✏️ Editar</button>
+              <button type="button" onclick="askDeleteBot('${escapeHtml(b.id)}')">🗑 Quitar</button>
+            </div>
+          </div>`;
+      }).join('') : `<div style="text-align:center;opacity:.7;padding:18px;">No hay bots con esos filtros.</div>`;
+
+      const used = state.bots.length;
+      document.getElementById('botsCountLabel').textContent = `${filtered.length} de ${used} bots`;
+      document.getElementById('capacityBtn').textContent = `📊 Capacidad: ${used} / ${FARM_MAX_CAPACITY}`;
+      document.getElementById('capSummaryText').textContent = `Llevas ${used} de ${FARM_MAX_CAPACITY} bots.`;
+      document.getElementById('capBarFill').style.width = `${Math.max(4, Math.min(100, (used / FARM_MAX_CAPACITY) * 100))}%`;
+      document.getElementById('mTotal').textContent = used;
+      document.getElementById('mActive').textContent = state.bots.filter((b) => b.status === 'running').length;
+      document.getElementById('mHandoff').textContent = state.bots.filter((b) => b.status === 'handoff').length;
+      const totRuns = state.bots.reduce((s, b) => s + (b.runs || 0), 0);
+      const totErrs = state.bots.reduce((s, b) => s + (b.errors || 0), 0);
+      document.getElementById('mErrors').textContent = totErrs;
+      document.getElementById('mSuccess').textContent = totRuns > 0 ? `${Math.round(((totRuns - totErrs) / totRuns) * 100)}%` : '100%';
+      persistLocal();
+    }
+
+    async function syncBots() {
+      try {
+        const res = await fetch(`${base()}/api/granja-mundial/bots?tenantId=${encodeURIComponent(tenant())}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (Array.isArray(data.bots)) {
+          state.bots = data.bots;
+          document.getElementById('farmStatus').className = 'badge badge-ok';
+          document.getElementById('farmStatus').textContent = '● En vivo';
+          addLog('OK', `Sincronizado (${state.bots.length} bots).`);
+          renderBots();
+          return;
+        }
+      } catch (e) {
+        addLog('WARN', `Modo Demo local (${e.message || 'offline'}).`);
+      }
+      renderBots();
+    }
+
+    function startEditBot(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      editingBotId = id;
+      document.getElementById('formTitle').textContent = `✏️ Editando: ${b.name} (se guardará como v${(b.version || 1) + 1})`;
+      document.getElementById('cancelEditBtn').style.display = 'inline-block';
+      document.getElementById('botName').value = b.name || '';
+      document.getElementById('botPurpose').value = b.purpose || 'Atención a clientes';
+      onPurposeSelectChange();
+      document.getElementById('botPlatform').value = b.platform || 'WhatsApp / Facebook';
+      document.getElementById('botPageName').value = b.pageName || '';
+      document.getElementById('botPageUrl').value = b.pageUrl || '';
+      document.getElementById('botRateLimit').value = b.rateLimitPerMin || 30;
+      document.getElementById('botInstructions').value = b.instructions || '';
+      document.getElementById('botFaqs').value = b.faqs || '';
+      document.getElementById('botGoal').value = b.goal || '';
+      document.getElementById('botTask').value = b.task || '';
+      goWizardStep(0);
+    }
+
+    function cancelEdit() {
+      editingBotId = null;
+      document.getElementById('formTitle').textContent = '🧠 Carrusel guiado por módulo: elige qué hará el bot';
+      document.getElementById('cancelEditBtn').style.display = 'none';
+      ['botName', 'botPageName', 'botPageUrl', 'botInstructions', 'botFaqs', 'botGoal', 'botTask'].forEach((id) => document.getElementById(id).value = '');
+      goWizardStep(0);
+    }
+
+    function saveBot() {
+      const name = document.getElementById('botName').value.trim();
+      if (!name) { addLog('WARN', 'Escribe un nombre en el Paso 1.'); return goWizardStep(0); }
+      const payload = {
+        tenantId: tenant(),
+        name,
+        purpose: document.getElementById('botPurpose').value,
+        platform: document.getElementById('botPlatform').value,
+        pageName: document.getElementById('botPageName').value.trim(),
+        pageUrl: document.getElementById('botPageUrl').value.trim(),
+        rateLimitPerMin: Number(document.getElementById('botRateLimit').value) || 30,
+        instructions: document.getElementById('botInstructions').value.trim(),
+        faqs: document.getElementById('botFaqs').value.trim(),
+        goal: document.getElementById('botGoal').value.trim(),
+        task: document.getElementById('botTask').value.trim()
+      };
+      if (editingBotId) {
+        const b = state.bots.find((x) => x.id === editingBotId);
+        if (b) {
+          b.version = (b.version || 1) + 1;
+          b.versions = b.versions || [];
+          b.versions.unshift({ version: b.version, at: new Date().toISOString(), instructions: payload.instructions });
+          Object.assign(b, payload);
+          addLog('OK', `"${b.name}" actualizado a v${b.version}.`);
+        }
+        cancelEdit();
+        return renderBots();
+      }
+      const bot = { id: 'gm_' + Date.now(), ...payload, version: 1, versions: [{ version: 1, at: new Date().toISOString(), instructions: payload.instructions }], status: document.getElementById('botAutoStart').checked ? 'running' : 'paused', runs: 0, errors: 0, avgLatencyMs: 900 };
+      state.bots.unshift(bot);
+      addLog('OK', `Bot "${bot.name}" creado en ${bot.tenantId}.`);
+      cancelEdit();
+      renderBots();
+    }
+
+    function cloneBot(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      state.bots.unshift({ ...b, id: 'gm_' + Date.now(), name: `${b.name} (Copia)`, runs: 0, errors: 0, status: 'paused', versions: [...(b.versions || [])] });
+      addLog('OK', `Bot clonado: "${b.name} (Copia)".`);
+      renderBots();
+    }
+
+    function openVersions(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      document.getElementById('versionList').innerHTML = (b.versions || []).map((v) => `
+        <div class="version-item">
+          <div><strong>v${v.version}</strong> · ${new Date(v.at).toLocaleString('es-MX')}<div>${escapeHtml(v.instructions || '')}</div></div>
+          <button type="button" onclick="restoreVersion('${escapeHtml(b.id)}', ${v.version})">Restaurar</button>
+        </div>`).join('');
+      openModal('versionModal');
+    }
+
+    function restoreVersion(id, ver) {
+      const b = state.bots.find((x) => x.id === id);
+      const v = b && (b.versions || []).find((x) => x.version === ver);
+      if (!v) return;
+      b.instructions = v.instructions; b.version = ver;
+      addLog('OK', `"${b.name}" restaurado a v${ver}.`);
+      closeModal('versionModal'); renderBots();
+    }
+
+    function toggleBot(id) { const b = state.bots.find((x) => x.id === id); if (b) { b.status = b.status === 'running' ? 'paused' : 'running'; addLog(b.status === 'running' ? 'OK' : 'WARN', `${b.name} → ${b.status}`); renderBots(); } }
+    function resolveHandoff(id) { const b = state.bots.find((x) => x.id === id); if (b) { b.status = 'running'; addLog('OK', `Handoff resuelto en "${b.name}".`); renderBots(); } }
+    function runBotTask(id) { const b = state.bots.find((x) => x.id === id); if (b) { b.runs = (b.runs || 0) + 1; b.avgLatencyMs = Math.round(450 + Math.random() * 650); b.status = 'running'; addLog('OK', `${b.name}: tarea OK en ${(b.avgLatencyMs / 1000).toFixed(2)}s.`); renderBots(); } }
+    function askDeleteBot(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; pendingDeleteBotId = id; document.getElementById('deleteConfirmText').textContent = `¿Eliminar "${b.name}"?`; openModal('deleteConfirmModal'); }
+    function confirmRemoveBot() { state.bots = state.bots.filter((x) => x.id !== pendingDeleteBotId); closeModal('deleteConfirmModal'); addLog('WARN', 'Bot eliminado.'); renderBots(); }
+    function openTestBot(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; testingBotId = id; document.getElementById('testBotMeta').textContent = `${b.name} · v${b.version || 1}`; document.getElementById('testBotInput').value = ''; openModal('testBotModal'); }
+    function runBotReplyTest() {
+      const b = state.bots.find((x) => x.id === testingBotId);
+      const msg = document.getElementById('testBotInput').value.trim();
+      const out = document.getElementById('testBotOutput');
+      if (!b || !msg) return;
+      const hit = HANDOFF_KEYWORDS.find((k) => msg.toLowerCase().includes(k));
+      if (hit) { b.status = 'handoff'; out.textContent = `🟠 [HANDOFF AUTOMÁTICO por "${hit}"] Bot pausado para atención humana.`; addLog('HANDOFF', `Handoff en "${b.name}" ("${hit}").`); return renderBots(); }
+      const faqNote = b.faqs ? `\n\n[FAQs / Precios]: ${b.faqs}` : '';
+      out.textContent = `¡Hola! Gracias por escribir a ${b.pageName || b.name}. Recibimos: "${msg}".\n\n[Regla v${b.version || 1}]: ${b.instructions || ''}${faqNote}`;
+      addLog('OK', `Prueba OK en "${b.name}".`);
+    }
+    const startAllBots = () => { state.bots.forEach((b) => b.status = 'running'); renderBots(); };
+    const pauseAllBots = () => { state.bots.forEach((b) => b.status = 'paused'); renderBots(); };
+    const runAllActive = () => state.bots.filter((b) => b.status === 'running').forEach((b) => runBotTask(b.id));
+
+    loadLocal();
+    addLog('INFO', '🌍 Granja Mundial lista (con tus 9 módulos, carrusel guiado, ayudas ?, respaldo JSON y auto-guardado local).');
+    selectModule('atencion', true);
+    renderBots();
+    syncBots();
+  </script>
+</body>
+</html>
