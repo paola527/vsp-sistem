@@ -31,38 +31,47 @@ async function verify(pool,recover=false){
   return r.data?.item?.url;
  }
  const {verifyOmni}=require('./campaign-media');
- if(recover&&process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&job.state==='uncertain'&&job.slot==='card3'&&
-    job.error==='STYLE_DUPLICATE'&&!job.issues.card3&&job.completed.card1&&job.completed.card2){
-  const reuse={};
-  for(const slot of ['horizontal','reel']){
-   if(!saved.omni||!saved[slot]||!job.pending.includes(slot))continue;
-   try{
-    await verifyOmni(slot,await source(saved[slot]));
-    reuse[slot]=found.keys[slot];
-   }catch{report.invalid.push(slot)}
+ if(recover&&process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&Date.now()<Date.parse('2026-12-22T01:55:00Z')){
+  for(let i=0;i<160;i++){
+   const step=await withTenant(pool,tenantId,db=>resumeApproved(db,args,id,saved.original));
+   if(!step.wait)break;
+   if(step.slot)console.info('[AC14-FLYER]',step.slot,'queued');
+   await new Promise(resolve=>setTimeout(resolve,4500));
   }
-  job=await withTenant(pool,tenantId,async db=>{
-   const fresh=await inventory(db,args,id);
-   if(!fresh||fresh.saved.original!==saved.original||fresh.saved.omni!==saved.omni||
-      Object.keys(reuse).some(k=>fresh.saved[k]!==saved[k]))return status(db);
-   const result=await db.query(`UPDATE vsp_cp16_pack_jobs SET requests=requests||$6::jsonb
-    WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4 AND rev=$5
-     AND state='uncertain' AND error='STYLE_DUPLICATE' AND pending[1]='card3'
-     AND NOT(context ? 'queueVersion') AND paid @> ARRAY['card3','card4','card5','card6']::text[] RETURNING id`,
-     [...args,id,job.rev,JSON.stringify(reuse)]);
-   if(!result.rows.length)return status(db);
-   report.reused=Object.keys(reuse);
-   return worker.resumeFree(db,args,id);
-  });
+  job=await withTenant(pool,tenantId,status);
  }
  for(const [key,mediaId] of Object.entries(job.completed)){
   try{
    if(['horizontal','reel'].includes(key))await verifyOmni(key,await source(mediaId));
    else if(!Object.hasOwn(videos,key))await verifyJPEG(key,await source(mediaId));
-   else continue;
+   else await require('./campaign-media').verifySavedClip(key,await source(mediaId));
    report.verified.push(key);
   }catch{report.invalid.push(key)}
  }
  return {...report,state:job.state,issues:Object.fromEntries(Object.entries(job.issues).map(([k,v])=>[k,v.code])),waiting:Object.keys(job.waiting)};
 }
-module.exports={verify};
+// One bounded consent for the unique campaign selected above. No HTTP route.
+async function resumeApproved(db,args,id,flyerId){
+ const key=[...args,id];
+ const where='tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4';
+ const row=(await db.query('SELECT context FROM vsp_cp16_pack_jobs WHERE '+where+' FOR UPDATE',key)).rows[0];
+ const job=await worker.status(db,args,id);
+ if(!row||!job||job.flyerId!==flyerId||row.context.queueVersion!==2)return {};
+ const submitted=row.context.approvedDec21||[];
+ if(['queued','running'].includes(job.state))return {wait:submitted.length>0};
+ if(job.state!=='uncertain'||!['card1','card2','feed','square','end','reel','horizontal'].every(k=>job.completed[k]))return {};
+ const slots=['card3','card4','card5','card6'];
+ const eligible=k=>!job.completed[k]&&job.pending.includes(k)&&!row.context.variants?.[k]&&
+  job.issues[k]?.code===(k==='card3'?'STYLE_DUPLICATE':'APPROVAL_REQUIRED');
+ if(!submitted.length&&!slots.every(eligible))return {};
+ const slot=slots.find(k=>!submitted.includes(k)&&eligible(k));
+ if(!slot||submitted.length>=4)return {};
+ const result=await require('./campaign-production').command(db,args,id,{slot:'produce',approved:true,
+  replace:slot,rev:job.rev,flyerId,maxFlyers:1,budgetVersion:'pack20-1'});
+ if(result?.state!=='queued')throw Error(result?.denied||'APPROVAL_CONFLICT');
+ const ok=await db.query("UPDATE vsp_cp16_pack_jobs SET context=jsonb_set(context,'{approvedDec21}',$5::jsonb) WHERE "+where+' RETURNING id',
+  [...key,JSON.stringify([...submitted,slot])]);
+ if(!ok.rows.length)throw Error('APPROVAL_CONFLICT');
+ return {wait:true,slot};
+}
+module.exports={verify,resumeApproved};

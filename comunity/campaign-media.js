@@ -164,11 +164,15 @@ async function validateVideo(file,w,h,seconds,voice){
 }
 async function verifyOmni(slot,url){
  if(!['horizontal','reel'].includes(slot))fail();
+ return verifySavedClip(slot,url);
+}
+async function verifySavedClip(slot,url){
+ if(!Object.hasOwn(videos,slot))fail();
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-review-'));
  try{
   const file=path.join(dir,'saved.mp4');
   await fs.writeFile(file,bytes(url,'video/mp4'));
-  await validateVideo(file,...videos[slot],true);
+  await validateVideo(file,...videos[slot],videos[slot][2]===9);
  }finally{await fs.rm(dir,{recursive:true,force:true})}
 }
-module.exports={verifyOmni,adapt,binary,formats,videos,verifyJPEG,encode,probe};
+module.exports={verifySavedClip,verifyOmni,adapt,binary,formats,videos,verifyJPEG,encode,probe};
