@@ -13,9 +13,13 @@ function createBotFarmModule({ panelGuard } = {}) {
       id: 'b_wa_01',
       name: 'Bot WhatsApp CTA (Ommi)',
       purpose: 'Atención a clientes',
+      goal: 'Responder en menos de 1 minuto y cerrar más reservaciones.',
+      task: 'Responder mensaje entrante con precios, horario y ubicación.',
+      schedule: 'Al recibir mensaje (Webhook)',
       platform: 'WhatsApp / Facebook',
       pageName: 'Ommi Progreso',
       pageUrl: 'https://wa.me/5219990000000',
+      whereRun: 'Render · COMUNITY VSP®',
       instructions: 'Saluda amablemente, da precios y horarios del negocio. Si preguntan por un asesor o tienen una queja, pausa y avisa a un humano.',
       stack: 'Node.js · Gemini 2.0',
       host: 'Render · PostgreSQL',
@@ -30,9 +34,13 @@ function createBotFarmModule({ panelGuard } = {}) {
       id: 'b_scraper_02',
       name: 'Bot Recopilador Precios',
       purpose: 'Monitoreo / Alertas',
+      goal: 'Detectar cambios de precios y promociones de referencia.',
+      task: 'Revisar estado y registrar alertas relevantes en logs.',
+      schedule: 'Diario',
       platform: 'Web / API',
       pageName: 'Monitor interno',
       pageUrl: '',
+      whereRun: 'Render · COMUNITY VSP®',
       instructions: 'Revisa precios y promociones de referencia una vez al día y registra cambios relevantes en los logs.',
       stack: 'Python · requests',
       host: 'Docker · Redis + Postgres',
@@ -50,6 +58,20 @@ function createBotFarmModule({ panelGuard } = {}) {
     res.json({ ok: true, bots });
   });
 
+  // Estado simple de conexiones API (no expone llaves privadas)
+  router.get('/api/bot-farm/connections', guard, (_req, res) => {
+    res.json({
+      ok: true,
+      connections: {
+        server: true,
+        database: Boolean(process.env.DATABASE_URL),
+        gemini: Boolean(process.env.GEMINI_API_KEY),
+        meta: Boolean(process.env.META_ACCESS_TOKEN),
+        webhook: Boolean(process.env.META_VERIFY_TOKEN)
+      }
+    });
+  });
+
   // Registrar nuevo bot
   router.post('/api/bot-farm/bots', guard, (req, res) => {
     const b = req.body || {};
@@ -59,9 +81,13 @@ function createBotFarmModule({ panelGuard } = {}) {
       id: b.id || 'b_' + Date.now(),
       name: String(b.name).trim(),
       purpose: String(b.purpose || 'Atención a clientes'),
+      goal: String(b.goal || ''),
+      task: String(b.task || ''),
+      schedule: String(b.schedule || 'Manual (al tocar Ejecutar)'),
       platform: String(b.platform || 'WhatsApp / Facebook'),
       pageName: String(b.pageName || ''),
       pageUrl: String(b.pageUrl || ''),
+      whereRun: String(b.whereRun || 'Render · COMUNITY VSP®'),
       instructions: String(b.instructions || ''),
       stack: String(b.stack || 'Node.js · Gemini 2.0'),
       host: String(b.host || 'Render · PostgreSQL'),
@@ -83,9 +109,13 @@ function createBotFarmModule({ panelGuard } = {}) {
     const b = req.body || {};
     if (b.name !== undefined) bot.name = String(b.name).trim() || bot.name;
     if (b.purpose !== undefined) bot.purpose = String(b.purpose);
+    if (b.goal !== undefined) bot.goal = String(b.goal);
+    if (b.task !== undefined) bot.task = String(b.task);
+    if (b.schedule !== undefined) bot.schedule = String(b.schedule);
     if (b.platform !== undefined) bot.platform = String(b.platform);
     if (b.pageName !== undefined) bot.pageName = String(b.pageName);
     if (b.pageUrl !== undefined) bot.pageUrl = String(b.pageUrl);
+    if (b.whereRun !== undefined) bot.whereRun = String(b.whereRun);
     if (b.instructions !== undefined) bot.instructions = String(b.instructions);
     if (b.stack !== undefined) bot.stack = String(b.stack);
     if (b.host !== undefined) bot.host = String(b.host);
