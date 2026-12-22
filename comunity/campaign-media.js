@@ -91,7 +91,7 @@ async function probe(file){
 const near=(s,d)=>Math.abs(Number(s?.duration)-d)<0.25;
 // Decode the complete export. A metadata-only AAC track or silent samples do not qualify.
 async function playback(file,voice){
- const args=['-v','error','-nostdin','-xerror','-threads','2','-protocol_whitelist','file','-f','mov',
+ const args=['-v','error','-nostdin','-xerror','-threads','1','-filter_threads','1','-protocol_whitelist','file','-f','mov',
   '-i',file,'-map','0:v:0','-f','null','-'];
  if(voice)args.push('-map','0:a:0','-ar','8000','-ac','1','-f','s16le','pipe:1');
  const {stdout}=await run(binary('ffmpeg'),args,{...opts,timeout:20000,maxBuffer:170000,encoding:'buffer'});
@@ -113,11 +113,11 @@ async function encode(slot,urls){
  try{
   if(!Object.hasOwn(videos,slot)||!Array.isArray(urls))fail();
   const [w,h,seconds]=videos[slot];
-  const voice=seconds===9,output=['-pix_fmt','yuv420p','-r','30','-c:v','libx264','-threads','2',
-   '-preset','veryfast','-crf','21','-maxrate','5M','-bufsize','8M','-t',String(seconds),'-movflags','+faststart'];
+  const voice=seconds===9,output=['-pix_fmt','yuv420p','-r','30','-c:v','libx264','-threads','1',
+   '-preset','veryfast','-tune','zerolatency','-x264-params','ref=1:rc-lookahead=0:sync-lookahead=0','-crf','21','-maxrate','5M','-bufsize','8M','-t',String(seconds),'-movflags','+faststart'];
   dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-format-'));
   const file=path.join(dir,'result.mp4');
-  const args=['-v','error','-nostdin','-xerror','-threads','2','-filter_threads','1','-protocol_whitelist','file'];
+  const args=['-v','error','-nostdin','-xerror','-threads','1','-filter_threads','1','-protocol_whitelist','file'];
   if(voice){
    const src=path.join(dir,'source.mp4');
    await fs.writeFile(src,bytes(urls[0],'video/mp4'));
@@ -145,8 +145,8 @@ async function encode(slot,urls){
    const beat='on*PI*'+urls.length+'/150';
    const zoom=slot==='animated'?'1.05-0.05*cos(on*2*PI/149)':'1.06-0.04*cos('+beat+')';
    const center='0.5',travel='0.5+0.1*sin('+beat+')';
-   args.push('-vf',"fps=30,zoompan=z='"+zoom+"':x='(iw-iw/zoom)*("+(slot==='wide'?travel:center)+
-    ")':y='(ih-ih/zoom)*("+(slot==='vertical'?travel:center)+")':d=1:s="+w+'x'+h+':fps=30,setsar=1');
+   args.push('-vf',"zoompan=z='"+zoom+"':x='(iw-iw/zoom)*("+(slot==='wide'?travel:center)+
+    ")':y='(ih-ih/zoom)*("+(slot==='vertical'?travel:center)+")':d="+Math.ceil(150/urls.length)+":s="+w+'x'+h+':fps=30,setsar=1');
   }
   await run(binary('ffmpeg'),[...args,...output,file],opts);
   await validateVideo(file,w,h,seconds,voice);

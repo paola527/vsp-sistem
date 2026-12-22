@@ -32,7 +32,14 @@ async function verify(pool,recover=false){
  }
  const {verifyOmni}=require('./campaign-media');
  if(recover&&process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&Date.now()<Date.parse('2026-12-22T01:55:00Z')){
+  let last;
   for(let i=0;i<160;i++){
+   const snapshot=await withTenant(pool,tenantId,status);
+   const marker=[snapshot.rev,snapshot.slot,snapshot.state].join('/');
+   if(marker!==last){
+    console.info('[AC14-CHECK]',marker,JSON.stringify({saved:Object.keys(snapshot.completed),issues:snapshot.issues}));
+    last=marker;
+   }
    const step=await withTenant(pool,tenantId,db=>resumeApproved(db,args,id,saved.original));
    if(!step.wait)break;
    if(step.slot)console.info('[AC14-FLYER]',step.slot,'queued');
