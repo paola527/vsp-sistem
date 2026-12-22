@@ -230,6 +230,7 @@ export function pieceReason(job,k){
   const score=Number.isFinite(issue.score)&&issue.score>=0&&issue.score<=100?' ('+Math.round(issue.score)+'% de similitud)':'';
   return 'Diseño repetido'+(issue.match?' con '+slotName(issue.match):'')+score+'. Requiere autorización para otro intento.';
  }
+ if(issue?.code==='IMAGE_PROVIDER_HTTP_402')return 'El proveedor de imágenes rechazó el intento (402). Revisa la facturación antes de autorizar otro intento.';
  if(issue?.code==='APPROVAL_REQUIRED')return 'Pendiente de tu autorización para crear este estilo.';
  if(issue)return job.state==='uncertain'?'Resultado sin confirmar. No se repetirá automáticamente.':'Pendiente · '+issue.code;
  const deps=job?.waiting?.[k];
@@ -242,7 +243,7 @@ function canProduce(job,k){
  if(job.state==='done')return !!job.completed?.[k];
  if(job.state!=='uncertain')return false;
  const issue=issueOf(job,k);
- return ['STYLE_DUPLICATE','APPROVAL_REQUIRED'].includes(issue?.code);
+ return ['STYLE_DUPLICATE','APPROVAL_REQUIRED','IMAGE_PROVIDER_HTTP_402'].includes(issue?.code);
 }
 export function progress20(plan,pieces){
  const has=k=>!!pieces[k]?.saved;
@@ -328,7 +329,7 @@ export function packPanel(box,s,c,current,jpeg,source){
   const blocked=c.v2?cards20.filter(k=>!pieces[k]?.saved&&issueOf(pack.job,k)):[];
   const issues=Object.values(pack.job?.issues||{});
   const retry=['failed','uncertain'].includes(pack.job?.state)&&(issues.length?
-   issues.some(i=>!['STYLE_DUPLICATE','APPROVAL_REQUIRED'].includes(i.code)):pack.job.error!=='STYLE_DUPLICATE');
+   issues.some(i=>!['STYLE_DUPLICATE','APPROVAL_REQUIRED','IMAGE_PROVIDER_HTTP_402'].includes(i.code)):pack.job.error!=='STYLE_DUPLICATE');
   const reason=waiting.map(x=>pack.notes[x.slot]).find(Boolean);
   const hasFormats=visuals.length>0&&(!c.smart||c.v2);
   const activity=c.smart?productionLabel(pack):'';

@@ -1,5 +1,5 @@
 'use strict';
-// STAGE recovery and acceptance check of the explicitly requested historical campaign.
+// STAGE acceptance check of the explicitly requested historical campaign.
 // Match the approved title and the first 157 normalized letters of the recorded script.
 // Never search by account name alone. No customer strings or media in operational logs.
 const {inventory}=require('./campaign-exports');
@@ -7,7 +7,7 @@ const {renderFlyer}=require('./render-flyers');
 const {withTenant}=require('./render-subscriptions');
 const {videos,verifyJPEG}=require('./campaign-media');
 const worker=require('./campaign-worker');
-async function verify(pool,recover=false){
+async function verify(pool){
  await worker.ensure(pool);
  const normalized=field=>"regexp_replace(translate(lower(plan->>'"+field+"'),'áéíóúüñ','aeiouun'),'[^a-z]','','g')";
  const matches=await pool.query(`SELECT tenant_id,brand_id,business_key,id FROM vsp_cp16_campaigns
@@ -23,7 +23,20 @@ async function verify(pool,recover=false){
  if(!found?.saved.original)return {matches:1,eligible:false};
  const {saved}=found;
  const status=db=>worker.status(db,args,id);
- let job=await withTenant(pool,tenantId,status);
+ // The 2026-12-22 01:30:56 UTC provider rejection was stored under the old generic code.
+ // Correct only that exact pending revision. No scheduling or change to any media/credits.
+ const job=await withTenant(pool,tenantId,async db=>{
+  if(process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'){
+   await db.query(`UPDATE vsp_cp16_pack_jobs SET rev=rev+1,error='IMAGE_PROVIDER_HTTP_402',
+    context=jsonb_set(context,'{issues,card6,code}','"IMAGE_PROVIDER_HTTP_402"'::jsonb)
+    WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4 AND flyer_id=$5
+     AND rev=18 AND state='uncertain' AND pending[1]='card6' AND error='IMAGE_GENERATION_FAILED'
+     AND context->'approvedDec21'='["card3","card4","card5","card6"]'::jsonb
+     AND context#>>'{issues,card6,code}'='IMAGE_GENERATION_FAILED' AND NOT(completed ? 'card6')`,
+     [...args,id,saved.original]);
+  }
+  return status(db);
+ });
  if(!job||job.flyerId!==saved.original)return {matches:1,eligible:false};
  const report={matches:1,texts:['facebook','instagram','whatsapp','tiktok','shortScript'].filter(k=>found.row.plan[k]?.trim()).length,verified:[],invalid:[]};
  async function source(mediaId){
@@ -31,54 +44,33 @@ async function verify(pool,recover=false){
   return r.data?.item?.url;
  }
  const {verifyOmni}=require('./campaign-media');
- if(recover&&process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&Date.now()<Date.parse('2026-12-22T01:55:00Z')){
-  let last;
-  for(let i=0;i<160;i++){
-   const snapshot=await withTenant(pool,tenantId,status);
-   const marker=[snapshot.rev,snapshot.slot,snapshot.state].join('/');
-   if(marker!==last){
-    console.info('[AC14-CHECK]',marker,JSON.stringify({saved:Object.keys(snapshot.completed),issues:snapshot.issues}));
-    last=marker;
-   }
-   const step=await withTenant(pool,tenantId,db=>resumeApproved(db,args,id,saved.original));
-   if(!step.wait)break;
-   if(step.slot)console.info('[AC14-FLYER]',step.slot,'queued');
-   await new Promise(resolve=>setTimeout(resolve,4500));
-  }
-  job=await withTenant(pool,tenantId,status);
- }
+ const charges=(await pool.query(`SELECT count(DISTINCT m.id)::int AS saved
+  FROM vsp_cp16_pack_jobs j JOIN vsp_cp16_media m USING(tenant_id,brand_id,business_key)
+  CROSS JOIN LATERAL jsonb_each_text(j.requests) r
+  WHERE j.tenant_id=$1 AND j.brand_id=$2 AND j.business_key=$3 AND j.id=$4
+   AND r.key IN ('card3','card4','card5','card6') AND m.request_id=r.value::uuid
+   AND m.kind='flyer' AND m.saved_at IS NOT NULL AND NOT m.replaced`,[...args,id])).rows[0];
+ report.savedFlyers3to6=charges.saved;
+ const originals=[await source(saved.original)],keys=['original'];
+ report.similar=[];
  for(const [key,mediaId] of Object.entries(job.completed)){
   try{
    if(['horizontal','reel'].includes(key))await verifyOmni(key,await source(mediaId));
-   else if(!Object.hasOwn(videos,key))await verifyJPEG(key,await source(mediaId));
+   else if(!Object.hasOwn(videos,key)){
+    const image=await verifyJPEG(key,await source(mediaId));
+    if(/^card[1-6]$/.test(key)){
+     try{await require('./campaign-styles').assertDistinct(image,originals,keys)}
+     catch(e){
+      if(e.code!=='STYLE_DUPLICATE')throw e;
+      report.similar.push([key,e.match,e.score]);
+     }
+     originals.push(image);keys.push(key);
+    }
+   }
    else await require('./campaign-media').verifySavedClip(key,await source(mediaId));
    report.verified.push(key);
   }catch{report.invalid.push(key)}
  }
- return {...report,state:job.state,issues:Object.fromEntries(Object.entries(job.issues).map(([k,v])=>[k,v.code])),waiting:Object.keys(job.waiting)};
+ return {...report,state:job.state,issues:job.issues,waiting:Object.keys(job.waiting)};
 }
-// One bounded consent for the unique campaign selected above. No HTTP route.
-async function resumeApproved(db,args,id,flyerId){
- const key=[...args,id];
- const where='tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4';
- const row=(await db.query('SELECT context FROM vsp_cp16_pack_jobs WHERE '+where+' FOR UPDATE',key)).rows[0];
- const job=await worker.status(db,args,id);
- if(!row||!job||job.flyerId!==flyerId||row.context.queueVersion!==2)return {};
- const submitted=row.context.approvedDec21||[];
- if(['queued','running'].includes(job.state))return {wait:submitted.length>0};
- if(job.state!=='uncertain'||!['card1','card2','feed','square','end','reel','horizontal'].every(k=>job.completed[k]))return {};
- const slots=['card3','card4','card5','card6'];
- const eligible=k=>!job.completed[k]&&job.pending.includes(k)&&!row.context.variants?.[k]&&
-  job.issues[k]?.code===(k==='card3'?'STYLE_DUPLICATE':'APPROVAL_REQUIRED');
- if(!submitted.length&&!slots.every(eligible))return {};
- const slot=slots.find(k=>!submitted.includes(k)&&eligible(k));
- if(!slot||submitted.length>=4)return {};
- const result=await require('./campaign-production').command(db,args,id,{slot:'produce',approved:true,
-  replace:slot,rev:job.rev,flyerId,maxFlyers:1,budgetVersion:'pack20-1'});
- if(result?.state!=='queued')throw Error(result?.denied||'APPROVAL_CONFLICT');
- const ok=await db.query("UPDATE vsp_cp16_pack_jobs SET context=jsonb_set(context,'{approvedDec21}',$5::jsonb) WHERE "+where+' RETURNING id',
-  [...key,JSON.stringify([...submitted,slot])]);
- if(!ok.rows.length)throw Error('APPROVAL_CONFLICT');
- return {wait:true,slot};
-}
-module.exports={verify,resumeApproved};
+module.exports={verify};

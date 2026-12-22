@@ -106,7 +106,7 @@ async function enqueue(db,args,id,{approved,flyerId,slots,paid=[],context={},rep
  if(replace&&old?.state==='uncertain'){
   upgrade(old);
   const code=old.context.issues[replace]?.code;
-  if(!['STYLE_DUPLICATE','APPROVAL_REQUIRED'].includes(code)||old.rev!==rev||!pending.includes(replace)||
+  if(!['STYLE_DUPLICATE','APPROVAL_REQUIRED','IMAGE_PROVIDER_HTTP_402'].includes(code)||old.rev!==rev||!pending.includes(replace)||
      slots.length!==1||slots[0]!==replace||!old.paid.includes(replace)||paid.length!==1||paid[0]!==replace)return null;
   const prior=await db.query(`SELECT 1 FROM vsp_cp16_media WHERE tenant_id=$1 AND brand_id=$2
    AND business_key=$3 AND request_id=$4 AND saved_at IS NOT NULL`,[...args,requests[replace]]);
@@ -157,7 +157,7 @@ async function retry(db,args,id){
  upgrade(row);
  let changed=false;
  for(const [slot,issue] of Object.entries(row.context.issues)){
-  if(['STYLE_DUPLICATE','APPROVAL_REQUIRED'].includes(issue.code))continue;
+  if(['STYLE_DUPLICATE','APPROVAL_REQUIRED','IMAGE_PROVIDER_HTTP_402'].includes(issue.code))continue;
   // Unconfirmed paid calls only look for previously saved media, even after a restart.
   if(row.paid.includes(slot))(row.context.reconcile??={})[slot]=true;
   delete row.context.issues[slot];

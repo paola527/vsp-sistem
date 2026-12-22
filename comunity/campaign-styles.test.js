@@ -74,6 +74,12 @@ test('consent, scoped save, duplicate rejection before debit, exact persisted JP
  assert.equal(calls.filter(x=>x==='flyer_release').length,2);
  assert.equal(calls.filter(x=>x==='flyer_save').length,1);
  assert.equal(calls.filter(x=>x==='flyer_approve').length,1);
+ let thumbnail;
+ await assert.rejects(generateStyle({...p,requestId:'test-402',attemptVariant:2,
+  geminiRouter:{generateFlyerImage:async b=>{thumbnail=b.photo;throw Error('IMAGE_PROVIDER_HTTP_402')}}}),/IMAGE_PROVIDER_HTTP_402/);
+ assert.equal((await sharp(Buffer.from(thumbnail.split(',')[1],'base64')).metadata()).width,256);
+ assert.equal(calls.at(-1),'flyer_release');
+ assert.equal(saved.size,1);
 });
 test('same gradient and palette with different product outlines are distinct',async()=>{
  async function artwork(shape){

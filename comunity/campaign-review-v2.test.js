@@ -106,6 +106,7 @@ test('RC05–08 explains per-piece blockers and waits, preserving reviews on a s
  assert.match(root.innerHTML,/Diseño repetido con la muestra \(96%/);
  assert.match(root.innerHTML,/Pendiente de tu autorización/);
  assert.match(root.innerHTML,/En espera de Elegante y minimalista, Publicidad Vintage Retro/);
+ assert.match(pieceReason({...job,issues:{card6:{code:'IMAGE_PROVIDER_HTTP_402'}}},'card6'),/402.*facturación/);
  assert.match(pieceReason({...job,issues:{card3:{code:'STYLE_DUPLICATE',match:'card1'}}},'card3'),/Publicitario moderno/);
  await action.onclick();assert.equal(calls.length,0);
  consent=true;await Promise.all([action.onclick(),action.onclick()]);await action.onclick();

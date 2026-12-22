@@ -94,9 +94,9 @@ async function appendVideo(db,args,id,found,job){
 }
 function start(pool,geminiRouter){
  worker.start(pool,executor(pool,geminiRouter));
- const check=recover=>require('./campaign-recovery').verify(pool,recover).then(x=>console.info('[AC14-RECOVERY]',JSON.stringify(x))).catch(e=>console.warn('[AC14-RECOVERY] unavailable',/^[A-Z0-9_]{3,35}$/.test(e.message)?e.message:'CHECK_FAILED'));
+ const check=()=>require('./campaign-recovery').verify(pool).then(x=>console.info('[AC14-RECOVERY]',JSON.stringify(x))).catch(e=>console.warn('[AC14-RECOVERY] unavailable',/^[A-Z0-9_]{3,35}$/.test(e.message)?e.message:'CHECK_FAILED'));
  if(process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'){
-  void check(true);
+  if(Date.now()<Date.parse('2026-12-22T01:55:00Z'))void check();
  }
  // The paid Omni route saves independently, sometimes after the browser disconnects.
  // Reconcile only saved originals for authorized jobs. Never start a provider here.

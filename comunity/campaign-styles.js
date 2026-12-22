@@ -14,7 +14,7 @@ const directions=[
 function reject(code){throw Object.assign(Error(code),{code})}
 const retries=[
  'Recrea desde cero, con foco a la izquierda, silueta asimétrica, luz lateral y espacio negativo a la derecha.',
- 'Redibuja con planos de profundidad separados, protagonista a la derecha y contraluz suave.',
+ 'La miniatura solo identifica el producto. Redibuja desde otro ángulo con planos de profundidad separados, protagonista a la derecha y contraluz suave. No reproduzcas la composición de referencia.',
  'Recompón en triángulo con primer plano amplio, luz difusa y fondo arquitectónico.'
 ];
 async function stylePrompts(plan,attemptVariant=0){
@@ -121,7 +121,10 @@ async function generateStyle({store,geminiRouter,scope,requestId,plan,index,orig
  const keys=['original',...(previousKeys||[])];
  const {name,idea}=(await stylePrompts(plan,attemptVariant))[index];
  const {tenantId,brandId,businessKey}=scope,owner={tenantId,brandId,businessKey};
- const photo=await normalize(original);
+ // Repeated layout rejection: retain a small product reference, not a full-resolution poster.
+ const photo=attemptVariant>=2?'data:image/jpeg;base64,'+(await decode(original)
+  .resize(256,320,{fit:'inside',withoutEnlargement:true}).jpeg({quality:85}).toBuffer()).toString('base64'):
+  await normalize(original);
  const input={...owner,requestId,idea,aspectRatio:'4:5',mode:'style_transform',regenerate:false,
   photoHash:createHash('sha256').update(original).digest('hex')};
  // Persist the actual delivery resolution, not just a resized browser preview.
@@ -141,7 +144,14 @@ async function generateStyle({store,geminiRouter,scope,requestId,plan,index,orig
   }
   return store(payload);
  };
- const result=checked(await generateWithPlan(adapter,geminiRouter,input,photo));
+ let paymentRequired=false;
+ const provider={generateFlyerImage:async payload=>{
+  try{return await geminiRouter.generateFlyerImage(payload)}
+  catch(e){paymentRequired=e?.message==='IMAGE_PROVIDER_HTTP_402';throw e}
+ }};
+ const response=await generateWithPlan(adapter,provider,input,photo);
+ if(paymentRequired&&response?.data?.code==='IMAGE_GENERATION_FAILED')reject('IMAGE_PROVIDER_HTTP_402');
+ const result=checked(response);
  const id=result.id,url=normalized||result.imageUrl;
  if(!id||!url)reject('STYLE_STORAGE_UNCONFIRMED');
  if(!normalized)await assertDistinct(url,[original,...previous],keys);
