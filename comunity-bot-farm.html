@@ -144,6 +144,11 @@
       background: var(--indigo);
       border-color: #818cf8;
     }
+    button.cap-btn {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: #f59e0b;
+      color: #fde68a;
+    }
     button:active { transform: scale(0.98); }
 
     .form-grid {
@@ -169,13 +174,6 @@
       color: var(--teal);
       font-weight: 700;
     }
-    .form-footer {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-    }
     .check-inline {
       display: inline-flex;
       align-items: center;
@@ -188,6 +186,317 @@
       width: auto;
       margin: 0;
       accent-color: var(--teal);
+    }
+
+    /* Carrusel inteligente para crear / editar bot */
+    .wizard-pills {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 4px 2px 8px;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+    }
+    .wizard-pills::-webkit-scrollbar { height: 5px; }
+    .wizard-pills::-webkit-scrollbar-thumb {
+      background: rgba(45, 212, 191, 0.35);
+      border-radius: 999px;
+    }
+    .wizard-pill {
+      flex: 0 0 auto;
+      scroll-snap-align: start;
+      background: var(--bg);
+      color: #cbd5e1;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 999px;
+      padding: 8px 13px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      transition: all 0.18s ease;
+    }
+    .wizard-pill.active {
+      background: rgba(13, 148, 136, 0.28);
+      border-color: var(--teal);
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.18);
+    }
+    .wizard-pill.done {
+      border-color: rgba(16, 185, 129, 0.55);
+      color: #a7f3d0;
+    }
+    .wizard-track {
+      display: flex;
+      overflow: hidden;
+      border-radius: 10px;
+      background: rgba(5, 8, 17, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .wizard-slide {
+      display: none;
+      width: 100%;
+      padding: 12px;
+      flex-direction: column;
+      gap: 9px;
+      animation: fadeSlide 0.2s ease;
+    }
+    .wizard-slide.active { display: flex; }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .wizard-slide-title {
+      font-size: 0.9rem;
+      font-weight: 800;
+      color: var(--teal);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .wizard-slide-sub {
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      margin-top: -4px;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px;
+    }
+    .summary-box {
+      background: var(--panel);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 0.76rem;
+    }
+    .summary-box strong {
+      display: block;
+      color: var(--teal);
+      font-size: 0.72rem;
+      margin-bottom: 2px;
+    }
+    .wizard-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Estilos para cadenas guiadas por módulo */
+    .module-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 8px;
+    }
+    .module-card {
+      position: relative;
+      background: var(--bg);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 12px;
+      padding: 10px 10px 10px 11px;
+      text-align: left;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: all 0.16s ease;
+    }
+    .module-card:hover {
+      border-color: var(--teal);
+      background: rgba(13, 148, 136, 0.12);
+    }
+    .module-card.active {
+      border-color: var(--teal);
+      background: rgba(13, 148, 136, 0.24);
+      box-shadow: 0 0 0 2px rgba(45, 212, 191, 0.18);
+    }
+    .module-card strong {
+      font-size: 0.82rem;
+      color: #fff;
+      padding-right: 18px;
+    }
+    .module-card small {
+      font-size: 0.72rem;
+      color: #94a3b8;
+      line-height: 1.25;
+    }
+    .step-field-label {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .active-module-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      background: rgba(79, 70, 229, 0.2);
+      border: 1px solid rgba(129, 140, 248, 0.55);
+      border-radius: 10px;
+      padding: 8px 12px;
+      font-size: 0.82rem;
+    }
+    .active-module-banner strong {
+      color: #c7d2fe;
+    }
+    input::placeholder,
+    textarea::placeholder {
+      color: #64748b;
+      opacity: 1;
+    }
+
+    /* Barra de capacidad */
+    .cap-bar-wrap {
+      width: 100%;
+      height: 12px;
+      background: #03050c;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .cap-bar-fill {
+      height: 100%;
+      width: 1%;
+      background: linear-gradient(90deg, #10b981, #2dd4bf);
+      transition: width 0.25s ease;
+    }
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .tier-box {
+      background: var(--bg);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 0.78rem;
+    }
+    .tier-box.active-tier {
+      border-color: var(--teal);
+      background: rgba(13, 148, 136, 0.18);
+    }
+    .tier-box strong {
+      display: block;
+      color: #fde047;
+      font-size: 0.85rem;
+    }
+
+    /* Botón de ayuda amarillo (?) en esquinas */
+    .help-q {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 19px;
+      height: 19px;
+      border-radius: 999px;
+      background: #facc15;
+      color: #050811;
+      border: 1.5px solid #050811;
+      font-size: 0.7rem;
+      font-weight: 900;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      line-height: 1;
+      cursor: pointer;
+      z-index: 5;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+    .help-q:hover {
+      background: #fde047;
+      transform: scale(1.1);
+    }
+    .help-q-inline {
+      position: static;
+      margin-left: 6px;
+      flex: 0 0 auto;
+    }
+
+    /* Modal / hoja desplegable */
+    .help-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(3, 5, 12, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 999;
+      backdrop-filter: blur(4px);
+    }
+    .help-backdrop.open {
+      display: flex;
+    }
+    .help-sheet {
+      width: 100%;
+      max-width: 500px;
+      background: var(--panel);
+      border: 1px solid #facc15;
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.65);
+      animation: fadeSlide 0.2s ease;
+    }
+    .help-sheet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      padding-bottom: 8px;
+    }
+    .help-sheet-title {
+      font-size: 1rem;
+      font-weight: 800;
+      color: #fde047;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .help-block {
+      background: var(--panel2);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      color: #e2e8f0;
+    }
+    .help-block strong {
+      display: block;
+      color: var(--teal);
+      margin-bottom: 4px;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .help-block ol {
+      margin: 4px 0 0;
+      padding-left: 18px;
+    }
+    .help-block li {
+      margin-bottom: 4px;
     }
 
     .bot-instructions {
@@ -272,27 +581,6 @@
     .lvl-OK { color: #34d399; }
     .lvl-WARN { color: #fbbf24; }
     .lvl-ERROR { color: #f87171; }
-
-    .steps {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 8px;
-    }
-    .step-item {
-      background: var(--panel2);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 10px;
-      padding: 9px 11px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.82rem;
-      cursor: pointer;
-    }
-    .step-item.done {
-      border-color: var(--ok);
-      background: rgba(16, 185, 129, 0.12);
-    }
   </style>
 </head>
 <body>
@@ -304,6 +592,8 @@
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <input id="apiBase" value="https://vsp-sistem-bridge-stage.onrender.com" style="width:240px;" aria-label="URL base del servidor" />
+        <button type="button" class="cap-btn" id="capacityBtn" onclick="openCapacity()">📊 Capacidad: 1 / 100</button>
+        <button type="button" id="apiModalBtn" onclick="openApiStatus()">🔌 Conexiones API</button>
         <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔔 Sonido: ON</button>
         <button type="button" onclick="syncBots()">🔄 Sincronizar</button>
         <button type="button" class="indigo" onclick="runAllActive()">⚡ Ejecutar ciclo</button>
@@ -328,36 +618,164 @@
 
         <div class="form-box">
           <div class="form-box-head">
-            <span id="formTitle">➕ Crear nuevo bot y conectarlo a tu página</span>
+            <span id="formTitle">🧠 Carrusel guiado por módulo: elige qué hará el bot</span>
             <button type="button" id="cancelEditBtn" style="display:none;padding:4px 9px;font-size:0.75rem;" onclick="cancelEdit()">Cancelar edición</button>
           </div>
-          <div class="form-grid">
-            <input id="botName" placeholder="Nombre del bot (ej. Asistente FB)" />
-            <select id="botPlatform">
-              <option>WhatsApp / Facebook</option>
-              <option>Facebook Page</option>
-              <option>Instagram</option>
-              <option>TikTok</option>
-              <option>YouTube</option>
-              <option>Web / API</option>
-            </select>
-            <select id="botPurpose">
-              <option>Atención a clientes</option>
-              <option>Responder precios y horarios</option>
-              <option>Pedir reseñas reales</option>
-              <option>Publicar / Promociones</option>
-              <option>Monitoreo / Alertas</option>
-            </select>
-            <input id="botPageName" placeholder="Nombre de la página (ej. Ommi Progreso)" />
+
+          <!-- Selector visual de los 9 módulos de la granja -->
+          <div class="module-grid" id="moduleGrid" aria-label="Selecciona el módulo del bot"></div>
+
+          <div class="active-module-banner" id="activeModuleBanner">
+            <span>Módulo activo: <strong id="activeModuleTitle">Atención a clientes</strong></span>
+            <button type="button" class="help-q help-q-inline" aria-label="Ayuda del módulo activo" onclick="openHelp(activeModuleKey)">?</button>
           </div>
-          <input id="botPageUrl" placeholder="Enlace de la página o WhatsApp (ej. https://facebook.com/tupagina o https://wa.me/521...)" />
-          <textarea id="botInstructions" placeholder="Indicaciones simples de sus funciones (ej. Saluda amablemente, da precios y horarios, pide reseña real después de la atención y avisa a un humano si hay quejas)."></textarea>
-          <div class="form-footer">
-            <label class="check-inline" id="autoStartWrap">
-              <input type="checkbox" id="botAutoStart" checked />
-              Iniciar automáticamente al crear
-            </label>
-            <button type="button" class="primary" id="saveBotBtn" onclick="saveBot()">+ Guardar y conectar bot</button>
+
+          <!-- Carrusel de pestañas: cadena lógica paso a paso según el módulo -->
+          <div class="wizard-pills" id="wizardPills" role="tablist" aria-label="Pasos guiados del módulo">
+            <button type="button" class="wizard-pill active" data-step="0" onclick="goWizardStep(0)">Paso 1 · Nombre</button>
+            <button type="button" class="wizard-pill" data-step="1" onclick="goWizardStep(1)">Paso 2 · Modo e info</button>
+            <button type="button" class="wizard-pill" data-step="2" onclick="goWizardStep(2)">Paso 3 · Ubicar página</button>
+            <button type="button" class="wizard-pill" data-step="3" onclick="goWizardStep(3)">Paso 4 · Enlazar página</button>
+            <button type="button" class="wizard-pill" data-step="4" onclick="goWizardStep(4)">Paso 5 · Tarea y horario</button>
+            <button type="button" class="wizard-pill" data-step="5" onclick="goWizardStep(5)">Paso 6 · Resumen y listo</button>
+          </div>
+
+          <div class="wizard-track">
+            <!-- Paso 1: Llenar el nombre del bot -->
+            <div class="wizard-slide active" data-slide="0">
+              <div class="wizard-slide-title">
+                <span id="s1Title">Paso 1 · Llenar el nombre del bot</span>
+                <button type="button" class="help-q help-q-inline" aria-label="Ayuda paso 1" onclick="openHelp('paso1')">?</button>
+              </div>
+              <div class="wizard-slide-sub" id="s1Sub">Escribe un nombre fácil de reconocer para todo tu equipo.</div>
+              <label class="step-field-label" for="botName">Nombre del bot</label>
+              <input id="botName" placeholder="Ejemplo: Bot Atención Ommi Progreso" oninput="updateWizardSummary()" />
+              <label class="step-field-label" for="botPurpose">Módulo / función principal</label>
+              <select id="botPurpose" onchange="onPurposeSelectChange()">
+                <option>Atención a clientes</option>
+                <option>Precios, horarios y ubicación</option>
+                <option>Agendar citas y apartados</option>
+                <option>Canalización de clientes</option>
+                <option>Pedir y agradecer reseñas reales</option>
+                <option>Promociones y avisos</option>
+                <option>Seguimiento a interesados</option>
+                <option>Monitoreo y alertas</option>
+                <option>Crear usuarios y accesos</option>
+              </select>
+            </div>
+
+            <!-- Paso 2: Fijar el modo e información -->
+            <div class="wizard-slide" data-slide="1">
+              <div class="wizard-slide-title">
+                <span id="s2Title">Paso 2 · Fijar el modo e información que dará</span>
+                <button type="button" class="help-q help-q-inline" aria-label="Ayuda paso 2" onclick="openHelp('paso2')">?</button>
+              </div>
+              <div class="wizard-slide-sub" id="s2Sub">Describe con tus palabras cómo se debe conducir y qué datos debe compartir.</div>
+              <label class="step-field-label" for="botInstructions">Modo de atención e información oficial</label>
+              <textarea id="botInstructions" placeholder="Ejemplo: Saluda amablemente, da precios y horarios reales. Si hay una queja o piden hablar con un asesor, pausa y avisa a un humano." oninput="updateWizardSummary()"></textarea>
+              <label class="step-field-label" for="botGoal">Objetivo de este bot (para qué sirve)</label>
+              <input id="botGoal" placeholder="Ejemplo: Responder en menos de 1 minuto y evitar perder clientes." oninput="updateWizardSummary()" />
+            </div>
+
+            <!-- Paso 3: Ubicar la página -->
+            <div class="wizard-slide" data-slide="2">
+              <div class="wizard-slide-title">
+                <span id="s3Title">Paso 3 · Ubicar la página</span>
+                <button type="button" class="help-q help-q-inline" aria-label="Ayuda paso 3" onclick="openHelp('paso3')">?</button>
+              </div>
+              <div class="wizard-slide-sub" id="s3Sub">Selecciona la red social o canal y escribe el nombre exacto de la página donde se instalará el bot.</div>
+              <label class="step-field-label" for="botPlatform">Red social / plataforma</label>
+              <select id="botPlatform" onchange="updateWizardSummary()">
+                <option>WhatsApp / Facebook</option>
+                <option>Facebook Page</option>
+                <option>Instagram</option>
+                <option>Google Maps / Reseñas</option>
+                <option>TikTok</option>
+                <option>YouTube</option>
+                <option>Web / API</option>
+              </select>
+              <label class="step-field-label" for="botPageName">Nombre de la página o negocio</label>
+              <input id="botPageName" placeholder="Ejemplo: Escribe la página donde se va a instalar el bot (ej. Ommi Progreso)" oninput="updateWizardSummary()" />
+            </div>
+
+            <!-- Paso 4: Enlazar la página -->
+            <div class="wizard-slide" data-slide="3">
+              <div class="wizard-slide-title">
+                <span id="s4Title">Paso 4 · Enlazar la página</span>
+                <button type="button" class="help-q help-q-inline" aria-label="Ayuda paso 4" onclick="openHelp('paso4')">?</button>
+              </div>
+              <div class="wizard-slide-sub" id="s4Sub">Pega el enlace directo para que cualquiera del equipo abra la página desde la tarjeta del bot.</div>
+              <label class="step-field-label" for="botPageUrl">Enlace directo de la página (URL)</label>
+              <input id="botPageUrl" placeholder="Ejemplo: Copia y pega el link completo aquí (https://facebook.com/tupagina o https://wa.me/521...)" oninput="updateWizardSummary()" />
+              <div class="form-grid">
+                <div>
+                  <label class="step-field-label" for="botWhereRun">Dónde corre</label>
+                  <input id="botWhereRun" placeholder="Ejemplo: Render · COMUNITY VSP®" value="Render · COMUNITY VSP®" oninput="updateWizardSummary()" />
+                </div>
+                <div>
+                  <label class="step-field-label" for="botHost">Servidor / almacenamiento</label>
+                  <select id="botHost" onchange="updateWizardSummary()">
+                    <option>Render · PostgreSQL</option>
+                    <option>Render · Memoria (Demo)</option>
+                    <option>Docker · Redis + Postgres</option>
+                    <option>Webhook Meta / Cloud</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Paso 5: Tarea y horario -->
+            <div class="wizard-slide" data-slide="4">
+              <div class="wizard-slide-title">
+                <span id="s5Title">Paso 5 · Qué tarea ejecutará y cada cuándo</span>
+                <button type="button" class="help-q help-q-inline" aria-label="Ayuda paso 5" onclick="openHelp('paso5')">?</button>
+              </div>
+              <div class="wizard-slide-sub" id="s5Sub">Define la acción puntual que ejecutará el bot y el motor que usará.</div>
+              <label class="step-field-label" for="botTask">Tarea exacta</label>
+              <input id="botTask" placeholder="Ejemplo: Responder mensaje entrante con precios, horario y ubicación." oninput="updateWizardSummary()" />
+              <div class="form-grid">
+                <div>
+                  <label class="step-field-label" for="botSchedule">Cuándo se ejecuta</label>
+                  <select id="botSchedule" onchange="updateWizardSummary()">
+                    <option>Al recibir mensaje (Webhook)</option>
+                    <option>Manual (al tocar Ejecutar)</option>
+                    <option>Cada hora</option>
+                    <option>Diario</option>
+                    <option>Semanal</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="step-field-label" for="botStack">Motor / herramienta</label>
+                  <select id="botStack" onchange="updateWizardSummary()">
+                    <option>Node.js · Gemini 2.0</option>
+                    <option>Meta Cloud API · WhatsApp</option>
+                    <option>Graph API · Facebook / IG</option>
+                    <option>Webhook + Reglas automáticas</option>
+                    <option>Python · requests</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- Paso 6: Resumen inteligente -->
+            <div class="wizard-slide" data-slide="5">
+              <div class="wizard-slide-title">🚀 Paso 6 · Resumen de la cadena y guardar</div>
+              <div class="wizard-slide-sub">Verifica que todo esté completo antes de conectar este bot a la granja.</div>
+              <div class="summary-grid" id="wizardSummary"></div>
+              <label class="check-inline" id="autoStartWrap">
+                <input type="checkbox" id="botAutoStart" checked />
+                Iniciar automáticamente al crear
+              </label>
+            </div>
+          </div>
+
+          <div class="wizard-nav">
+            <button type="button" id="wizardPrevBtn" onclick="moveWizard(-1)">⬅ Anterior</button>
+            <small id="wizardStepLabel" style="opacity:.82;">Paso 1 de 6</small>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="wizardNextBtn" class="indigo" onclick="moveWizard(1)">Siguiente ➡</button>
+              <button type="button" class="primary" id="saveBotBtn" onclick="saveBot()">+ Guardar y conectar bot</button>
+            </div>
           </div>
         </div>
 
@@ -372,18 +790,527 @@
         <div class="logs" id="logsBox"></div>
       </div>
     </div>
+  </div>
 
-    <div class="card">
-      <h2>
-        <span>Checklist de Arquitectura (9 pasos)</span>
-        <small id="stepsProgress">0 / 9 completados</small>
-      </h2>
-      <div class="steps" id="stepsGrid"></div>
+  <!-- Hoja modal de CAPACIDAD de la Granja de Bots -->
+  <div class="help-backdrop" id="capacityModal" onclick="if(event.target.id==='capacityModal') closeCapacity()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="capModalTitle">
+      <div class="help-sheet-head">
+        <div class="help-sheet-title" id="capModalTitle">📊 Capacidad de tu Granja de Bots</div>
+        <button type="button" onclick="closeCapacity()" style="padding:4px 10px;font-size:0.78rem;">Cerrar ✕</button>
+      </div>
+      <div class="help-block">
+        <strong>Tu uso actual (Render Gratis · RAM)</strong>
+        <div id="capSummaryText" style="font-size:0.95rem;font-weight:700;color:#fff;">Llevas 1 de 100 bots disponibles (1%).</div>
+        <div class="cap-bar-wrap"><div class="cap-bar-fill" id="capBarFill"></div></div>
+        <small style="color:#94a3b8;display:block;margin-top:6px;">Te quedan <strong id="capRemaining" style="display:inline;color:#2dd4bf;">99</strong> bots antes de necesitar ampliar tu almacenamiento.</small>
+      </div>
+      <div class="help-block">
+        <strong>Escala según cuántos bots quieras</strong>
+        <div class="tier-grid">
+          <div class="tier-box active-tier">
+            <strong>Hasta 100 bots</strong>
+            Render Gratis (actual, en memoria RAM).
+          </div>
+          <div class="tier-box">
+            <strong>1,000 bots</strong>
+            Render + Supabase (PostgreSQL gratis).
+          </div>
+          <div class="tier-box">
+            <strong>5,000+ bots</strong>
+            Supabase Pro / PostgreSQL + Worker.
+          </div>
+        </div>
+      </div>
+      <div class="help-block">
+        <strong>¿Cómo darle más capacidad paso a paso?</strong>
+        <ol>
+          <li>Crea una cuenta gratis en <strong>Supabase</strong> o <strong>PostgreSQL en Render</strong>.</li>
+          <li>Pega la dirección de la base de datos (<code>DATABASE_URL</code>) en tus variables de entorno de Render.</li>
+          <li>Guarda ahí tus bots en lugar de la memoria RAM para que <strong>no se borren</strong> si Render se duerme y puedas llegar a <strong>1,000 o 5,000 bots</strong>.</li>
+        </ol>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="button" class="primary" onclick="closeCapacity()">Entendido</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hoja modal de CONEXIONES API -->
+  <div class="help-backdrop" id="apiModal" onclick="if(event.target.id==='apiModal') closeApiStatus()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="apiModalTitle">
+      <div class="help-sheet-head">
+        <div class="help-sheet-title" id="apiModalTitle">🔌 Estado de Conexiones API</div>
+        <button type="button" onclick="closeApiStatus()" style="padding:4px 10px;font-size:0.78rem;">Cerrar ✕</button>
+      </div>
+      <div class="help-block">
+        <strong>Qué ya está conectado hoy</strong>
+        <div id="apiStatusList" style="display:grid;gap:6px;margin-top:6px;">
+          <div>⏳ Verificando servidor en Render...</div>
+        </div>
+      </div>
+      <div class="help-block">
+        <strong>Variables que debes pegar en Render (Environment)</strong>
+        <ol>
+          <li><code>GEMINI_API_KEY</code> → Para respuestas inteligentes con IA.</li>
+          <li><code>META_ACCESS_TOKEN</code> → Para WhatsApp / Facebook / Instagram real.</li>
+          <li><code>META_VERIFY_TOKEN</code> → Para validar tu Webhook en Meta Developers.</li>
+          <li><code>DATABASE_URL</code> → Para subir de 100 a 1,000+ bots permanentes.</li>
+        </ol>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="indigo" onclick="checkApiStatus(true)">🔄 Volver a probar</button>
+        <button type="button" class="primary" onclick="closeApiStatus()">Listo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hoja modal de ayuda al tocar cualquier signo ? amarillo -->
+  <div class="help-backdrop" id="helpModal" onclick="if(event.target.id==='helpModal') closeHelp()">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+      <div class="help-sheet-head">
+        <div class="help-sheet-title" id="helpModalTitle">? Guía rápida</div>
+        <button type="button" onclick="closeHelp()" style="padding:4px 10px;font-size:0.78rem;">Cerrar ✕</button>
+      </div>
+      <div class="help-block">
+        <strong>¿Qué es?</strong>
+        <div id="helpWhat"></div>
+      </div>
+      <div class="help-block">
+        <strong>¿Cómo hacerlo funcionar / adaptarlo?</strong>
+        <ol id="helpHow"></ol>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="primary" id="helpApplyBtn" style="display:none;" onclick="applyHelpPreset()">Aplicar esta plantilla al bot</button>
+        <button type="button" onclick="closeHelp()">Entendido</button>
+      </div>
     </div>
   </div>
 
   <script>
+    const FARM_MAX_CAPACITY = 100; // Plan actual Render Gratis en memoria RAM
     let editingBotId = null;
+    let wizardStep = 0;
+    const WIZARD_TOTAL = 6;
+    let currentHelpKey = null;
+    let activeModuleKey = 'atencion';
+
+    const MODULES = [
+      {
+        key: 'atencion',
+        icon: '💬',
+        title: 'Atención a clientes',
+        short: 'Contestar mensajes 24/7',
+        purpose: 'Atención a clientes',
+        namePh: 'Ejemplo: Bot Atención Ommi Progreso',
+        instPh: 'Ejemplo: Saluda amablemente, resuelve dudas frecuentes. Si hay una queja o piden asesor, pausa y avisa a un humano.',
+        goalPh: 'Ejemplo: Atender rápido sin saturar al equipo.',
+        pagePh: 'Ejemplo: Escribe la página donde se instalará (ej. Ommi Progreso)',
+        urlPh: 'Ejemplo: Pega el link de Facebook, Instagram o WhatsApp (https://wa.me/521...)',
+        taskPh: 'Ejemplo: Responder mensaje entrante con información básica del negocio.',
+        schedule: 'Al recibir mensaje (Webhook)'
+      },
+      {
+        key: 'precios',
+        icon: '💲',
+        title: 'Precios y horarios',
+        short: 'Costos, horario y ubicación',
+        purpose: 'Precios, horarios y ubicación',
+        namePh: 'Ejemplo: Bot Precios y Horarios',
+        instPh: 'Ejemplo: Pega aquí tus precios oficiales, horarios y dirección. Nunca inventes promociones ni descuentos.',
+        goalPh: 'Ejemplo: Responder costos en segundos y cerrar más ventas.',
+        pagePh: 'Ejemplo: Nombre de la página o negocio (ej. Sucursal Centro)',
+        urlPh: 'Ejemplo: Pega el enlace de tu página o WhatsApp donde consultan precios',
+        taskPh: 'Ejemplo: Enviar lista de precios, horario de atención y ubicación.',
+        schedule: 'Al recibir mensaje (Webhook)'
+      },
+      {
+        key: 'citas',
+        icon: '📅',
+        title: 'Agendar citas',
+        short: 'Apartados y reservaciones',
+        purpose: 'Agendar citas y apartados',
+        namePh: 'Ejemplo: Bot Citas y Reservaciones',
+        instPh: 'Ejemplo: Pide nombre completo, servicio deseado, día y hora. Confirma disponibilidad antes de apartar.',
+        goalPh: 'Ejemplo: Llenar la agenda con datos completos del cliente.',
+        pagePh: 'Ejemplo: Nombre de la página donde recibes citas',
+        urlPh: 'Ejemplo: Pega el link de tu página, WhatsApp o calendario de citas',
+        taskPh: 'Ejemplo: Pedir nombre, fecha y hora para registrar la cita.',
+        schedule: 'Al recibir mensaje (Webhook)'
+      },
+      {
+        key: 'canalizacion',
+        icon: '🧭',
+        title: 'Canalización',
+        short: 'Dirigir al área correcta',
+        purpose: 'Canalización de clientes',
+        namePh: 'Ejemplo: Bot Canalización Ventas',
+        instPh: 'Ejemplo: Pregunta qué necesita. Si es mayoreo, pásalo a Ventas; si es reclamo, pásalo a Soporte.',
+        goalPh: 'Ejemplo: Llevar cada cliente al asesor correcto desde el primer mensaje.',
+        pagePh: 'Ejemplo: Página o bandeja principal de entrada',
+        urlPh: 'Ejemplo: Enlace de tu página o WhatsApp principal',
+        taskPh: 'Ejemplo: Clasificar la consulta y enviar el enlace del área correspondiente.',
+        schedule: 'Al recibir mensaje (Webhook)'
+      },
+      {
+        key: 'resenas',
+        icon: '⭐',
+        title: 'Reseñas reales',
+        short: 'Pedir y agradecer opiniones',
+        purpose: 'Pedir y agradecer reseñas reales',
+        namePh: 'Ejemplo: Bot Reseñas Google / FB',
+        instPh: 'Ejemplo: Agradece la compra y pide una reseña real compartiendo el link. Si reportan un problema, NO pidas reseña y avisa a un humano.',
+        goalPh: 'Ejemplo: Conseguir más reseñas reales cada semana.',
+        pagePh: 'Ejemplo: Perfil de Google Maps o Facebook del negocio',
+        urlPh: 'Ejemplo: Pega el enlace DIRECTO para dejar reseña (Google Maps o FB)',
+        taskPh: 'Ejemplo: Enviar recordatorio amable para dejar reseña real.',
+        schedule: 'Manual (al tocar Ejecutar)'
+      },
+      {
+        key: 'promos',
+        icon: '📣',
+        title: 'Promos y avisos',
+        short: 'Ofertas y publicaciones',
+        purpose: 'Promociones y avisos',
+        namePh: 'Ejemplo: Bot Promos Fin de Semana',
+        instPh: 'Ejemplo: Escribe la promoción vigente, fecha límite y llamado a la acción claro.',
+        goalPh: 'Ejemplo: Difundir ofertas sin estar pegado al celular.',
+        pagePh: 'Ejemplo: Página donde se publicará la promoción',
+        urlPh: 'Ejemplo: Enlace de tu página de Facebook, Instagram o TikTok',
+        taskPh: 'Ejemplo: Preparar y enviar aviso de la promoción vigente.',
+        schedule: 'Semanal'
+      },
+      {
+        key: 'seguimiento',
+        icon: '🔁',
+        title: 'Seguimiento',
+        short: 'Recuperar interesados',
+        purpose: 'Seguimiento a interesados',
+        namePh: 'Ejemplo: Bot Seguimiento Clientes',
+        instPh: 'Ejemplo: Escribe un mensaje corto y amable para retomar la conversación con quien preguntó precio y no compró.',
+        goalPh: 'Ejemplo: Recuperar ventas pendientes cada semana.',
+        pagePh: 'Ejemplo: Negocio o WhatsApp de seguimiento',
+        urlPh: 'Ejemplo: Enlace de WhatsApp o página del negocio',
+        taskPh: 'Ejemplo: Enviar recordatorio amable a clientes interesados.',
+        schedule: 'Diario'
+      },
+      {
+        key: 'alertas',
+        icon: '🚨',
+        title: 'Monitoreo y alertas',
+        short: 'Vigilar páginas y avisar',
+        purpose: 'Monitoreo y alertas',
+        namePh: 'Ejemplo: Bot Monitor Web',
+        instPh: 'Ejemplo: Revisa si la página responde bien. Si hay error o tarda demasiado, registra alerta en logs.',
+        goalPh: 'Ejemplo: Enterarme primero si alguna página o servicio falla.',
+        pagePh: 'Ejemplo: Nombre de la página o servicio a vigilar',
+        urlPh: 'Ejemplo: Pega la URL exacta que se va a monitorear',
+        taskPh: 'Ejemplo: Revisar estado de la página y generar alerta si falla.',
+        schedule: 'Cada hora'
+      },
+      {
+        key: 'usuarios',
+        icon: '👤',
+        title: 'Crear usuarios',
+        short: 'Correos, roles y contraseñas',
+        purpose: 'Crear usuarios y accesos',
+        namePh: 'Ejemplo: Bot Registro de Usuarios VSP',
+        instPh: 'Ejemplo: Crea usuarios con correo, nombre, rol (ej. asesor/admin) y contraseña segura. No guardes contraseñas en texto plano en la pantalla.',
+        goalPh: 'Ejemplo: Dar de alta accesos del equipo o clientes rápido y en orden.',
+        pagePh: 'Ejemplo: Sistema o panel donde se creará el usuario (ej. COMUNITY VSP®)',
+        urlPh: 'Ejemplo: Enlace de tu panel de login o registro (https://...)',
+        taskPh: 'Ejemplo: Validar correo, asignar rol y generar/enviar acceso inicial.',
+        schedule: 'Manual (al tocar Ejecutar)'
+      }
+    ];
+
+    const HELP_GUIDES = {
+      resenas: {
+        title: '⭐ Módulo: Reseñas reales',
+        what: 'Sirve para pedir reseñas REALES a clientes que ya compraron o visitaron, y agradecer opiniones en Google Maps o Facebook.',
+        how: [
+          'Paso 1: Ponle un nombre fácil (ej. Bot Reseñas Google).',
+          'Paso 2: Escribe el mensaje amable para pedir o agradecer la reseña (y avisa que si hay queja, pause).',
+          'Paso 3: Escribe el nombre de tu perfil o negocio.',
+          'Paso 4: Pega el enlace DIRECTO donde el cliente escribe su reseña.'
+        ],
+        preset: {
+          purpose: 'Pedir y agradecer reseñas reales',
+          goal: 'Conseguir reseñas reales de clientes satisfechos cada semana y responderlas rápido.',
+          task: 'Enviar recordatorio amable con el enlace para dejar reseña real.',
+          instructions: 'Saluda por su nombre, agradece su compra y comparte el enlace de reseñas. Si el cliente reporta un problema, no pidas reseña y avisa a un humano.'
+        }
+      },
+      atencion: {
+        title: '💬 Módulo: Atención a clientes',
+        what: 'Responde saludos y dudas frecuentes en WhatsApp, Facebook o Instagram las 24 horas.',
+        how: [
+          'Paso 1: Dale un nombre (ej. Bot Atención Ommi).',
+          'Paso 2: Indica el tono y cuándo debe pausar para que entre un humano.',
+          'Paso 3 y 4: Ubica y enlaza la página o WhatsApp.'
+        ],
+        preset: {
+          purpose: 'Atención a clientes',
+          goal: 'Atender dudas frecuentes 24/7 sin saturar al equipo humano.',
+          task: 'Responder mensaje entrante con información básica del negocio.',
+          instructions: 'Saluda amablemente, responde dudas frecuentes y si piden hablar con un asesor, pausa y avisa.'
+        }
+      },
+      precios: {
+        title: '💲 Módulo: Precios y horarios',
+        what: 'Responde cuánto cuestan tus productos/servicios, ubicación y horarios de atención sin inventar datos.',
+        how: [
+          'Paso 2: Pega tu lista oficial de precios y horarios.',
+          'Paso 3 y 4: Escribe el negocio y pega el link de tu página o WhatsApp.'
+        ],
+        preset: {
+          purpose: 'Precios, horarios y ubicación',
+          goal: 'Aumentar ventas respondiendo precios y disponibilidad en menos de 1 minuto.',
+          task: 'Responder mensaje entrante con precios, horario y ubicación.',
+          instructions: 'Responde únicamente con los precios y horarios oficiales. Nunca inventes promociones.'
+        }
+      },
+      citas: {
+        title: '📅 Módulo: Agendar citas',
+        what: 'Guía al cliente pidiéndole sus datos básicos (nombre, día y hora) para apartar o reservar.',
+        how: [
+          'Paso 2: Escribe qué datos debe pedir y tus horarios disponibles.',
+          'Paso 4: Pega el enlace de tu página o calendario.'
+        ],
+        preset: {
+          purpose: 'Agendar citas y apartados',
+          goal: 'Llenar la agenda con solicitudes completas sin perder mensajes.',
+          task: 'Pedir nombre, día y hora deseada para agendar cita.',
+          instructions: 'Pide nombre, servicio, día y hora. Confirma que recibiste los datos para validar disponibilidad.'
+        }
+      },
+      canalizacion: {
+        title: '🧭 Módulo: Canalización',
+        what: 'Filtra lo que busca el cliente y lo dirige al área, sucursal o asesor correcto.',
+        how: [
+          'Paso 2: Define reglas simples (ej. mayoreo → Ventas, queja → Soporte).',
+          'Paso 4: Pega el enlace de entrada principal.'
+        ],
+        preset: {
+          purpose: 'Canalización de clientes',
+          goal: 'Llevar cada consulta al responsable correcto desde el primer mensaje.',
+          task: 'Clasificar el mensaje y canalizar al área correspondiente.',
+          instructions: 'Pregunta si busca compras, soporte o información general y comparte el contacto correspondiente.'
+        }
+      },
+      promos: {
+        title: '📣 Módulo: Promos y avisos',
+        what: 'Organiza avisos, ofertas del fin de semana o promociones para tus redes sociales.',
+        how: [
+          'Paso 2: Escribe la oferta vigente y su fecha límite.',
+          'Paso 5: Elige si se ejecuta Manual, Diaria o Semanal.'
+        ],
+        preset: {
+          purpose: 'Promociones y avisos',
+          goal: 'Difundir promociones vigentes y atraer más clientes al negocio.',
+          task: 'Preparar y enviar aviso de promoción vigente.',
+          instructions: 'Comparte la promoción vigente con llamado a la acción claro y enlace directo.'
+        }
+      },
+      seguimiento: {
+        title: '🔁 Módulo: Seguimiento',
+        what: 'Vuelve a escribir de forma amable a personas que preguntaron precio pero no terminaron de comprar.',
+        how: [
+          'Paso 2: Escribe el mensaje corto de recordatorio.',
+          'Paso 5: Selecciona frecuencia Diaria o Manual.'
+        ],
+        preset: {
+          purpose: 'Seguimiento a interesados',
+          goal: 'Recuperar ventas pendientes con recordatorios amables.',
+          task: 'Enviar mensaje de seguimiento a prospectos sin respuesta.',
+          instructions: 'Saluda con amabilidad y pregunta si aún necesita ayuda con la información que consultó.'
+        }
+      },
+      alertas: {
+        title: '🚨 Módulo: Monitoreo y alertas',
+        what: 'Vigila una página o enlace y te avisa con sonido en la consola si algo falla.',
+        how: [
+          'Paso 4: Pega la URL que quieres vigilar.',
+          'Paso 5: Elige frecuencia (Cada hora o Diario).'
+        ],
+        preset: {
+          purpose: 'Monitoreo y alertas',
+          goal: 'Detectar fallas o cambios importantes a tiempo.',
+          task: 'Revisar estado de la página y generar alerta si falla.',
+          instructions: 'Verifica disponibilidad y registra cualquier error en los logs.'
+        }
+      },
+      usuarios: {
+        title: '👤 Módulo: Crear usuarios y accesos',
+        what: 'Sirve para organizar el alta de usuarios (correos, roles y contraseñas seguras) dentro de tu propio sistema o panel COMUNITY VSP®. (No crea cuentas en redes como Facebook o Gmail).',
+        how: [
+          'Paso 1: Ponle un nombre (ej. Bot Registro Usuarios).',
+          'Paso 2: Define qué datos pedirá (nombre, correo, rol) y las reglas de contraseña.',
+          'Paso 3 y 4: Indica el panel o sistema y pega su enlace de acceso.',
+          'Nota de seguridad: en producción, las contraseñas deben guardarse cifradas (hash) en la base de datos.'
+        ],
+        preset: {
+          purpose: 'Crear usuarios y accesos',
+          goal: 'Dar de alta usuarios con correo y contraseña segura en nuestro sistema.',
+          task: 'Registrar correo, asignar rol y preparar acceso inicial.',
+          instructions: 'Solicita nombre completo, correo válido y rol. Genera una contraseña temporal segura y pide cambiarla al primer inicio de sesión.'
+        }
+      },
+      paso1: {
+        title: 'Paso 1 · Llenar el nombre del bot',
+        what: 'Es la etiqueta visible con la que todo tu equipo identificará este bot en la Granja.',
+        how: ['Escribe el tipo de bot y el negocio (ej. Bot Reseñas Ommi).']
+      },
+      paso2: {
+        title: 'Paso 2 · Fijar el modo e información',
+        what: 'Son las reglas, precios, horarios o tono que debe seguir el bot.',
+        how: ['Escríbelo en lenguaje normal y claro, como si le dieras instrucciones a una persona nueva.']
+      },
+      paso3: {
+        title: 'Paso 3 · Ubicar la página',
+        what: 'Aquí indicas en qué red social y negocio específico vivirá este bot.',
+        how: ['Elige la plataforma y escribe el nombre exacto de la página o sucursal.']
+      },
+      paso4: {
+        title: 'Paso 4 · Enlazar la página',
+        what: 'Conecta el enlace directo para abrir la página o WhatsApp con un toque desde la tarjeta del bot.',
+        how: ['Copia el link completo desde tu navegador (empezando con https://) y pégalo aquí.']
+      },
+      paso5: {
+        title: 'Paso 5 · Tarea y horario',
+        what: 'Define qué acción concreta hace el bot y con qué frecuencia se dispara.',
+        how: ['Escribe la tarea en una línea y elige Webhook, Manual, Cada hora, Diario o Semanal.']
+      }
+    };
+
+    function updateCapacityUI() {
+      const used = state.bots.length;
+      const pct = Math.min(100, Math.round((used / FARM_MAX_CAPACITY) * 100));
+      const rem = Math.max(0, FARM_MAX_CAPACITY - used);
+      const btn = document.getElementById('capacityBtn');
+      if (btn) btn.textContent = `📊 Capacidad: ${used} / ${FARM_MAX_CAPACITY}`;
+      const txt = document.getElementById('capSummaryText');
+      if (txt) txt.textContent = `Llevas ${used} de ${FARM_MAX_CAPACITY} bots disponibles (${pct}%).`;
+      const fill = document.getElementById('capBarFill');
+      if (fill) fill.style.width = `${Math.max(used > 0 ? 4 : 0, pct)}%`;
+      const remEl = document.getElementById('capRemaining');
+      if (remEl) remEl.textContent = rem;
+    }
+
+    function openCapacity() {
+      updateCapacityUI();
+      document.getElementById('capacityModal').classList.add('open');
+    }
+
+    function closeCapacity() {
+      document.getElementById('capacityModal').classList.remove('open');
+    }
+
+    function openApiStatus() {
+      document.getElementById('apiModal').classList.add('open');
+      checkApiStatus(false);
+    }
+
+    function closeApiStatus() {
+      document.getElementById('apiModal').classList.remove('open');
+    }
+
+    async function checkApiStatus(logResult) {
+      const box = document.getElementById('apiStatusList');
+      if (!box) return;
+      box.innerHTML = '<div>⏳ Probando conexión con el servidor y APIs...</div>';
+      try {
+        const res = await fetch(`${base()}/api/bot-farm/connections`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const c = data.connections || {};
+        const row = (ok, label, hint) =>
+          `<div>${ok ? '🟢' : '🟡'} <strong>${escapeHtml(label)}</strong> — <span style="opacity:.85;">${escapeHtml(hint)}</span></div>`;
+        box.innerHTML = [
+          row(true, 'Panel ↔ Servidor Render', 'Conectado y listo'),
+          row(c.database, 'Base de datos (PostgreSQL / Supabase)', c.database ? 'Conectada' : 'Pendiente (DATABASE_URL)'),
+          row(c.gemini, 'Gemini AI', c.gemini ? 'Conectada' : 'Pendiente (GEMINI_API_KEY)'),
+          row(c.meta, 'Meta (WhatsApp / FB / IG)', c.meta ? 'Conectada' : 'Pendiente (META_ACCESS_TOKEN)'),
+          row(c.webhook, 'Webhook Meta Verify', c.webhook ? 'Configurado' : 'Pendiente (META_VERIFY_TOKEN)')
+        ].join('');
+        if (logResult) addLog('OK', 'Estado de conexiones API actualizado.');
+      } catch (err) {
+        box.innerHTML = `
+          <div>🟡 <strong>Panel ↔ Servidor Render</strong> — <span style="opacity:.85;">Modo Demo (sin respuesta de /api/bot-farm/connections)</span></div>
+          <div>🟡 <strong>APIs externas</strong> — <span style="opacity:.85;">Sube los archivos actualizados a Render para ver el estado real.</span></div>
+        `;
+        if (logResult) addLog('WARN', `No se pudo verificar /api/bot-farm/connections (${err.message || 'offline'}).`);
+      }
+    }
+
+    function renderModuleGrid() {
+      const grid = document.getElementById('moduleGrid');
+      if (!grid) return;
+      grid.innerHTML = MODULES.map((m) => `
+        <div class="module-card ${m.key === activeModuleKey ? 'active' : ''}" onclick="selectModule('${m.key}')">
+          <button type="button" class="help-q" style="top:6px;right:6px;" aria-label="Ayuda ${escapeHtml(m.title)}" onclick="event.stopPropagation();openHelp('${m.key}')">?</button>
+          <strong>${m.icon} ${escapeHtml(m.title)}</strong>
+          <small>${escapeHtml(m.short)}</small>
+        </div>
+      `).join('');
+    }
+
+    function selectModule(key, goFirstStep = true) {
+      const m = MODULES.find((x) => x.key === key);
+      if (!m) return;
+      activeModuleKey = m.key;
+      const titleEl = document.getElementById('activeModuleTitle');
+      if (titleEl) titleEl.textContent = `${m.icon} ${m.title}`;
+      document.getElementById('botPurpose').value = m.purpose;
+      document.getElementById('botName').placeholder = m.namePh;
+      document.getElementById('botInstructions').placeholder = m.instPh;
+      document.getElementById('botGoal').placeholder = m.goalPh;
+      document.getElementById('botPageName').placeholder = m.pagePh;
+      document.getElementById('botPageUrl').placeholder = m.urlPh;
+      document.getElementById('botTask').placeholder = m.taskPh;
+      if (!editingBotId) {
+        document.getElementById('botSchedule').value = m.schedule;
+      }
+      renderModuleGrid();
+      if (goFirstStep) goWizardStep(0);
+      else updateWizardSummary();
+    }
+
+    function onPurposeSelectChange() {
+      const val = document.getElementById('botPurpose').value;
+      const m = MODULES.find((x) => x.purpose === val);
+      if (m) selectModule(m.key, false);
+      else updateWizardSummary();
+    }
+
+    function openHelp(key) {
+      const info = HELP_GUIDES[key];
+      if (!info) return;
+      currentHelpKey = key;
+      document.getElementById('helpModalTitle').textContent = info.title;
+      document.getElementById('helpWhat').textContent = info.what;
+      document.getElementById('helpHow').innerHTML = info.how.map((step) => `<li>${escapeHtml(step)}</li>`).join('');
+      const applyBtn = document.getElementById('helpApplyBtn');
+      applyBtn.style.display = info.preset ? 'inline-block' : 'none';
+      document.getElementById('helpModal').classList.add('open');
+    }
+
+    function closeHelp() {
+      document.getElementById('helpModal').classList.remove('open');
+    }
+
+    function applyHelpPreset() {
+      const info = HELP_GUIDES[currentHelpKey];
+      if (!info || !info.preset) return;
+      const p = info.preset;
+      if (p.purpose) document.getElementById('botPurpose').value = p.purpose;
+      if (p.goal) document.getElementById('botGoal').value = p.goal;
+      if (p.task) document.getElementById('botTask').value = p.task;
+      if (p.instructions) document.getElementById('botInstructions').value = p.instructions;
+      updateWizardSummary();
+      closeHelp();
+      addLog('OK', `Plantilla aplicada: ${p.purpose}`);
+    }
 
     const state = {
       bots: [
@@ -391,9 +1318,13 @@
           id: 'b_wa_01',
           name: 'Bot WhatsApp CTA (Ommi)',
           purpose: 'Atención a clientes',
+          goal: 'Responder en menos de 1 minuto y cerrar más reservaciones.',
+          task: 'Responder mensaje entrante con precios, horario y ubicación.',
+          schedule: 'Al recibir mensaje (Webhook)',
           platform: 'WhatsApp / Facebook',
           pageName: 'Ommi Progreso',
           pageUrl: 'https://wa.me/5219990000000',
+          whereRun: 'Render · COMUNITY VSP®',
           instructions: 'Saluda amablemente, da precios y horarios del negocio. Si preguntan por un asesor o tienen una queja, pausa y avisa a un humano.',
           stack: 'Node.js · Gemini 2.0',
           host: 'Render · PostgreSQL',
@@ -403,37 +1334,9 @@
           lastRunAt: '',
           lastResult: 'Listo para atender mensajes.',
           security: 'OAuth / Token EAA***'
-        },
-        {
-          id: 'b_scraper_02',
-          name: 'Bot Recopilador Precios',
-          purpose: 'Monitoreo / Alertas',
-          platform: 'Web / API',
-          pageName: 'Monitor interno',
-          pageUrl: '',
-          instructions: 'Revisa precios y promociones de referencia una vez al día y registra cambios relevantes en los logs.',
-          stack: 'Python · requests',
-          host: 'Docker · Redis + Postgres',
-          status: 'paused',
-          runs: 6,
-          errors: 0,
-          lastRunAt: '',
-          lastResult: '',
-          security: 'API Key en ENV'
         }
       ],
-      logs: [],
-      steps: [
-        { id: 1, title: '1. Definición de Propósito', done: true },
-        { id: 2, title: '2. Elección de Plataforma', done: true },
-        { id: 3, title: '3. Arquitectura de la Granja', done: true },
-        { id: 4, title: '4. Desarrollo de Bots', done: false },
-        { id: 5, title: '5. Gestión y Logs', done: true },
-        { id: 6, title: '6. Escalabilidad / Docker', done: false },
-        { id: 7, title: '7. Seguridad y Credenciales', done: false },
-        { id: 8, title: '8. Pruebas y Optimización', done: false },
-        { id: 9, title: '9. Mantenimiento continuo', done: false }
-      ]
+      logs: []
     };
 
     const base = () => document.getElementById('apiBase').value.trim().replace(/\/+$/, '');
@@ -553,59 +1456,40 @@
             <div class="bot-meta">
               <span>🎯 ${escapeHtml(b.purpose || 'Atención a clientes')}</span>
               <span>📱 ${escapeHtml(b.platform || 'WhatsApp / Facebook')}</span>
+              <span>📍 ${escapeHtml(b.whereRun || b.host || 'Render')}</span>
+              <span>🕒 ${escapeHtml(b.schedule || 'Manual')}</span>
               ${safeUrl
                 ? `<a class="bot-page-pill" href="${safeUrl}" target="_blank" rel="noopener noreferrer">🔗 ${escapeHtml(pageLabel)}</a>`
                 : `<span class="bot-page-pill">🔗 ${escapeHtml(pageLabel)}</span>`
               }
               <span>📊 ${b.runs || 0} ejec. / ${b.errors || 0} err.</span>
             </div>
-            ${b.instructions ? `<div class="bot-instructions"><strong>Funciones:</strong> ${escapeHtml(b.instructions)}</div>` : ''}
+            ${b.goal ? `<div class="bot-instructions"><strong>Para qué:</strong> ${escapeHtml(b.goal)}</div>` : ''}
+            ${b.task ? `<div class="bot-instructions"><strong>Tarea:</strong> ${escapeHtml(b.task)}</div>` : ''}
+            ${b.instructions ? `<div class="bot-instructions"><strong>Cómo lo hace:</strong> ${escapeHtml(b.instructions)}</div>` : ''}
             ${(lastTime || b.lastResult) ? `<div class="bot-last-run">🕒 ${lastTime ? `Última ejec.: ${lastTime}` : 'Estado'}${b.lastResult ? ` · ${escapeHtml(b.lastResult)}` : ''}</div>` : ''}
             <div class="bot-actions">
               <button type="button" onclick="toggleBot('${escapeHtml(b.id)}')">${b.status === 'running' ? '⏸ Pausar' : '▶ Iniciar'}</button>
-              <button type="button" onclick="startEditBot('${escapeHtml(b.id)}')">✏️ Editar</button>
               <button type="button" class="indigo" onclick="simulateRun('${escapeHtml(b.id)}')">⚡ Ejecutar tarea</button>
-              ${safeUrl ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;"><button type="button">🌐 Abrir página</button></a>` : ''}
+              <button type="button" onclick="startEditBot('${escapeHtml(b.id)}')">✏️ Editar</button>
               <button type="button" onclick="removeBot('${escapeHtml(b.id)}')">🗑 Quitar</button>
             </div>
           </div>
         `;
-      }).join('') || '<small style="opacity:.75;">No hay bots registrados. Crea el primero arriba.</small>';
-
-      const active = state.bots.filter(b => b.status === 'running').length;
-      const runs = state.bots.reduce((sum, b) => sum + (b.runs || 0), 0);
-      const errors = state.bots.reduce((sum, b) => sum + (b.errors || 0), 0);
-
+      }).join('');
+      const countLabel = document.getElementById('botsCountLabel');
+      if (countLabel) countLabel.textContent = `${state.bots.length} ${state.bots.length === 1 ? 'bot' : 'bots'}`;
       document.getElementById('mTotal').textContent = state.bots.length;
-      document.getElementById('mActive').textContent = active;
-      document.getElementById('mRuns').textContent = runs;
-      document.getElementById('mErrors').textContent = errors;
-      document.getElementById('botsCountLabel').textContent = `${state.bots.length} ${state.bots.length === 1 ? 'bot' : 'bots'}`;
-    }
-
-    function renderSteps() {
-      const grid = document.getElementById('stepsGrid');
-      const doneCount = state.steps.filter(s => s.done).length;
-      document.getElementById('stepsProgress').textContent = `${doneCount} / ${state.steps.length} completados`;
-      grid.innerHTML = state.steps.map(s => `
-        <div class="step-item ${s.done ? 'done' : ''}" onclick="toggleStep(${s.id})">
-          <span>${s.done ? '✅' : '⬜'}</span>
-          <span>${escapeHtml(s.title)}</span>
-        </div>
-      `).join('');
-    }
-
-    function toggleStep(id) {
-      const step = state.steps.find(s => s.id === id);
-      if (!step) return;
-      step.done = !step.done;
-      renderSteps();
+      document.getElementById('mActive').textContent = state.bots.filter(b => b.status === 'running').length;
+      document.getElementById('mRuns').textContent = state.bots.reduce((s, b) => s + (b.runs || 0), 0);
+      document.getElementById('mErrors').textContent = state.bots.reduce((s, b) => s + (b.errors || 0), 0);
+      updateCapacityUI();
     }
 
     async function syncBots() {
       try {
         const res = await fetch(`${base()}/api/bot-farm/bots`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
         if (Array.isArray(data.bots)) {
           state.bots = data.bots;
@@ -614,12 +1498,50 @@
           renderBots();
           return;
         }
-        throw new Error('Formato inesperado');
-      } catch {
+      } catch (err) {
         setConnStatus(false);
-        addLog('WARN', 'Sin respuesta del servidor; trabajando en Modo Demo local.');
-        renderBots();
+        addLog('WARN', `Sin conexión al servidor (${err.message || 'offline'}). Usando Modo Demo.`);
       }
+      renderBots();
+    }
+
+    function goWizardStep(idx) {
+      wizardStep = Math.max(0, Math.min(WIZARD_TOTAL - 1, idx));
+      document.querySelectorAll('.wizard-slide').forEach((el) => {
+        el.classList.toggle('active', Number(el.dataset.slide) === wizardStep);
+      });
+      document.querySelectorAll('.wizard-pill').forEach((btn) => {
+        const s = Number(btn.dataset.step);
+        btn.classList.toggle('active', s === wizardStep);
+        btn.classList.toggle('done', s < wizardStep);
+      });
+      const prevBtn = document.getElementById('wizardPrevBtn');
+      const nextBtn = document.getElementById('wizardNextBtn');
+      const lbl = document.getElementById('wizardStepLabel');
+      if (prevBtn) prevBtn.disabled = wizardStep === 0;
+      if (nextBtn) nextBtn.style.display = wizardStep === WIZARD_TOTAL - 1 ? 'none' : 'inline-block';
+      if (lbl) lbl.textContent = `Paso ${wizardStep + 1} de ${WIZARD_TOTAL}`;
+      updateWizardSummary();
+    }
+
+    function moveWizard(delta) {
+      goWizardStep(wizardStep + delta);
+    }
+
+    function updateWizardSummary() {
+      const box = document.getElementById('wizardSummary');
+      if (!box) return;
+      const items = [
+        ['1. Qué hacer', `${document.getElementById('botName').value.trim() || 'Sin nombre'} · ${document.getElementById('botPurpose').value}`],
+        ['2. Dónde asignarlo', `${document.getElementById('botPlatform').value} · ${document.getElementById('botPageName').value.trim() || 'Sin página'}`],
+        ['3. Cómo lo hará', `${document.getElementById('botStack').value}`],
+        ['4. Para qué es', document.getElementById('botGoal').value.trim() || 'No especificado'],
+        ['5. Qué tarea ejecuta', `${document.getElementById('botTask').value.trim() || 'Tarea general'} (${document.getElementById('botSchedule').value})`],
+        ['6. Dónde funciona', `${document.getElementById('botWhereRun').value.trim() || 'Render'} · ${document.getElementById('botHost').value}`]
+      ];
+      box.innerHTML = items.map(([k, v]) =>
+        `<div class="summary-box"><strong>${escapeHtml(k)}</strong><span>${escapeHtml(v)}</span></div>`
+      ).join('');
     }
 
     function startEditBot(id) {
@@ -635,26 +1557,40 @@
       document.getElementById('botPurpose').value = bot.purpose || 'Atención a clientes';
       document.getElementById('botPageName').value = bot.pageName || '';
       document.getElementById('botPageUrl').value = bot.pageUrl || '';
+      document.getElementById('botWhereRun').value = bot.whereRun || 'Render · COMUNITY VSP®';
+      document.getElementById('botHost').value = bot.host || 'Render · PostgreSQL';
+      document.getElementById('botStack').value = bot.stack || 'Node.js · Gemini 2.0';
       document.getElementById('botInstructions').value = bot.instructions || '';
+      document.getElementById('botGoal').value = bot.goal || '';
+      document.getElementById('botTask').value = bot.task || '';
+      document.getElementById('botSchedule').value = bot.schedule || 'Manual (al tocar Ejecutar)';
+      goWizardStep(0);
       document.getElementById('botName').focus();
     }
 
     function cancelEdit() {
       editingBotId = null;
-      document.getElementById('formTitle').textContent = '➕ Crear nuevo bot y conectarlo a tu página';
+      document.getElementById('formTitle').textContent = '🧠 Carrusel guiado por módulo: elige qué hará el bot';
       document.getElementById('saveBotBtn').textContent = '+ Guardar y conectar bot';
       document.getElementById('cancelEditBtn').style.display = 'none';
       document.getElementById('autoStartWrap').style.display = 'inline-flex';
       document.getElementById('botName').value = '';
       document.getElementById('botPageName').value = '';
       document.getElementById('botPageUrl').value = '';
+      document.getElementById('botWhereRun').value = 'Render · COMUNITY VSP®';
       document.getElementById('botInstructions').value = '';
+      document.getElementById('botGoal').value = '';
+      document.getElementById('botTask').value = '';
+      document.getElementById('botSchedule').value = 'Manual (al tocar Ejecutar)';
+      goWizardStep(0);
     }
 
     async function saveBot() {
       const name = document.getElementById('botName').value.trim();
       if (!name) {
-        addLog('WARN', 'Debes escribir un nombre para el bot.');
+        addLog('WARN', 'Debes escribir un nombre para el bot en el Paso 1.');
+        goWizardStep(0);
+        document.getElementById('botName').focus();
         return;
       }
       const payload = {
@@ -663,7 +1599,13 @@
         purpose: document.getElementById('botPurpose').value,
         pageName: document.getElementById('botPageName').value.trim(),
         pageUrl: document.getElementById('botPageUrl').value.trim(),
-        instructions: document.getElementById('botInstructions').value.trim()
+        whereRun: document.getElementById('botWhereRun').value.trim(),
+        host: document.getElementById('botHost').value,
+        stack: document.getElementById('botStack').value,
+        instructions: document.getElementById('botInstructions').value.trim(),
+        goal: document.getElementById('botGoal').value.trim(),
+        task: document.getElementById('botTask').value.trim(),
+        schedule: document.getElementById('botSchedule').value
       };
 
       if (editingBotId) {
@@ -688,8 +1630,6 @@
       const bot = {
         id: 'b_' + Date.now(),
         ...payload,
-        stack: 'Node.js · Gemini 2.0',
-        host: 'Render · PostgreSQL',
         status: autoStart ? 'running' : 'paused',
         runs: 0,
         errors: 0,
@@ -792,10 +1732,11 @@
     }
 
     // Init
-    addLog('INFO', 'Módulo Granja de Bots inicializado.');
+    addLog('INFO', 'Módulo Granja de Bots listo.');
+    selectModule('atencion', true);
     syncBots();
+    checkApiStatus(false);
     renderBots();
-    renderSteps();
   </script>
 </body>
 </html>
