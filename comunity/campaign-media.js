@@ -149,14 +149,26 @@ async function encode(slot,urls){
     ")':y='(ih-ih/zoom)*("+(slot==='vertical'?travel:center)+")':d=1:s="+w+'x'+h+':fps=30,setsar=1');
   }
   await run(binary('ffmpeg'),[...args,...output,file],opts);
-  const [v,a]=await probe(file);
-  if(v?.codec_name!=='h264'||v.width!==w||v.height!==h||!near(v,seconds)||(voice&&(!near(a,9)||a.codec_name!=='aac')))fail();
-  if((await fs.stat(file)).size>9900000)fail();
-  await playback(file,voice);
+  await validateVideo(file,w,h,seconds,voice);
   return 'data:video/mp4;base64,'+(await fs.readFile(file)).toString('base64');
  }finally{
   rendering=false;
   if(dir)await fs.rm(dir,{recursive:true,force:true});
  }
 }
-module.exports={adapt,binary,formats,videos,verifyJPEG,encode,probe};
+async function validateVideo(file,w,h,seconds,voice){
+  const [v,a]=await probe(file);
+  if(v?.codec_name!=='h264'||v.width!==w||v.height!==h||!near(v,seconds)||(voice&&(!near(a,9)||a.codec_name!=='aac')))fail();
+  if((await fs.stat(file)).size>9900000)fail();
+  await playback(file,voice);
+}
+async function verifyOmni(slot,url){
+ if(!['horizontal','reel'].includes(slot))fail();
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'vsp-review-'));
+ try{
+  const file=path.join(dir,'saved.mp4');
+  await fs.writeFile(file,bytes(url,'video/mp4'));
+  await validateVideo(file,...videos[slot],true);
+ }finally{await fs.rm(dir,{recursive:true,force:true})}
+}
+module.exports={verifyOmni,adapt,binary,formats,videos,verifyJPEG,encode,probe};

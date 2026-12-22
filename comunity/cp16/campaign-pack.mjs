@@ -222,6 +222,28 @@ export function groupPanel(box,s,c,current){
  paint();
 }
 const cards20=flyerPresets.map((_,i)=>'card'+(i+1));
+const slotName=k=>flyerPresets[cards20.indexOf(k)]||({original:'la muestra',omni:'el video original',story:'Historia 1'}[k]||k);
+const issueOf=(job,k)=>job?.issues?.[k]||(job&&job.slot===k&&job.error?{code:job.error}:null);
+export function pieceReason(job,k){
+ const issue=issueOf(job,k);
+ if(issue?.code==='STYLE_DUPLICATE'){
+  const score=Number.isFinite(issue.score)&&issue.score>=0&&issue.score<=100?' ('+Math.round(issue.score)+'% de similitud)':'';
+  return 'Diseño repetido'+(issue.match?' con '+slotName(issue.match):'')+score+'. Requiere autorización para otro intento.';
+ }
+ if(issue?.code==='APPROVAL_REQUIRED')return 'Pendiente de tu autorización para crear este estilo.';
+ if(issue)return job.state==='uncertain'?'Resultado sin confirmar. No se repetirá automáticamente.':'Pendiente · '+issue.code;
+ const deps=job?.waiting?.[k];
+ if(Array.isArray(deps)&&deps.length)return 'En espera de '+deps.map(slotName).join(', ')+'.';
+ if(job?.state==='done'&&['reel','horizontal'].includes(k))return 'Falta el video original de 9 s.';
+ return '';
+}
+function canProduce(job,k){
+ if(!job)return true;
+ if(job.state==='done')return !!job.completed?.[k];
+ if(job.state!=='uncertain')return false;
+ const issue=issueOf(job,k);
+ return ['STYLE_DUPLICATE','APPROVAL_REQUIRED'].includes(issue?.code);
+}
 export function progress20(plan,pieces){
  const has=k=>!!pieces[k]?.saved;
  const cards=cards20.filter(has);
@@ -302,6 +324,11 @@ export function packPanel(box,s,c,current,jpeg,source){
   const ready=c.v2?progress20(c.plan,pieces):c.smart?0:total-Number(!!(pieces.horizontal||pieces.reel));
   const visuals=controls.filter(x=>pieces[x.slot]?.saved);
   const waiting=controls.filter(x=>!pieces[x.slot]?.saved);
+  const note=k=>pieces[k]?.saved?pack.notes[k]:pieceReason(pack.job,k)||pack.notes[k];
+  const blocked=c.v2?cards20.filter(k=>!pieces[k]?.saved&&issueOf(pack.job,k)):[];
+  const issues=Object.values(pack.job?.issues||{});
+  const retry=['failed','uncertain'].includes(pack.job?.state)&&(issues.length?
+   issues.some(i=>!['STYLE_DUPLICATE','APPROVAL_REQUIRED'].includes(i.code)):pack.job.error!=='STYLE_DUPLICATE');
   const reason=waiting.map(x=>pack.notes[x.slot]).find(Boolean);
   const hasFormats=visuals.length>0&&(!c.smart||c.v2);
   const activity=c.smart?productionLabel(pack):'';
@@ -310,20 +337,21 @@ export function packPanel(box,s,c,current,jpeg,source){
   root.innerHTML=`<legend>2 · Paquete de campaña</legend>
    <strong>${c.smart&&!c.v2?'Muestra guardada':ready+' de '+max+' creaciones listas'}</strong>
    ${activity?`<button type="button" disabled data-progress>${esc(activity)}</button>`:pack.offer&&!c.v2?'<button type="button" data-produce>Crear paquete de 20 · revisar presupuesto</button>':''}
-   ${!activity&&c.v2&&pack.job?.error==='STYLE_DUPLICATE'?'<button type="button" data-duplicate>Regenerar diseño repetido</button>':''}
+   ${blocked.map(k=>`<section><b>${esc(slotName(k))}</b><small>${esc(note(k))}</small>
+    ${!activity&&canProduce(pack.job,k)?'<button type="button" data-style="'+k+'" '+(c.packing||c.busy||c.sending?'disabled':'')+'>Autorizar un intento · hasta 1 flyer</button>':''}</section>`).join('')}
    ${c.smart?'<small>3 textos, 2 guiones, 6 diseños, 1 carrusel, 3 historias, 2 clips, 1 flyer animado, 1 animación y 1 anuncio. Las adaptaciones se muestran aparte.</small>':`<small>3 textos, 2 guiones, ${images.length} imágenes con ${count} láminas, 3 clips de 5 s sin voz y una animación de 9 s con sonido en dos tamaños. Las dos versiones de 9 s cuentan juntas y se amplían a partir del original.</small>`}
    <progress aria-label="Creaciones listas" value="${ready}" max="${max}"></progress>
    <small role="status">${esc(pack.submitting?'Espera la confirmación del servidor.':pack.step||activity||'Preparando los archivos del negocio…')}</small>
    ${c.v2?'<small>'+ (cards20.every(k=>pieces[k]?.saved)?'Carrusel de 6 listo':'Carrusel pendiente')+' · '+(pieces.reel&&pieces.horizontal?'Animación en ambos tamaños':'Animación pendiente')+' · '+(pieces.display&&pieces.landscape?'Google Ads listo':'Google Ads pendiente')+'</small>':''}
    <div class="vp-strip" data-strip></div>
    ${!c.packing&&!c.busy&&reason?'<small>'+esc(waiting.filter(x=>pack.notes[x.slot]===reason).map(x=>x.name).join(', ')+' · '+reason)+'</small>':''}
-   <button type="button" data-build ${!source||!c.flyer||c.packing||c.busy||c.sending||(!c.smart&&!canRetry)?'hidden disabled':''}>${c.smart?(pack.job?.state==='failed'?'Reintentar pendientes':'Consultar avance'):'Reintentar solo los formatos pendientes'}</button>
+   <button type="button" data-build ${!source||!c.flyer||c.packing||c.busy||c.sending||(!c.smart&&!canRetry)?'hidden disabled':''}>${c.smart?(retry&&pack.job.state==='failed'?'Reintentar pendientes':'Consultar avance'):'Reintentar solo los formatos pendientes'}</button>
    <button type="button" data-review ${!hasFormats||c.busy||c.packing||c.sending?'disabled':''}>Revisión del paquete ${max}</button>
    <label>Selector rápido de formato<select data-format>${formats.map(([name],i)=>`<option value="${i}" ${c.format===i?'selected':''}>${name}</option>`).join('')}</select></label>
    <small data-hint></small>
    <div class="vp-list">${items.map((x,i)=>`<details data-index="${i}">
      <summary>${c.v2?(i<5?String(i+1).padStart(2,'0'):({feed:'↳',square:'↳',story:'13',story2:'14',end:'15',vertical:'16',wide:'17',animated:'18',reel:'19',horizontal:'↳',landscape:'20',display:'↳'}[x.slot]||String(5+Number(x.slot.slice(4))).padStart(2,'0'))):x.slot==='horizontal'?'↳':String(i+1).padStart(2,'0')} · ${esc(x.name)}
-      <small>${esc(x.text?'Texto listo':pack.notes[x.slot]||'Pendiente')}</small></summary>
+      <small>${esc(x.text?'Texto listo':note(x.slot)||'Pendiente')}</small></summary>
      <div class="vp-proof">${x.text?'<p>'+esc(x.text)+'</p><a download="'+esc(x.name)+'.txt" href="data:text/plain;charset=utf-8,'+encodeURIComponent(x.text)+'">Descargar texto</a>':''}</div>
     </details>`).join('')}</div>`;
   const strip=root.querySelector('[data-strip]');
@@ -351,10 +379,10 @@ export function packPanel(box,s,c,current,jpeg,source){
     if(el.open)mediaView(view,pieces[item.slot],item.name);
    };
   });
-  const start=root.querySelector('[data-produce]'),duplicate=root.querySelector('[data-duplicate]');
+  const start=root.querySelector('[data-produce]');
   if(start)start.onclick=()=>produce();
-  if(duplicate)duplicate.onclick=()=>produce(pack.job.slot);
-  root.querySelector('[data-build]').onclick=()=>c.smart?refresh(['failed','uncertain'].includes(pack.job?.state)):build(false);
+  root.querySelectorAll('[data-style]').forEach(b=>{b.onclick=()=>produce(b.dataset.style)});
+  root.querySelector('[data-build]').onclick=()=>c.smart?refresh(retry):build(false);
   root.querySelector('[data-review]').onclick=()=>{
    if(hasFormats&&alive()&&!c.busy&&!c.sending&&!c.packing)openReview(box,s,c,alive,request,max);
   };
@@ -364,13 +392,16 @@ export function packPanel(box,s,c,current,jpeg,source){
  }
  async function produce(replace){
   if(!alive()||c.packing||c.busy||c.sending)return;
-  if(!confirm(replace?'¿Regenerar este estilo? Se usará hasta 1 flyer y deberás validar de nuevo los formatos. Los anteriores quedan en Galería.':
+  if(replace&&(!cards20.includes(replace)||!canProduce(pack.job,replace)))return;
+  if(!confirm(replace?'¿Autorizar un solo intento de «'+slotName(replace)+'»? Se usará hasta 1 flyer. Revisa de nuevo los formatos afectados. Los anteriores quedan en Galería. Sin publicación.':
    '¿Crear seis diseños diferentes y sus adaptaciones? Se usarán hasta 6 flyers. La muestra y los videos existentes se conservan. Sin nuevos créditos de video ni publicación.'))return;
   c.packing=true;pack.submitting=true;render();
   try{
    const job=await queueStyles(s,c,replace,pack.job?.rev);
    if(!alive())return;
-   c.v2=true;c.pack={pieces:{},notes:{},job};c.restorePack=true;
+   if(replace){pack.job=job;c.batchNote='';c.onlyReview=null}
+   else{c.v2=true;c.pack={pieces:{},notes:{},job}}
+   c.restorePack=true;
   }catch(e){pack.step=e.message}
   finally{pack.submitting=false;c.packing=false;if(alive())c.draw()}
  }
@@ -409,7 +440,7 @@ export function packPanel(box,s,c,current,jpeg,source){
    }
    if(!c.v2){c.v2=true;c.pack={pieces:{},notes:{},job};c.restorePack=true;return}
    pack.refreshFailed=false;pack.job=job;pack.review=review||{};pack.assets??={};
-   for(const k of Object.keys(pieces))if(job.completed[k]!==pieces[k].id)delete pieces[k];
+   for(const k of Object.keys(pieces))if(job.completed[k]!==pieces[k].id){delete pieces[k];delete pack.notes[k]}
    for(const [slot,id] of Object.entries(job.completed)){
     if(pieces[slot]?.id===id)continue;
     const {item}=await c.api.source(id);
@@ -425,7 +456,10 @@ export function packPanel(box,s,c,current,jpeg,source){
     if(String(item.id)===id)pack.assets[id]={...item,saved:true};
    }
    const label=controls.find(x=>x.slot===job.slot)?.name||'archivo';
-   pack.step=job.state==='done'?(job.completed.horizontal?'Archivos guardados. Revisa los textos y valida cada destino.':'Falta el video original. Consulta la animación para completar sus dos tamaños.'):
+   const blocked=cards20.filter(k=>!pieces[k]?.saved&&issueOf(job,k));
+   pack.step=blocked.length&&['failed','uncertain','done'].includes(job.state)?
+    'Estilos pendientes · '+blocked.length+'. Puedes revisar lo guardado y elegir imágenes de Galería sin generar con IA.':
+    job.state==='done'?(job.completed.horizontal?'Archivos guardados. Revisa los textos y valida cada destino.':'Falta el video original. Consulta la animación para completar sus dos tamaños.'):
     job.error==='STYLE_DUPLICATE'?'Diseño repetido en '+label+'. Se requiere autorización para regenerarlo.':
     job.state==='uncertain'?'Resultado sin confirmar en '+label+'. No se repetirá el cobro. '+(job.error||''):
     job.state==='failed'?'Pendiente · '+label+' · '+job.error:'En producción · '+label+'. Puedes cerrar y volver a la campaña.';
@@ -566,10 +600,13 @@ function openReview(box,s,c,current,request,count){
    return entry?.validated&&entry.ids.length===media.length&&entry.ids.every((id,i)=>String(media[i]?.id)===id);
   });
   const linkedHere=linked(s).some(a=>a.platform===net&&a.validity==='identity_verified');
-  const missing=pack.notes[slot()]||'Todavía no se guardó este formato.';
+  const missing=i=>{
+   const k=card?cards20[i]:slot();
+   return pieceReason(pack.job,k)||(!pack.pieces[k]&&pack.notes[k])||'Todavía no se guardó este formato.';
+  };
   const clipKey=slot()==='horizontal'?'wide':'vertical';
   const fallback=!ready&&['reel','horizontal'].includes(slot())&&pack.pieces[clipKey];
-  const videoAction=!c.clip&&['reel','horizontal'].includes(slot())&&box.querySelector('[data-c=video]');
+  const videoAction=!c.v2&&!c.clip&&['reel','horizontal'].includes(slot())&&box.querySelector('[data-c=video]');
 
   const buttons=(list,active,action)=>list.map((label,i)=>'<button type="button" data-op="'+action+'" data-i="'+i+'" aria-pressed="'+(i===active)+'">'+esc(label)+'</button>').join('');
   const files=Array.from({length:tab?media.length:Math.max(6,media.length)},(_,i)=>i);
@@ -587,14 +624,14 @@ function openReview(box,s,c,current,request,count){
     ${card&&media[i]?('<div class="vc-tools">'+
       (i?'<button type="button" data-op="earlier" data-i="'+i+'">Mover antes</button>':'')+
       (i<media.length-1?'<button type="button" data-op="later" data-i="'+i+'">Mover después</button>':'')+'</div>'):''}
-    ${!tab&&c.v2&&c.regenerateStyle&&styleLabel(i)?'<button type="button" data-op="regenerate" data-i="'+i+'">Regenerar estilo</button>':''}
+    ${!tab&&c.v2&&c.regenerateStyle&&styleLabel(i)&&canProduce(pack.job,cards20[styleIndex(i)])?'<button type="button" data-op="regenerate" data-i="'+i+'">Regenerar estilo</button>':''}
     ${card&&media.length>(c.v2?6:5)&&media[i]?'<button type="button" data-op="remove" data-i="'+i+'">Quitar</button>':''}</section>`).join('')}</div>
     ${card&&media.length<8&&files.length===media.length?'<button type="button" data-op="gallery" data-i="'+media.length+'">Agregar foto</button>':''}
     ${gallery?'<section data-choices><b>Galería del negocio</b><button type="button" data-op="back">Volver</button>'+ (gallery.map((m,i)=>'<button type="button" data-op="pick" data-i="'+i+'">'+esc(m.name||m.type)+' · '+esc(m.id)+'</button>').join('')||'<p>Sin archivos compatibles.</p>')+'</section>':''}
     ${tab&&caption()?'<label>Editar texto<textarea rows="4" maxlength="'+(net==='telegram'?1024:2200)+'">'+esc(text)+'</textarea></label>':''}
     <p role="status">${esc(busy?'Procesando…':notice)}</p>
     ${fallback?'<div class="vp-proof" data-short><b>Clip disponible · 5 s sin voz</b></div>':''}
-    ${!ready?'<button type="button" data-op="retry">'+(videoAction?esc(videoAction.textContent):'Completar formatos pendientes')+'</button>':''}
+    ${!ready?'<button type="button" data-op="retry">'+(videoAction?esc(videoAction.textContent):c.v2?'Consultar avance':'Completar formatos pendientes')+'</button>':''}
     <div class="vc-tools"><button type="button" data-op="save" ${ready&&!approved?'':'disabled'}>Guardar</button>
      ${c.v2?'<button type="button" data-op="validate" '+(!ready||approved?'disabled':'')+'>'+(approved?'Validado':'Validar')+'</button>':''}
      ${ready&&supported&&linkedHere?'<button type="button" data-op="one">Publicar esta pieza'+(c.v2?' · Simular':'')+'</button>':''}
@@ -606,7 +643,7 @@ function openReview(box,s,c,current,request,count){
   dialog.querySelectorAll('[data-proof-file]').forEach(node=>{
    const m=media[node.dataset.proofFile];
    if(m)mediaView(node,m,tabs[net]+' '+(Number(node.dataset.proofFile)+1));
-   else node.textContent=missing;
+   else node.textContent=missing(Number(node.dataset.proofFile));
   });
   if(fallback)mediaView(dialog.querySelector('[data-short]'),fallback,'Clip de 5 s');
   const area=dialog.querySelector('textarea');

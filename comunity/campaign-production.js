@@ -10,7 +10,7 @@ const layouts={feed:0,square:1,landscape:2,display:3,story:4,story2:5,end:0};
 const getInventory=(db,args,id)=>require('./campaign-exports').inventory(db,args,id);
 function executor(pool,geminiRouter,style){
  const store=b=>renderFlyer(pool,b);
- return async({args,id,slot,requestId,completed,flyerId})=>{
+ return async({args,id,slot,requestId,completed,flyerId,attemptVariant})=>{
   const [tenantId,brandId,businessKey]=args,scope={tenantId,brandId,businessKey};
   const found=await withTenant(pool,tenantId,db=>getInventory(db,args,id));
   if(!found||found.saved.original!==flyerId)throw Error('SOURCE_CHANGED');
@@ -27,12 +27,13 @@ function executor(pool,geminiRouter,style){
    return out;
   }
   if(cards.includes(slot)){
-   const previous=await collect(cards.filter(k=>k!==slot&&completed[k]));
+   const previousKeys=cards.filter(k=>k!==slot&&completed[k]);
+   const previous=await collect(previousKeys);
    const approved=(await pool.query('SELECT idea FROM vsp_cp16_media WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4 AND saved_at IS NOT NULL AND NOT replaced',[...args,flyerId])).rows[0];
    if(approved?.idea)plan.flyer=approved.idea;
    const generate=style||require('./campaign-styles').generateStyle;
    const item=await generate({store,geminiRouter,scope,requestId,plan,index:cards.indexOf(slot),
-    original:await read(flyerId),previous,approved:true});
+    original:await read(flyerId),previous,previousKeys,attemptVariant,approved:true});
    return {mediaId:String(item.id)};
   }
   let url;
@@ -57,7 +58,10 @@ async function command(db,args,id,b){
  const found=await getInventory(db,args,id);
  if(!found||!found.saved.original||found.saved.original!==b.flyerId)return null;
  const old=await worker.status(db,args,id);
- if(b.slot==='resume-job')return old&&worker.retry(db,args,id);
+ if(b.slot==='resume-job'){
+  if(old?.error==='STYLE_DUPLICATE'&&!old.issues[old.slot])return worker.resumeFree(db,args,id);
+  return old&&worker.retry(db,args,id);
+ }
  const replace=b.replace;
  if(replace!==undefined&&(!cards.includes(replace)||!old||old.rev!==b.rev))return null;
  if(!replace&&old)return old;
@@ -67,13 +71,19 @@ async function command(db,args,id,b){
  const used=(await db.query("SELECT count(*)::int AS n FROM vsp_cp16_media WHERE tenant_id=$1 AND kind='flyer' AND saved_at IS NOT NULL",[args[0]])).rows[0].n;
  if(!plan||plan.capacity*2-used<units)return {denied:'FLYER_QUOTA_EXHAUSTED'};
  const paid=replace?[replace]:cards;
- const slots=old?.error==='STYLE_DUPLICATE'?paid:[...paid,...assets,...(!replace&&found.saved.omni?omni:[])];
+ const affected=replace&&old.completed[replace]?assets.filter(k=>
+  cards[layouts[k]]===replace||k==='vertical'||(k==='wide'&&['card6','card3','card1'].includes(replace))||
+  (k==='animated'&&replace==='card5')):[];
+ const slots=replace?[replace,...affected]:[...paid,...assets,...(found.saved.omni?omni:[])];
  const job=await worker.enqueue(db,args,id,{approved:true,flyerId:b.flyerId,slots,paid,replace,rev:b.rev});
- if(job){
-  // Retain the original gallery files and prior reviews. Never silently carry approvals across versions.
-  await db.query(`UPDATE vsp_cp16_campaigns SET review=jsonb_build_object('rev',coalesce((review->>'rev')::int,0)+1,
-   'changes','{}'::jsonb,'v2',true,'previous',coalesce(review->'changes','{}'::jsonb))
-   WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4`,[...args,id]);
+ if(job&&(!replace||old.completed[replace])){
+  const obsolete=new Set(slots.map(k=>old?.completed[k]).filter(Boolean));
+  const review=(await db.query('SELECT review FROM vsp_cp16_campaigns WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4 FOR UPDATE',[...args,id])).rows[0].review||{};
+  const changes=Object.fromEntries(Object.entries(review.changes||{}).filter(([,v])=>
+   replace&&v.ids.every(mediaId=>!obsolete.has(mediaId))));
+  await db.query(`UPDATE vsp_cp16_campaigns SET review=review||jsonb_build_object('rev',coalesce((review->>'rev')::int,0)+1,
+   'changes',$5::jsonb,'v2',true,'previous',coalesce(review->'changes','{}'::jsonb))
+   WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4`,[...args,id,JSON.stringify(changes)]);
  }
  return job;
 }
@@ -84,7 +94,10 @@ async function appendVideo(db,args,id,found,job){
 }
 function start(pool,geminiRouter){
  worker.start(pool,executor(pool,geminiRouter));
- require('./campaign-recovery').verify(pool).then(x=>console.info('[AC14-RECOVERY]',JSON.stringify(x))).catch(()=>console.warn('[AC14-RECOVERY] unavailable'));
+ const check=recover=>require('./campaign-recovery').verify(pool,recover).then(x=>console.info('[AC14-RECOVERY]',JSON.stringify(x))).catch(e=>console.warn('[AC14-RECOVERY] unavailable',/^[A-Z0-9_]{3,35}$/.test(e.message)?e.message:'CHECK_FAILED'));
+ if(process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'){
+  void check(true).then(()=>setTimeout(()=>check(false),25000).unref());
+ }
  // The paid Omni route saves independently, sometimes after the browser disconnects.
  // Reconcile only saved originals for authorized jobs. Never start a provider here.
  async function reconcile(){

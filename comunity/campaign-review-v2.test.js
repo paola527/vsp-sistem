@@ -82,3 +82,37 @@ test('AC11 exact count requires six different cards, both ad and film sizes, no 
  assert.ok(progress20(plan,{...pieces,card6:pieces.card1})<20);
  assert.equal(progress20(plan,{...pieces,card6:undefined}),18);
 });
+test('RC05–08 explains per-piece blockers and waits, preserving reviews on a single authorized attempt',async t=>{
+ const {packPanel,pieceReason}=await mod(),state=fixture(),nodes={},calls=[];
+ state.smart=true;state.draw=()=>{};
+ const job=state.pack.job={state:'uncertain',rev:7,completed:{card1:'10',card2:'11'},
+  issues:{card3:{code:'STYLE_DUPLICATE',match:'original',score:96},card4:{code:'APPROVAL_REQUIRED'}},
+  waiting:{wide:['card3','card6']}};
+ const review=state.pack.review;
+ review.changes['instagram.feed']={validated:true,text:'Válido',ids:['16']};
+ delete state.pack.pieces.card3;delete state.pack.pieces.card4;delete state.pack.pieces.wide;
+ const action={dataset:{style:'card3'}};
+ const root={isConnected:true,querySelector:k=>nodes[k]??={},querySelectorAll:k=>k==='[data-style]'?[action]:[]};
+ const box={querySelector:k=>k==='[data-pack]'?root:null};
+ const before=global.confirm;
+ t.after(()=>{if(before)global.confirm=before;else delete global.confirm});
+ let consent=false;
+ global.confirm=msg=>{assert.match(msg,/Elegante y minimalista.*hasta 1 flyer/);return consent};
+ t.mock.method(global,'fetch',async(url,opts)=>{
+  calls.push(JSON.parse(opts.body));
+  return Response.json({ok:true,job:{...job,state:'queued',rev:8}});
+ });
+ packPanel(box,s,state,()=>true,()=>{},null);
+ assert.match(root.innerHTML,/Diseño repetido con la muestra \(96%/);
+ assert.match(root.innerHTML,/Pendiente de tu autorización/);
+ assert.match(root.innerHTML,/En espera de Elegante y minimalista, Publicidad Vintage Retro/);
+ assert.match(pieceReason({...job,issues:{card3:{code:'STYLE_DUPLICATE',match:'card1'}}},'card3'),/Publicitario moderno/);
+ await action.onclick();assert.equal(calls.length,0);
+ consent=true;await Promise.all([action.onclick(),action.onclick()]);await action.onclick();
+ assert.equal(calls.length,1);
+ assert.deepEqual(calls[0],{slot:'produce',brandId:'b',approved:true,flyerId:'1',replace:'card3',rev:7,budgetVersion:'pack20-1',maxFlyers:1});
+ assert.equal(state.pack.review,review);
+ assert.equal(state.pack.pieces.card2.id,'11');
+ assert.equal(state.pack.pieces.horizontal.id,'25');
+ assert.doesNotMatch(root.innerHTML,/data-style="card1"/);
+});

@@ -1,5 +1,5 @@
 'use strict';
-// Read-only STAGE acceptance check of the explicitly requested historical campaign.
+// STAGE recovery and acceptance check of the explicitly requested historical campaign.
 // Match the approved title and the first 157 normalized letters of the recorded script.
 // Never search by account name alone. No customer strings or media in operational logs.
 const {inventory}=require('./campaign-exports');
@@ -7,7 +7,7 @@ const {renderFlyer}=require('./render-flyers');
 const {withTenant}=require('./render-subscriptions');
 const {videos,verifyJPEG}=require('./campaign-media');
 const worker=require('./campaign-worker');
-async function verify(pool){
+async function verify(pool,recover=false){
  await worker.ensure(pool);
  const normalized=field=>"regexp_replace(translate(lower(plan->>'"+field+"'),'áéíóúüñ','aeiouun'),'[^a-z]','','g')";
  const matches=await pool.query(`SELECT tenant_id,brand_id,business_key,id FROM vsp_cp16_campaigns
@@ -20,24 +20,49 @@ async function verify(pool){
  const args=[tenantId,brandId,businessKey],scope={tenantId,brandId,businessKey};
  const read=()=>withTenant(pool,tenantId,db=>inventory(db,args,id));
  const found=await read();
- if(!found?.saved.original||!found.saved.omni||found.row.review?.v2||found.row.plan.slides!==5)return {matches:1,eligible:false};
+ if(!found?.saved.original)return {matches:1,eligible:false};
  const {saved}=found;
- const report={matches:1,files:Object.keys(saved).length-2,verifiedJPEGs:0,videoFiles:0,similarToFlyer:0};
- async function source(k){
-  const r=await renderFlyer(pool,{...scope,operation:'cp16_source',mediaId:saved[k]});
+ const status=db=>worker.status(db,args,id);
+ let job=await withTenant(pool,tenantId,status);
+ if(!job||job.flyerId!==saved.original)return {matches:1,eligible:false};
+ const report={matches:1,texts:['facebook','instagram','whatsapp','tiktok','shortScript'].filter(k=>found.row.plan[k]?.trim()).length,verified:[],invalid:[]};
+ async function source(mediaId){
+  const r=await renderFlyer(pool,{...scope,operation:'cp16_source',mediaId});
   return r.data?.item?.url;
  }
- const original=await source('original');
- for(const key of Object.keys(saved)){
-  if(['original','omni'].includes(key))continue;
-  const url=await source(key);
-  if(Object.hasOwn(videos,key)){
-   if(url?.startsWith('data:video/mp4;base64,'))report.videoFiles++;
-  }else{
-   await verifyJPEG(key,url);report.verifiedJPEGs++;
-   if(await require('./campaign-styles').visuallySimilar(original,url))report.similarToFlyer++;
+ const {verifyOmni}=require('./campaign-media');
+ if(recover&&process.env.RENDER_SERVICE_ID==='srv-dc9a6qk9v7es739nugag'&&job.state==='uncertain'&&job.slot==='card3'&&
+    job.error==='STYLE_DUPLICATE'&&!job.issues.card3&&job.completed.card1&&job.completed.card2){
+  const reuse={};
+  for(const slot of ['horizontal','reel']){
+   if(!saved.omni||!saved[slot]||!job.pending.includes(slot))continue;
+   try{
+    await verifyOmni(slot,await source(saved[slot]));
+    reuse[slot]=found.keys[slot];
+   }catch{report.invalid.push(slot)}
   }
+  job=await withTenant(pool,tenantId,async db=>{
+   const fresh=await inventory(db,args,id);
+   if(!fresh||fresh.saved.original!==saved.original||fresh.saved.omni!==saved.omni||
+      Object.keys(reuse).some(k=>fresh.saved[k]!==saved[k]))return status(db);
+   const result=await db.query(`UPDATE vsp_cp16_pack_jobs SET requests=requests||$6::jsonb
+    WHERE tenant_id=$1 AND brand_id=$2 AND business_key=$3 AND id=$4 AND rev=$5
+     AND state='uncertain' AND error='STYLE_DUPLICATE' AND pending[1]='card3'
+     AND NOT(context ? 'queueVersion') AND paid @> ARRAY['card3','card4','card5','card6']::text[] RETURNING id`,
+     [...args,id,job.rev,JSON.stringify(reuse)]);
+   if(!result.rows.length)return status(db);
+   report.reused=Object.keys(reuse);
+   return worker.resumeFree(db,args,id);
+  });
  }
- return report;
+ for(const [key,mediaId] of Object.entries(job.completed)){
+  try{
+   if(['horizontal','reel'].includes(key))await verifyOmni(key,await source(mediaId));
+   else if(!Object.hasOwn(videos,key))await verifyJPEG(key,await source(mediaId));
+   else continue;
+   report.verified.push(key);
+  }catch{report.invalid.push(key)}
+ }
+ return {...report,state:job.state,issues:Object.fromEntries(Object.entries(job.issues).map(([k,v])=>[k,v.code])),waiting:Object.keys(job.waiting)};
 }
 module.exports={verify};

@@ -46,6 +46,8 @@ test('five local MP4 exports verify resolution, H.264, duration and both nine-se
    assert.ok(Math.abs(Number(streams[0].duration)-seconds)<.2);
    if(seconds===9){
     assert.equal(streams[1].codec_name,'aac');
+    await require('./campaign-media').verifyOmni(slot,url);
+    await assert.rejects(require('./campaign-media').verifyOmni(slot==='horizontal'?'reel':'horizontal',url));
     const pcm=await run(binary('ffmpeg'),['-loglevel','error','-i',out,'-map','0:a','-ar','8000','-ac','1','-f','s16le','pipe:1'],{encoding:'buffer'});
     assert.ok(pcm.stdout.length>138000&&pcm.stdout.some(x=>x>15));
    }else{
