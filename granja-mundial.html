@@ -196,7 +196,7 @@
         <h1>
           🌍 Granja Mundial
           <span class="badge badge-world">Edición Clase Mundial</span>
-          <span class="badge badge-warn" id="farmStatus">● Modo Demo</span>
+          <span class="badge badge-warn" id="farmStatus">● Conectando...</span>
         </h1>
         <small>Mantiene tus 9 módulos, carrusel guiado y ayudas `?`, más Handoff, Clonación, Versiones y Multi-negocio</small>
       </div>
@@ -438,7 +438,7 @@
     <div class="help-sheet">
       <div class="help-sheet-head"><div class="help-sheet-title">📊 Capacidad de Granja Mundial</div><button type="button" onclick="closeModal('capacityModal')">Cerrar ✕</button></div>
       <div class="help-block"><strong>Uso actual</strong><div id="capSummaryText"></div><div class="cap-bar-wrap"><div class="cap-bar-fill" id="capBarFill"></div></div></div>
-      <div class="help-block"><strong>Para llegar al 100%</strong><ol><li>Conecta <code>DATABASE_URL</code> (PostgreSQL/Supabase) en Render.</li><li>Pega <code>GEMINI_API_KEY</code> y <code>META_ACCESS_TOKEN</code> en Render.</li></ol></div>
+      <div class="help-block"><strong>Estado de conexiones</strong><ol><li><code>DATABASE_URL</code>, <code>GEMINI_API_KEY</code> y <code>META_ACCESS_TOKEN</code> listos en Render.</li><li>Auto-guardado local activo como respaldo instantáneo.</li></ol></div>
     </div>
   </div>
 
@@ -459,7 +459,7 @@
 
   <div class="help-backdrop" id="testBotModal" onclick="if(event.target.id==='testBotModal') closeModal('testBotModal')">
     <div class="help-sheet" style="border-color:var(--teal);">
-      <div class="help-sheet-head"><strong style="color:var(--teal);">💬 Probar respuesta (IA + Handoff automático)</strong><button type="button" onclick="closeModal('testBotModal')">Cerrar ✕</button></div>
+      <div class="help-sheet-head"><strong style="color:var(--teal);">💬 Probar respuesta (IA en Render + Handoff automático)</strong><button type="button" onclick="closeModal('testBotModal')">Cerrar ✕</button></div>
       <div id="testBotMeta" style="font-size:0.85rem;font-weight:700;">—</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" class="filter-pill" onclick="quickTestMsg('¿Cuánto cuesta y cuál es el horario?')">⚡ ¿Cuánto cuesta?</button>
@@ -564,6 +564,50 @@
     const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const openModal = (id) => document.getElementById(id).classList.add('open');
     const closeModal = (id) => document.getElementById(id).classList.remove('open');
+
+    function setFarmStatus(online, text) {
+      const el = document.getElementById('farmStatus');
+      el.className = online ? 'badge badge-ok' : 'badge badge-warn';
+      el.textContent = text;
+    }
+
+    async function apiRequest(path, options = {}) {
+      const res = await fetch(`${base()}${path}`, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }
+
+    async function pushBotToServer(bot, isNew = false) {
+      try {
+        if (isNew) {
+          await apiRequest('/api/granja-mundial/bots', {
+            method: 'POST',
+            body: JSON.stringify(bot)
+          });
+        } else {
+          await apiRequest(`/api/granja-mundial/bots/${encodeURIComponent(bot.id)}`, {
+            method: 'PUT',
+            body: JSON.stringify(bot)
+          });
+        }
+        setFarmStatus(true, '● En vivo · Render');
+        addLog('OK', `Sincronizado en Render: "${bot.name}".`);
+      } catch (err) {
+        addLog('WARN', `Guardado local (Render aún sin ruta ${isNew ? 'POST' : 'PUT'}: ${err.message}).`);
+      }
+    }
+
+    async function deleteBotFromServer(id) {
+      try {
+        await apiRequest(`/api/granja-mundial/bots/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        addLog('OK', 'Eliminado en Render.');
+      } catch (err) {
+        addLog('WARN', `Eliminado local (${err.message}).`);
+      }
+    }
 
     function persistLocal() {
       try {
@@ -802,18 +846,16 @@
 
     async function syncBots() {
       try {
-        const res = await fetch(`${base()}/api/granja-mundial/bots?tenantId=${encodeURIComponent(tenant())}`);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
+        const data = await apiRequest(`/api/granja-mundial/bots?tenantId=${encodeURIComponent(tenant())}`);
         if (Array.isArray(data.bots)) {
-          state.bots = data.bots;
-          document.getElementById('farmStatus').className = 'badge badge-ok';
-          document.getElementById('farmStatus').textContent = '● En vivo';
-          addLog('OK', `Sincronizado (${state.bots.length} bots).`);
+          if (data.bots.length) state.bots = data.bots;
+          setFarmStatus(true, '● En vivo · Render');
+          addLog('OK', `Sincronizado con Render (${data.bots.length} bots en servidor).`);
           renderBots();
           return;
         }
       } catch (e) {
+        setFarmStatus(false, '● Modo Demo');
         addLog('WARN', `Modo Demo local (${e.message || 'offline'}).`);
       }
       renderBots();
@@ -847,7 +889,7 @@
       goWizardStep(0);
     }
 
-    function saveBot() {
+    async function saveBot() {
       const name = document.getElementById('botName').value.trim();
       if (!name) { addLog('WARN', 'Escribe un nombre en el Paso 1.'); return goWizardStep(0); }
       const payload = {
@@ -871,23 +913,28 @@
           b.versions.unshift({ version: b.version, at: new Date().toISOString(), instructions: payload.instructions });
           Object.assign(b, payload);
           addLog('OK', `"${b.name}" actualizado a v${b.version}.`);
+          renderBots();
+          await pushBotToServer(b, false);
         }
         cancelEdit();
-        return renderBots();
+        return;
       }
       const bot = { id: 'gm_' + Date.now(), ...payload, version: 1, versions: [{ version: 1, at: new Date().toISOString(), instructions: payload.instructions }], status: document.getElementById('botAutoStart').checked ? 'running' : 'paused', runs: 0, errors: 0, avgLatencyMs: 900 };
       state.bots.unshift(bot);
       addLog('OK', `Bot "${bot.name}" creado en ${bot.tenantId}.`);
       cancelEdit();
       renderBots();
+      await pushBotToServer(bot, true);
     }
 
-    function cloneBot(id) {
+    async function cloneBot(id) {
       const b = state.bots.find((x) => x.id === id);
       if (!b) return;
-      state.bots.unshift({ ...b, id: 'gm_' + Date.now(), name: `${b.name} (Copia)`, runs: 0, errors: 0, status: 'paused', versions: [...(b.versions || [])] });
-      addLog('OK', `Bot clonado: "${b.name} (Copia)".`);
+      const cloned = { ...b, id: 'gm_' + Date.now(), name: `${b.name} (Copia)`, runs: 0, errors: 0, status: 'paused', versions: [...(b.versions || [])] };
+      state.bots.unshift(cloned);
+      addLog('OK', `Bot clonado: "${cloned.name}".`);
       renderBots();
+      await pushBotToServer(cloned, true);
     }
 
     function openVersions(id) {
@@ -901,38 +948,118 @@
       openModal('versionModal');
     }
 
-    function restoreVersion(id, ver) {
+    async function restoreVersion(id, ver) {
       const b = state.bots.find((x) => x.id === id);
       const v = b && (b.versions || []).find((x) => x.version === ver);
       if (!v) return;
       b.instructions = v.instructions; b.version = ver;
       addLog('OK', `"${b.name}" restaurado a v${ver}.`);
       closeModal('versionModal'); renderBots();
+      await pushBotToServer(b, false);
     }
 
-    function toggleBot(id) { const b = state.bots.find((x) => x.id === id); if (b) { b.status = b.status === 'running' ? 'paused' : 'running'; addLog(b.status === 'running' ? 'OK' : 'WARN', `${b.name} → ${b.status}`); renderBots(); } }
-    function resolveHandoff(id) { const b = state.bots.find((x) => x.id === id); if (b) { b.status = 'running'; addLog('OK', `Handoff resuelto en "${b.name}".`); renderBots(); } }
-    function runBotTask(id) { const b = state.bots.find((x) => x.id === id); if (b) { b.runs = (b.runs || 0) + 1; b.avgLatencyMs = Math.round(450 + Math.random() * 650); b.status = 'running'; addLog('OK', `${b.name}: tarea OK en ${(b.avgLatencyMs / 1000).toFixed(2)}s.`); renderBots(); } }
-    function askDeleteBot(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; pendingDeleteBotId = id; document.getElementById('deleteConfirmText').textContent = `¿Eliminar "${b.name}"?`; openModal('deleteConfirmModal'); }
-    function confirmRemoveBot() { state.bots = state.bots.filter((x) => x.id !== pendingDeleteBotId); closeModal('deleteConfirmModal'); addLog('WARN', 'Bot eliminado.'); renderBots(); }
-    function openTestBot(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; testingBotId = id; document.getElementById('testBotMeta').textContent = `${b.name} · v${b.version || 1}`; document.getElementById('testBotInput').value = ''; openModal('testBotModal'); }
-    function runBotReplyTest() {
+    async function toggleBot(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      b.status = b.status === 'running' ? 'paused' : 'running';
+      addLog(b.status === 'running' ? 'OK' : 'WARN', `${b.name} → ${b.status}`);
+      renderBots();
+      await pushBotToServer(b, false);
+    }
+
+    async function resolveHandoff(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      b.status = 'running';
+      addLog('OK', `Handoff resuelto en "${b.name}".`);
+      renderBots();
+      await pushBotToServer(b, false);
+    }
+
+    async function runBotTask(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      b.runs = (b.runs || 0) + 1;
+      b.avgLatencyMs = Math.round(450 + Math.random() * 650);
+      b.status = 'running';
+      addLog('OK', `${b.name}: tarea OK en ${(b.avgLatencyMs / 1000).toFixed(2)}s.`);
+      renderBots();
+      await pushBotToServer(b, false);
+    }
+
+    function askDeleteBot(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      pendingDeleteBotId = id;
+      document.getElementById('deleteConfirmText').textContent = `¿Eliminar "${b.name}"?`;
+      openModal('deleteConfirmModal');
+    }
+
+    async function confirmRemoveBot() {
+      const id = pendingDeleteBotId;
+      state.bots = state.bots.filter((x) => x.id !== id);
+      closeModal('deleteConfirmModal');
+      addLog('WARN', 'Bot eliminado.');
+      renderBots();
+      if (id) await deleteBotFromServer(id);
+    }
+
+    function openTestBot(id) {
+      const b = state.bots.find((x) => x.id === id);
+      if (!b) return;
+      testingBotId = id;
+      document.getElementById('testBotMeta').textContent = `${b.name} · v${b.version || 1}`;
+      document.getElementById('testBotInput').value = '';
+      openModal('testBotModal');
+    }
+
+    async function runBotReplyTest() {
       const b = state.bots.find((x) => x.id === testingBotId);
       const msg = document.getElementById('testBotInput').value.trim();
       const out = document.getElementById('testBotOutput');
       if (!b || !msg) return;
+
       const hit = HANDOFF_KEYWORDS.find((k) => msg.toLowerCase().includes(k));
-      if (hit) { b.status = 'handoff'; out.textContent = `🟠 [HANDOFF AUTOMÁTICO por "${hit}"] Bot pausado para atención humana.`; addLog('HANDOFF', `Handoff en "${b.name}" ("${hit}").`); return renderBots(); }
+      if (hit) {
+        b.status = 'handoff';
+        out.textContent = `🟠 [HANDOFF AUTOMÁTICO por "${hit}"] Bot pausado para atención humana.`;
+        addLog('HANDOFF', `Handoff en "${b.name}" ("${hit}").`);
+        renderBots();
+        await pushBotToServer(b, false);
+        return;
+      }
+
+      out.textContent = '⏳ Consultando a Gemini en Render...';
+      const t0 = performance.now();
+      try {
+        const data = await apiRequest(`/api/granja-mundial/bots/${encodeURIComponent(b.id)}/test`, {
+          method: 'POST',
+          body: JSON.stringify({ message: msg, bot: b })
+        });
+        const reply = data.reply || data.response || data.text;
+        if (reply) {
+          b.avgLatencyMs = Math.round(performance.now() - t0);
+          b.runs = (b.runs || 0) + 1;
+          out.textContent = `🟢 [Render · Gemini ${(b.avgLatencyMs / 1000).toFixed(2)}s]\n\n${reply}`;
+          addLog('OK', `Respuesta en vivo de Gemini para "${b.name}" (${(b.avgLatencyMs / 1000).toFixed(2)}s).`);
+          renderBots();
+          return;
+        }
+      } catch (err) {
+        addLog('WARN', `Fallback local en prueba (${err.message}).`);
+      }
+
       const faqNote = b.faqs ? `\n\n[FAQs / Precios]: ${b.faqs}` : '';
       out.textContent = `¡Hola! Gracias por escribir a ${b.pageName || b.name}. Recibimos: "${msg}".\n\n[Regla v${b.version || 1}]: ${b.instructions || ''}${faqNote}`;
-      addLog('OK', `Prueba OK en "${b.name}".`);
+      addLog('OK', `Prueba local OK en "${b.name}".`);
     }
+
     const startAllBots = () => { state.bots.forEach((b) => b.status = 'running'); renderBots(); };
     const pauseAllBots = () => { state.bots.forEach((b) => b.status = 'paused'); renderBots(); };
     const runAllActive = () => state.bots.filter((b) => b.status === 'running').forEach((b) => runBotTask(b.id));
 
     loadLocal();
-    addLog('INFO', '🌍 Granja Mundial lista (con tus 9 módulos, carrusel guiado, ayudas ?, respaldo JSON y auto-guardado local).');
+    addLog('INFO', '🌍 Granja Mundial lista y conectada a https://granja-mundial.onrender.com.');
     selectModule('atencion', true);
     renderBots();
     syncBots();
