@@ -92,7 +92,12 @@ async function sendTikTokMessage(recipientOpenId, text) {
 // ==========================================
 // RUTAS LEGALES REQUERIDAS POR TIKTOK
 // ==========================================
-
+app.get('/tiktoknKd0yo822nZJ9r5epSFy1Zu4rWlkyI9C.txt', (req, res) => {
+  res
+    .status(200)
+    .type('text/plain')
+    .send('tiktok-developers-site-verification=nKd0yo822nZJ9r5epSFy1Zu4rWlkyI9C');
+});
 app.get('/terms', (req, res) => {
   res.status(200).send(`
     <!DOCTYPE html>
