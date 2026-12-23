@@ -1,5 +1,16 @@
 /**
  * Servidor Node.js / Express para el Webhook de TikTok conectado con Gemini (Granja Mundial Bot)
+ *
+ * Requisitos previos:
+ * npm install express dotenv @google/genai
+ *
+ * Variables de entorno (.env):
+ * PORT=3000
+ * GEMINI_API_KEY=tu_api_key_de_gemini
+ * TIKTOK_ACCESS_TOKEN=tu_access_token_de_tiktok
+ * TIKTOK_CLIENT_SECRET=tu_client_secret_de_tiktok (opcional, para validar firmas)
+ * YOUTUBE_CLIENT_ID=tu_client_id_de_google
+ * YOUTUBE_CLIENT_SECRET=tu_client_secret_de_google
  */
 
 const express = require('express');
@@ -10,6 +21,7 @@ require('dotenv').config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Middleware para parsear JSON y guardar el body crudo (necesario para validar firmas HMAC)
 app.use(
   express.json({
     verify: (req, res, buf) => {
@@ -18,14 +30,23 @@ app.use(
   })
 );
 
+// Inicializar cliente de Gemini
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
+/**
+ * Función auxiliar para verificar la firma del webhook de TikTok (Seguridad)
+ * TikTok envía un header 'tiktok-signature' con un hash HMAC-SHA256.
+ */
 function verifyTikTokSignature(req) {
   const clientSecret = process.env.TIKTOK_CLIENT_SECRET;
-  if (!clientSecret) return true;
+  if (!clientSecret) {
+    return true;
+  }
 
   const signatureHeader = req.headers['tiktok-signature'];
-  if (!signatureHeader || !req.rawBody) return false;
+  if (!signatureHeader || !req.rawBody) {
+    return false;
+  }
 
   const hmac = crypto.createHmac('sha256', clientSecret);
   hmac.update(req.rawBody);
@@ -37,6 +58,9 @@ function verifyTikTokSignature(req) {
   );
 }
 
+/**
+ * 1. Genera una respuesta inteligente usando Gemini para el bot de Granja Mundial.
+ */
 async function generateGranjaMundialReply(userMessage) {
   try {
     const response = await ai.models.generateContent({
@@ -48,6 +72,7 @@ async function generateGranjaMundialReply(userMessage) {
         temperature: 0.7,
       },
     });
+
     return response.text || '¡Hola! Gracias por escribir a Granja Mundial. ¿En qué te podemos ayudar?';
   } catch (error) {
     console.error('Error al generar respuesta con Gemini:', error);
@@ -55,10 +80,16 @@ async function generateGranjaMundialReply(userMessage) {
   }
 }
 
+/**
+ * 2. Envía un mensaje de vuelta al usuario usando la API oficial de TikTok.
+ */
 async function sendTikTokMessage(recipientOpenId, text) {
   const accessToken = process.env.TIKTOK_ACCESS_TOKEN;
   if (!accessToken) {
-    console.warn('TIKTOK_ACCESS_TOKEN no configurado. Mensaje simulado:', { to: recipientOpenId, text });
+    console.warn('TIKTOK_ACCESS_TOKEN no configurado. Mensaje simulado:', {
+      to: recipientOpenId,
+      text,
+    });
     return;
   }
 
@@ -73,7 +104,9 @@ async function sendTikTokMessage(recipientOpenId, text) {
         recipient_openid: recipientOpenId,
         message: {
           message_type: 'TEXT',
-          content: { text },
+          content: {
+            text: text,
+          },
         },
       }),
     });
@@ -90,7 +123,7 @@ async function sendTikTokMessage(recipientOpenId, text) {
 }
 
 // ==========================================
-// RUTAS LEGALES REQUERIDAS POR TIKTOK
+// VERIFICACIÓN DE PROPIEDAD DE TIKTOK
 // ==========================================
 app.get('/tiktoknKd0yo822nZJ9r5epSFy1Zu4rWlkyI9C.txt', (req, res) => {
   res
@@ -98,6 +131,11 @@ app.get('/tiktoknKd0yo822nZJ9r5epSFy1Zu4rWlkyI9C.txt', (req, res) => {
     .type('text/plain')
     .send('tiktok-developers-site-verification=nKd0yo822nZJ9r5epSFy1Zu4rWlkyI9C');
 });
+
+// ==========================================
+// RUTAS LEGALES REQUERIDAS POR TIKTOK
+// ==========================================
+
 app.get('/terms', (req, res) => {
   res.status(200).send(`
     <!DOCTYPE html>
@@ -176,6 +214,7 @@ app.post('/webhook/tiktok', async (req, res) => {
 
     const payload = req.body;
     console.log('Evento de TikTok recibido:', JSON.stringify(payload, null, 2));
+
     res.status(200).json({ status: 'success' });
 
     const event = payload.event;
@@ -198,6 +237,94 @@ app.post('/webhook/tiktok', async (req, res) => {
   }
 });
 
+// ==========================================
+// RUTAS OAUTH DE YOUTUBE (PARA PUBLICAR VIDEOS Y GESTIONAR CANAL)
+// ==========================================
+
+app.get('/auth/youtube', (req, res) => {
+  const clientId = process.env.YOUTUBE_CLIENT_ID;
+  const redirectUri = 'https://granja-mundial.onrender.com/auth/youtube/callback';
+
+  if (!clientId) {
+    return res
+      .status(500)
+      .send('Error: YOUTUBE_CLIENT_ID no está configurado en Render.');
+  }
+
+  const scopes = [
+    'https://www.googleapis.com/auth/youtube.upload',
+    'https://www.googleapis.com/auth/youtube.force-ssl',
+  ].join(' ');
+
+  const authUrl =
+    'https://accounts.google.com/o/oauth2/v2/auth' +
+    `?client_id=${encodeURIComponent(clientId)}` +
+    `&redirect_uri=${encodeURIComponent(redirectUri)}` +
+    '&response_type=code' +
+    `&scope=${encodeURIComponent(scopes)}` +
+    '&access_type=offline' +
+    '&prompt=consent';
+
+  res.redirect(authUrl);
+});
+
+app.get('/auth/youtube/callback', async (req, res) => {
+  const code = req.query.code;
+  const clientId = process.env.YOUTUBE_CLIENT_ID;
+  const clientSecret = process.env.YOUTUBE_CLIENT_SECRET;
+  const redirectUri = 'https://granja-mundial.onrender.com/auth/youtube/callback';
+
+  if (!code) {
+    return res.status(400).send('Error: No se recibió el código de autorización.');
+  }
+
+  try {
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code: String(code),
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirectUri,
+        grant_type: 'authorization_code',
+      }),
+    });
+
+    const data = await tokenResponse.json();
+
+    if (!tokenResponse.ok) {
+      return res
+        .status(400)
+        .send(`<pre>Error al obtener token:\n${JSON.stringify(data, null, 2)}</pre>`);
+    }
+
+    res.status(200).send(`
+      <!DOCTYPE html>
+      <html lang="es">
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>YouTube Conectado</title>
+        <style>
+          body { font-family: system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 20px; background: #0f172a; color: #f1f5f9; }
+          pre { background: #1e293b; padding: 14px; border-radius: 10px; overflow-x: auto; color: #34d399; white-space: pre-wrap; word-break: break-all; }
+        </style>
+      </head>
+      <body>
+        <h2>✅ ¡YouTube conectado correctamente!</h2>
+        <p>Copia tu <strong>refresh_token</strong> y guárdalo en Render (y en tu otra app) como variable <code>YOUTUBE_REFRESH_TOKEN</code>:</p>
+        <pre>${data.refresh_token || 'No se recibió refresh_token (revoca el acceso previo e intenta de nuevo).'}</pre>
+      </body>
+      </html>
+    `);
+  } catch (error) {
+    console.error('Error en callback de YouTube:', error);
+    res.status(500).send('Error interno al conectar con YouTube.');
+  }
+});
+
+// Iniciar el servidor
 app.listen(PORT, () => {
   console.log(`Servidor Webhook de TikTok corriendo en http://localhost:${PORT}`);
 });
