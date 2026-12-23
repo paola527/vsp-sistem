@@ -1,14 +1,17 @@
 {
   "name": "vsp-congelada-server",
   "version": "1.0.0",
-  "description": "Servidor de conexión Meta Login, publicación inmediata y programación multi-inquilino para VSP Congelada",
+  "description": "Servidor de conexión Meta Login, publicaciones y bot TikTok Granja Mundial",
   "main": "vsp-meta-login-server.js",
   "scripts": {
     "start": "node vsp-meta-login-server.js",
+    "start:tiktok": "node tiktok_webhook_server.js",
     "migrate:comunity": "node comunity/migrate.js",
     "test:comunity": "node --test comunity/*.test.js"
   },
   "dependencies": {
+    "@google/genai": "^0.1.2",
+    "dotenv": "^16.4.5",
     "google-auth-library": "^9.15.1",
     "express": "^4.21.2",
     "pg": "^8.16.3"
