@@ -59,7 +59,7 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
   });
 
   // Internal provider, not a public route: credit authority must settle each request.
-  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage, photo, identity={}, mode}) => {
+  router.generateFlyerImage = async ({idea, aspectRatio = '1:1', sourceImage, photo, identity={}, mode, hasLogo=false}) => {
     if (typeof idea !== 'string' || !idea.trim() || idea.length > 2000 || !['1:1','4:5','9:16','16:9'].includes(aspectRatio))
       throw Object.assign(new Error('INVALID_FLYER_INPUT'), {status:400});
     const key = geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
@@ -90,7 +90,10 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
     const direction=operation==='style_transform'?'Crea un diseño totalmente nuevo en el estilo elegido. Mantén la información comercial vigente de la idea, no la estética anterior.':sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior; conserva solamente lo que corresponda a la edición.':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente.';
     const classification=await classifySubject(originalIdea);
     parts.push({text:direction+'\nIdea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\nDirección visual: '+styleGuide[selection.visualStyle]+'\n':'')+
-      'Proporción: '+aspectRatio+'. No añadas textos no solicitados.\n'+fidelityContract(classification.category)});
+      'Proporción: '+aspectRatio+'. No añadas textos no solicitados.\n'+
+      'Copia precios, cantidades y textos de la idea exactamente como están; no los redondees, cambies ni inventes. Si la idea trae textos, hazlos legibles, con buen contraste y jerarquía; destaca el precio y la llamada a la acción solo cuando vengan en la idea.\n'+
+      (hasLogo?'No dibujes ni recrees ningún logotipo, tampoco el que aparezca en la referencia: el logotipo original se coloca después en la esquina inferior derecha, así que déjala despejada.\n'
+        :'No inventes ni rediseñes logotipos; si la referencia muestra uno, consérvalo igual.\n')+fidelityContract(classification.category)});
     console.info('[GF-CREATIVE]',JSON.stringify({operation,style:selection.visualStyle||'auto',sourceImage:!!sourceImage,photo:!!photo,aspectRatio,model}));
     const classifier=classification.optimizer;
     const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent', {

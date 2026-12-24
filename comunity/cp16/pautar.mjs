@@ -82,6 +82,16 @@ export async function refreshPautaMedia(s,p,api,alive){
   if(!media(s,p))p.mediaId='';
   return true;
 }
+// The real size of the file decides where it fits; the file is never changed to fit a network.
+export function formatInfo(width,height,type){
+ if(!width||!height)return '';
+ const near=ratio=>Math.abs(width/height/ratio-1)<=.01,video=type==='video';
+ const use=near(4/5)?(video?'sin destino definido para un video 4:5':'Feed y carrusel de Facebook e Instagram')
+  :near(9/16)?(video?'Historias, Reels, TikTok y YouTube Shorts (según duración y permisos)':'Historias de Facebook e Instagram')
+  :near(16/9)?(video?'YouTube y video horizontal (según duración y permisos)':'sin destino definido para una imagen horizontal')
+  :'sin destino definido en la tabla de formatos';
+ return 'Medida real: '+width+' × '+height+' · '+use;
+}
 function content(s,p) {
   const item=media(s,p);
   const preview=item && /^(?:\/api\/comunity\/|data:(?:image\/(?:png|jpeg|webp)|video\/(?:mp4|webm|quicktime));base64,)/.test(item.url);
@@ -92,6 +102,7 @@ function content(s,p) {
     ${preview ? (item.type==='video'
     ? `<video preload="metadata" playsinline controls src="${esc(item.url)}"></video>`
     : `<img src="${esc(item.url)}" alt="">`) : ''}
+    ${preview?'<small data-format-info role="status"></small>':''}
     ${choice('mediaId','Contenido de Galería',option('',s.items?.length?'Selecciona una pieza':'Sin piezas guardadas',p.mediaId)+
       (s.items||[]).map(v=>option(v.id,v.name,p.mediaId)).join(''))}</div>`;
 }
@@ -444,6 +455,12 @@ export function pautar(s) {
 }
 export function bindPautar(root,s,ctx) {
   const el = root.querySelector('.pa');
+  const info=el?.querySelector?.('[data-format-info]'),shown=info&&el.querySelector('.pa-piece :is(img,video)');
+  if(shown){
+   const video=shown.tagName==='VIDEO';
+   const measure=()=>{info.textContent=formatInfo(video?shown.videoWidth:shown.naturalWidth,video?shown.videoHeight:shown.naturalHeight,video?'video':'image')};
+   shown.addEventListener(video?'loadedmetadata':'load',measure);measure();
+  }
   if (!el) return;
   const p = s.pauta;
   const business=s.active, tenant=s.tenant;

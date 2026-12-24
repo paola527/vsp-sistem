@@ -90,7 +90,7 @@ async function generateWithPlan(store,geminiRouter,input,photo){
   let image;
   try{
    const {sourceImage,kit}=lookup.data;
-   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage:input.regenerate||input.mode==='style_transform'?undefined:sourceImage,photo,mode:input.mode});
+   image=await geminiRouter.generateFlyerImage({idea,aspectRatio,sourceImage:input.regenerate||input.mode==='style_transform'?undefined:sourceImage,photo,mode:input.mode,hasLogo:!!kit?.logo});
    image=await stamp(image,kit?.logo);
    await require('./flyer-media').verifyImage(image);
   }catch(e){

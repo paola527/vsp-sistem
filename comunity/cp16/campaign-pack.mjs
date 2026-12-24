@@ -548,6 +548,18 @@ async function adapt(item,slot){
   return item;
  }
  const img=new Image();img.src=item.url;await img.decode();
+ if(slot==='card1'){
+  // Carousel slides are never scaled, cropped or padded: the design must already be 4:5.
+  if(Math.abs(img.width/img.height/.8-1)>.01)
+   throw Error((item.name||'La imagen')+' mide '+img.width+' × '+img.height+'. El carrusel usa 4:5 (1080 × 1350) y no se modifica tu diseño.');
+  if(item.url.startsWith('data:image/jpeg;'))return item;
+  // PNG or WebP: same pixel size, only the file type changes. The original stays in Gallery.
+  const same=document.createElement('canvas');same.width=img.width;same.height=img.height;
+  const pen=same.getContext('2d');pen.fillStyle='#fff';pen.fillRect(0,0,img.width,img.height);pen.drawImage(img,0,0);
+  const url=same.toDataURL('image/jpeg',.95);
+  same.width=same.height=0;
+  return {url,name:'Carrusel · '+img.width+' × '+img.height,type:'image',pending:true,sourceId:item.id};
+ }
  if(img.width===w&&img.height===h&&item.url.startsWith('data:image/jpeg;'))return item;
  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
  const ctx=canvas.getContext('2d'),scale=Math.min(w/img.width,h/img.height);
