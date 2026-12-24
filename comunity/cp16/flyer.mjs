@@ -37,6 +37,12 @@ export function balance(quota,revisions=0){
 export function confirmRevision(){
  return confirm('Si continúas, perderás el diseño actual que no hayas guardado. ¿Deseas continuar?');
 }
+// Saves one copy per official size next to the original. No generation and no credits.
+export async function makeSizeCopies(api,url,name){
+ const {copies}=await api.sizes(url,String(name||'Flyer').slice(0,140));
+ for(const copy of copies)await api.upload({url:copy.url,requestId:copy.requestId},copy.name);
+ return copies.length;
+}
 export function studioClient(tenant,brandId,business){
  const prefix='/api/comunity/tenants/'+encodeURIComponent(tenant)+'/'+(business?'cp16/':'')+'creative/';
  const query='?brandId='+encodeURIComponent(brandId);
@@ -95,6 +101,7 @@ export function studioClient(tenant,brandId,business){
   fruitStatus:id=>send('frutanovelas/'+encodeURIComponent(id)),
   gallery:()=>send('gallery'),
   source:id=>send('gallery/'+encodeURIComponent(id)),
+  sizes:(url,name)=>send('sizes',{url,name}),
   upload:(item,name)=>send('gallery',{requestId:item.requestId??=crypto.randomUUID(),url:item.url,name})
  };
 }

@@ -70,6 +70,13 @@ function mountFlyers({app,base,authenticate,access,cp16,creative,stageFail,hasBr
  const gallery=cp16.route+'/creative/gallery';
  app.get(gallery,...cp16.guard,guard,(req,res)=>forward(req,res,'cp16_gallery'));
  app.get(gallery+'/:mediaId',...cp16.guard,guard,(req,res)=>forward(req,res,'cp16_source',{mediaId:req.params.mediaId}));
+ app.post(cp16.route+'/creative/sizes',...cp16.guard,guard,async(req,res)=>{
+  const {name,url}=req.body||{};
+  if(typeof name!=='string'||!name.trim()||name.length>140||typeof url!=='string'||url.length>14000000||
+     !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(url))return stageFail(res,400,'creative','INVALID_MEDIA');
+  try{return send(res,{ok:true,copies:await require('./media-sizes').sizeCopies(url,name)})}
+  catch{return stageFail(res,400,'creative','MEDIA_FORMAT_INVALID')}
+ });
  app.post(gallery,...cp16.guard,guard,(req,res)=>{
   const {name,url,requestId}=req.body||{};
   if(!uuid.test(requestId)||typeof name!=='string'||!name.trim()||name.length>140||

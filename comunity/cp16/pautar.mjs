@@ -1,5 +1,5 @@
 import {esc,icon,btn,networks,labels} from './ui.mjs';
-import {studioClient} from './flyer.mjs';
+import {studioClient,makeSizeCopies} from './flyer.mjs';
 import {request} from './session.mjs';
 
 const views = [
@@ -98,8 +98,8 @@ export function platformFit(platform,file,mode='post'){
   if(mode==='story')return vertical?'':'las Historias requieren 9:16';
   if(video)return feedVideo||platform==='facebook'&&near(16/9)?'':'requiere video 4:5 o 9:16';
   if(vertical)return 'una imagen 9:16 se publica como Historia, no en el Feed';
-  // Instagram publishing has a hard 4:5 limit; Facebook photos tolerate the small Gemini difference.
-  const min=platform==='instagram'?.8*.995:.8*.97;
+  // A Gemini-sized image is slightly under 4:5; the server sends Instagram a 4:5 copy of it.
+  const min=.8*.97;
   return ratio>=min&&ratio<=1.91*1.01?'':platform==='instagram'?'exige entre 4:5 y 1.91:1; esta imagen mide '+width+' × '+height:'el Feed admite desde 4:5 hasta 1.91:1';
  }
  return '';
@@ -117,7 +117,7 @@ export function platformSummary(file,mode='post',connected=[]){
  for(const platform of ['facebook','instagram','tiktok','youtube','telegram','whatsapp']){
   const reason=platformFit(platform,file,mode),name=labels[platform]||platform;
   if(reason)rejects.push(name+' ('+reason+')');
-  else fits.push(name+(connected.includes(platform)?'':' (sin conectar)'));
+  else fits.push(name+(platform==='instagram'&&file.kind!=='video'&&file.width/file.height<.8*.995?' (con copia 4:5)':'')+(connected.includes(platform)?'':' (sin conectar)'));
  }
  return {fits:'Plataformas para este tamaño: '+(fits.join(', ')||'ninguna en esta modalidad')+'.',
   rejects:rejects.length?'No compatible: '+rejects.join('; ')+'.':''};
@@ -133,6 +133,7 @@ function content(s,p) {
     ? `<video preload="metadata" playsinline controls src="${esc(item.url)}"></video>`
     : `<img src="${esc(item.url)}" alt="">`) : ''}
     ${preview?'<small data-format-info role="status"></small><strong data-fit-platforms role="status"></strong><small data-fit-reasons role="status"></small>':''}
+    ${preview&&item.type!=='video'&&item.url.startsWith('data:')?`<button type="button" data-action="pa-sizes" ${p.sizing?'disabled':''}>${p.sizing?'Creando copias…':'Crear copias por medida (sin costo)'}</button>`:''}
     ${choice('mediaId','Contenido de Galería',option('',s.items?.length?'Selecciona una pieza':'Sin piezas guardadas',p.mediaId)+
       (s.items||[]).map(v=>option(v.id,v.name,p.mediaId)).join(''))}</div>`;
 }
@@ -515,11 +516,18 @@ export function bindPautar(root,s,ctx) {
   if (!el) return;
   const p = s.pauta;
   const business=s.active, tenant=s.tenant;
-  let saveSchedule, cancelSchedule, checkImmediate, sendImmediate, authorizePublication, preview;
+  let saveSchedule, cancelSchedule, checkImmediate, sendImmediate, authorizePublication, preview, makeCopies;
   if(business?.brandId&&tenant?.id){
     const api=studioClient(String(tenant.id),String(business.brandId),business.key);
     const alive=()=>ctx.sameSession()&&s.pauta===p&&s.active?.key===business.key&&String(s.active?.brandId)===String(business.brandId);
     const redraw=()=>{if(alive()&&ctx.live())ctx.render()};
+    makeCopies=async()=>{
+     const item=media(s,p);if(!item?.url||p.sizing)return;
+     p.sizing=true;redraw();
+     try{await makeSizeCopies(api,item.url,item.name);if(alive()){p.galleryState=null;ctx.notice('Copias por medida guardadas en Galería.')}}
+     catch(e){if(alive())ctx.notice(e.message)}
+     finally{p.sizing=false;redraw()}
+    };
     preview=async(row=null,mode=null)=>{
       const id=String((row||p).mediaId||'');
       if(!id)return ctx.notice('Selecciona contenido de la galería.');
@@ -674,6 +682,7 @@ export function bindPautar(root,s,ctx) {
     if(button.dataset.previewRow){const row=p.publicationRows?.find(r=>r.id===button.dataset.previewRow);if(row)void preview?.(row);return;}
     if(action==='pa-meta-permission'){void authorizePublication?.();return;}
     if(action==='pa-meta-permission-ig'){void authorizePublication?.('instagram',button.dataset.account);return;}
+    if(action==='pa-sizes'){void makeCopies?.();return;}
     if(action==='pa-send-immediate'){void sendImmediate?.();return;}
     if(action==='pa-check-immediate'){void checkImmediate?.();return;}
     if(action==='pa-save-schedule'){void saveSchedule?.();return;}

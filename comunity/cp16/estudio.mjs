@@ -1,6 +1,6 @@
 import {singleBrand,flyerPresets,visualStyles,splitStyledIdea,styledIdea} from './design.mjs';
 import {request} from './session.mjs';
-import {studioClient,balance,confirmRevision,pollVideo,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice} from './flyer.mjs';
+import {studioClient,balance,confirmRevision,pollVideo,formatFor,toolsRow,kitFields,bindDesign,shareImage,stopVoice,makeSizeCopies} from './flyer.mjs';
 import { esc, icon, networks, logo, labels } from './ui.mjs';
 
 const formats = 'image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime';
@@ -747,9 +747,14 @@ export function bindEstudio(root,s,ctx) {
             s.item=null;
             return;
           }
+          let note='Guardado en galería.';
+          if(!s.guest&&/^data:image\//.test(item.url||'')){
+            try{await makeSizeCopies(api,item.url,d.name.trim()||item.name);note='Guardado en galería con sus copias por medida.'}
+            catch{note='Flyer guardado. Las copias por medida no se crearon; hazlo en Pautar.'}
+          }
           if(!current())return;
           Object.assign(d,{preview:null,prompt:'',editingPrompt:false,galleryLoaded:false,photo:undefined,ratio:'',more:false,name:''});
-          s.item=null;ctx.notice('Guardado en galería.');d.busy='';ctx.go('gallery');
+          s.item=null;ctx.notice(note);d.busy='';ctx.go('gallery');
         });
       }
       ctx.render();

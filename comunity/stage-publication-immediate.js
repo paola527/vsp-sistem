@@ -15,11 +15,14 @@ async function prepareInstagramMedia(item,env=process.env){
  // Reuse the existing encrypted, expiring media delivery; never persist a public gallery original.
  if(env.VSP_INSTAGRAM_PUBLIC_MEDIA_PREFIX!==stageMediaPrefix)throw code('INSTAGRAM_MEDIA_NOT_VERIFIED');
  try{
-  const input=image(item);
+  let input=image(item);
   const sharp=require('sharp');
-  const img=sharp(input.bytes,{limitInputPixels:16000000,failOn:'error'});
-  const m=await img.metadata();
+  const open=bytes=>sharp(bytes,{limitInputPixels:16000000,failOn:'error'});
+  let img=open(input.bytes);
+  let m=await img.metadata();
   if(!['png','jpeg','webp'].includes(m.format)||(m.pages||1)!==1)throw Error('format');
+  const fitted=await require('./media-sizes').instagramSource(item,m.width,m.height);
+  if(fitted!==item){input=image(fitted);img=open(input.bytes);m=await img.metadata()}
   for(const quality of [85,70,55,40]){
    const {data,info}=await img.clone().rotate().flatten({background:'#ffffff'}).resize({width:1440,height:1800,fit:'inside',withoutEnlargement:true}).jpeg({quality}).toBuffer({resolveWithObject:true});
    if(info.width<320||info.width/info.height<0.8||info.width/info.height>1.91)throw Error('dimensions');

@@ -27,11 +27,13 @@ test('medidas que entrega Gemini y lista de plataformas afines',async()=>{
  assert.match(formatInfo(768,1344),/formato 9:16/);
  assert.match(formatInfo(1344,768),/formato 16:9/);
  assert.equal(platformFit('facebook',file(896,1152)),'');
- assert.match(platformFit('instagram',file(896,1152)),/896 × 1152/);
+ assert.equal(platformFit('instagram',file(896,1152)),'');
+ assert.match(platformFit('instagram',file(850,1152)),/850 × 1152/);
  assert.equal(platformFit('tiktok',file(768,1344)),'');
  const r=platformSummary(file(896,1152),'post',['youtube']);
  assert.match(r.fits,/Facebook \(sin conectar\).*Telegram.*WhatsApp/);
- assert.match(r.rejects,/Instagram.*TikTok.*YouTube/);
+ assert.match(r.fits,/Instagram \(con copia 4:5\)/);
+ assert.match(r.rejects,/TikTok.*YouTube/);
 });
 test('instrucciones de Gemini: fidelidad y estilos distintos (MC01/MC03/MC05/IM04)',()=>{
  const src=fs.readFileSync(path.join(__dirname,'..','vsp-gemini-agent-stage.js'),'utf8');
