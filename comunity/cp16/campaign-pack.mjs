@@ -550,7 +550,7 @@ async function adapt(item,slot){
  const img=new Image();img.src=item.url;await img.decode();
  if(slot==='card1'){
   // Carousel slides are never scaled, cropped or padded: the design must already be 4:5.
-  if(Math.abs(img.width/img.height/.8-1)>.01)
+  if(Math.abs(img.width/img.height/.8-1)>.03)
    throw Error((item.name||'La imagen')+' mide '+img.width+' × '+img.height+'. El carrusel usa 4:5 (1080 × 1350) y no se modifica tu diseño.');
   if(item.url.startsWith('data:image/jpeg;'))return item;
   // PNG or WebP: same pixel size, only the file type changes. The original stays in Gallery.

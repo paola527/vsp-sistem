@@ -87,7 +87,7 @@ export async function refreshPautaMedia(s,p,api,alive){
 export function platformFit(platform,file,mode='post'){
  const {width,height,kind}=file||{};
  if(!width||!height)return '';
- const ratio=width/height,near=r=>Math.abs(ratio/r-1)<=.01,video=kind==='video';
+ const ratio=width/height,near=r=>Math.abs(ratio/r-1)<=.03,video=kind==='video';
  const vertical=near(9/16),feedVideo=near(4/5)||vertical;
  if(['whatsapp','telegram'].includes(platform))return '';
  if(!video&&['reel','video'].includes(mode))return 'este formato requiere un video';
@@ -98,18 +98,29 @@ export function platformFit(platform,file,mode='post'){
   if(mode==='story')return vertical?'':'las Historias requieren 9:16';
   if(video)return feedVideo||platform==='facebook'&&near(16/9)?'':'requiere video 4:5 o 9:16';
   if(vertical)return 'una imagen 9:16 se publica como Historia, no en el Feed';
-  return ratio>=.8*.99&&ratio<=1.91*1.01?'':'el Feed admite desde 4:5 hasta 1.91:1';
+  // Instagram publishing has a hard 4:5 limit; Facebook photos tolerate the small Gemini difference.
+  const min=platform==='instagram'?.8*.995:.8*.97;
+  return ratio>=min&&ratio<=1.91*1.01?'':platform==='instagram'?'exige entre 4:5 y 1.91:1; esta imagen mide '+width+' × '+height:'el Feed admite desde 4:5 hasta 1.91:1';
  }
  return '';
 }
-export function formatInfo(width,height,type){
+export function formatInfo(width,height){
  if(!width||!height)return '';
- const near=ratio=>Math.abs(width/height/ratio-1)<=.01,video=type==='video';
- const use=near(4/5)?(video?'Video de Feed de Facebook e Instagram':'Feed y carrusel de Facebook e Instagram')
-  :near(9/16)?(video?'Historias, Reels, TikTok y YouTube Shorts (según duración y permisos)':'Historias de Facebook e Instagram')
-  :near(16/9)?(video?'YouTube y video horizontal (según duración y permisos)':'sin destino definido para una imagen horizontal')
-  :'sin destino definido en la tabla de formatos';
- return 'Medida real: '+width+' × '+height+' · '+use;
+ const near=ratio=>Math.abs(width/height/ratio-1)<=.03;
+ const shape=near(4/5)?'formato 4:5':near(9/16)?'formato 9:16':near(16/9)?'formato 16:9':near(1)?'formato cuadrado':'otro formato';
+ return 'Medida real: '+width+' × '+height+' · '+shape;
+}
+// Every network that takes this file, whether or not this business has connected it.
+export function platformSummary(file,mode='post',connected=[]){
+ if(!file?.width||!file?.height)return {fits:'',rejects:''};
+ const fits=[],rejects=[];
+ for(const platform of ['facebook','instagram','tiktok','youtube','telegram','whatsapp']){
+  const reason=platformFit(platform,file,mode),name=labels[platform]||platform;
+  if(reason)rejects.push(name+' ('+reason+')');
+  else fits.push(name+(connected.includes(platform)?'':' (sin conectar)'));
+ }
+ return {fits:'Plataformas para este tamaño: '+(fits.join(', ')||'ninguna en esta modalidad')+'.',
+  rejects:rejects.length?'No compatible: '+rejects.join('; ')+'.':''};
 }
 function content(s,p) {
   const item=media(s,p);
@@ -121,7 +132,7 @@ function content(s,p) {
     ${preview ? (item.type==='video'
     ? `<video preload="metadata" playsinline controls src="${esc(item.url)}"></video>`
     : `<img src="${esc(item.url)}" alt="">`) : ''}
-    ${preview?'<small data-format-info role="status"></small><small data-fit-reasons role="status"></small>':''}
+    ${preview?'<small data-format-info role="status"></small><strong data-fit-platforms role="status"></strong><small data-fit-reasons role="status"></small>':''}
     ${choice('mediaId','Contenido de Galería',option('',s.items?.length?'Selecciona una pieza':'Sin piezas guardadas',p.mediaId)+
       (s.items||[]).map(v=>option(v.id,v.name,p.mediaId)).join(''))}</div>`;
 }
@@ -473,20 +484,21 @@ export function pautar(s) {
   return `<section class="pa stack" aria-label="Pautar">${p.view==='schedule'&&p.campaignCalendar?'<details open><summary>Calendario de campaña</summary><p>'+esc(p.campaignCalendar)+'</p></details>':''}${grid(views,p.view,'view')}${body}</section>`;
 }
 // Offer only the destinations that accept this file; a hidden one can never stay selected.
-function fitTargets(el,p,file){
- const reasons=new Map();
+function fitTargets(el,p,file,connected){
  for(const box of el.querySelectorAll('[data-ptarget]')){
-  const platform=box.dataset.ptarget.split(':')[0],reason=platformFit(platform,file,p.type);
+  const reason=platformFit(box.dataset.ptarget.split(':')[0],file,p.type);
   const row=box.closest('label');row.hidden=!!reason;row.style.display=reason?'none':'';
   if(!reason)continue;
-  reasons.set(platform,reason);box.checked=false;
+  box.checked=false;
   if(p.targets.includes(box.dataset.ptarget)){
    p.targets=p.targets.filter(key=>key!==box.dataset.ptarget);p.immediateResult=null;p.immediateSignature=null;
    const send=el.querySelector('[data-action="pa-send-immediate"]');if(send)send.disabled=true;
   }
  }
- const note=el.querySelector('[data-fit-reasons]');
- if(note)note.textContent=reasons.size?'No compatible: '+[...reasons].map(([n,r])=>(labels[n]||n)+' ('+r+')').join('; ')+'.':'';
+ const summary=platformSummary(file,p.type,connected);
+ const list=el.querySelector('[data-fit-platforms]'),note=el.querySelector('[data-fit-reasons]');
+ if(list)list.textContent=summary.fits;
+ if(note)note.textContent=summary.rejects;
 }
 export function bindPautar(root,s,ctx) {
   const el = root.querySelector('.pa');
@@ -495,8 +507,8 @@ export function bindPautar(root,s,ctx) {
    const video=shown.tagName==='VIDEO';
    const measure=()=>{
     const file={width:video?shown.videoWidth:shown.naturalWidth,height:video?shown.videoHeight:shown.naturalHeight,kind:video?'video':'image'};
-    info.textContent=formatInfo(file.width,file.height,file.kind);
-    fitTargets(el,s.pauta,file);
+    info.textContent=formatInfo(file.width,file.height);
+    fitTargets(el,s.pauta,file,destinations(s).map(a=>a.platform));
    };
    shown.addEventListener(video?'loadedmetadata':'load',measure);measure();
   }
