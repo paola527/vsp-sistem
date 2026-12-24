@@ -564,7 +564,8 @@ function openReview(box,s,c,current,request,count){
  const styleIndex=i=>media[i]?(media[i].id?flyerPresets.findIndex((_,j)=>String(pack.pieces['card'+(j+1)]?.id)===String(media[i].id)):-1):i;
  const styleLabel=i=>!tab&&flyerPresets[c.v2?styleIndex(i):i];
  const caption=()=>slot()!=='animated'&&!(c.v2&&['facebook','instagram'].includes(platform())&&stories.some(([k])=>slot()===k));
- let tab=0,index=0,media=[],text='',dirty=false,busy=false,notice='',gallery=null,position=0;
+ let tab=0,index=0,media=[],text='',dirty=false,busy=false,notice='',gallery=null,position=0,picked=null;
+ const minSlides=()=>!tab||c.v2?6:5;
  const live=()=>current()&&dialog.isConnected&&dialog.open;
  const available=(net,k)=>selection(c,net==='styles'?'facebook':net,k).media.some(m=>m?.url);
  const firstFormat=net=>Math.max(0,options[net].findIndex(([k])=>available(net,k)));
@@ -591,6 +592,13 @@ function openReview(box,s,c,current,request,count){
   dialog.close();groupPanel(box,s,c,current);
   box.querySelector('[data-group]').scrollIntoView({block:'start'});
  }
+ const useLabel=()=>'Usar '+picked.length+' seleccionadas ('+minSlides()+' a 8)';
+ const choices=()=>{
+  if(!picked)return gallery.map((m,i)=>'<button type="button" data-op="pick" data-i="'+i+'">'+esc(m.name||m.type)+' · '+esc(m.id)+'</button>').join('')||'<p>Sin archivos compatibles.</p>';
+  return '<small>Toca de '+minSlides()+' a 8 imágenes en el orden de las láminas. Reemplazan el carrusel actual.</small>'+
+   gallery.map(m=>{const n=picked.indexOf(String(m.id));return '<button type="button" data-op="toggle" data-id="'+esc(m.id)+'" aria-pressed="'+(n>=0)+'">'+(n>=0?(n+1)+'. ':'')+esc(m.name||m.type)+' · '+esc(m.id)+'</button>'}).join('')+
+   '<button type="button" data-op="apply" '+(picked.length<minSlides()?'disabled':'')+'>'+useLabel()+'</button>';
+ };
  function paint(){
   if(!live())return;
   const net=network(),card=slot()==='card1';
@@ -628,7 +636,8 @@ function openReview(box,s,c,current,request,count){
     ${!tab&&c.v2&&c.regenerateStyle&&styleLabel(i)&&canProduce(pack.job,cards20[styleIndex(i)])?'<button type="button" data-op="regenerate" data-i="'+i+'">Regenerar estilo</button>':''}
     ${card&&media.length>(c.v2?6:5)&&media[i]?'<button type="button" data-op="remove" data-i="'+i+'">Quitar</button>':''}</section>`).join('')}</div>
     ${card&&media.length<8&&files.length===media.length?'<button type="button" data-op="gallery" data-i="'+media.length+'">Agregar foto</button>':''}
-    ${gallery?'<section data-choices><b>Galería del negocio</b><button type="button" data-op="back">Volver</button>'+ (gallery.map((m,i)=>'<button type="button" data-op="pick" data-i="'+i+'">'+esc(m.name||m.type)+' · '+esc(m.id)+'</button>').join('')||'<p>Sin archivos compatibles.</p>')+'</section>':''}
+    ${gallery?'<section data-choices><b>Galería del negocio</b><button type="button" data-op="back">Volver</button>'+choices()+'</section>':''}
+    ${card&&!gallery?'<button type="button" data-op="gallery-multi">Elegir varias en Galería</button>':''}
     ${tab&&caption()?'<label>Editar texto<textarea rows="4" maxlength="'+(net==='telegram'?1024:2200)+'">'+esc(text)+'</textarea></label>':''}
     <p role="status">${esc(busy?'Procesando…':notice)}</p>
     ${fallback?'<div class="vp-proof" data-short><b>Clip disponible · 5 s sin voz</b></div>':''}
@@ -707,10 +716,37 @@ function openReview(box,s,c,current,request,count){
    [media[i],media[j]]=[media[j],media[i]];dirty=true;gallery=null;notice='Orden sin guardar';paint();return;
   }
   if(op==='remove'&&media.length>(c.v2?6:5)){media.splice(i,1);dirty=true;notice='Cambios sin guardar';gallery=null;paint();return}
+  if(op==='toggle'){
+   if(!picked)return;
+   const id=b.dataset.id,at=picked.indexOf(id);
+   if(at>=0)picked.splice(at,1);else if(picked.length<8)picked.push(id);
+   dialog.querySelectorAll('[data-op=toggle]').forEach(el=>{
+    const n=picked.indexOf(el.dataset.id);
+    el.setAttribute('aria-pressed',n>=0);
+    el.textContent=(n>=0?(n+1)+'. ':'')+el.textContent.replace(/^\d\. /,'');
+   });
+   const apply=dialog.querySelector('[data-op=apply]');
+   apply.disabled=picked.length<minSlides();apply.textContent=useLabel();
+   return;
+  }
   busy=true;notice='';paint();
   try{
-   if(op==='gallery'){
-    position=i;gallery=(await c.api.gallery()).items.filter(x=>x.type===(videoSlots.includes(slot())?'video':'image'));
+   if(op==='gallery-multi'){
+    const items=(await c.api.gallery()).items.filter(x=>x.type==='image');
+    picked=[];gallery=items;
+   }else if(op==='apply'){
+    if(!picked||picked.length<minSlides()||picked.length>8)throw Error('Elige de '+minSlides()+' a 8 imágenes.');
+    // All or nothing: the current slides stay until every chosen image is ready.
+    const next=[];
+    for(const id of picked){
+     const {item}=await c.api.source(id);
+     if(!live())return;
+     if(String(item.id)!==id)throw Error('Pieza no disponible');
+     next.push(await adapt(item,'card1'));
+    }
+    media=next;dirty=true;gallery=null;notice='Vista previa · guarda para aplicar.';
+   }else if(op==='gallery'){
+    picked=null;position=i;gallery=(await c.api.gallery()).items.filter(x=>x.type===(videoSlots.includes(slot())?'video':'image'));
    }else if(op==='pick'){
     const id=gallery[i].id,{item}=await c.api.source(id);
     if(!live()||String(item.id)!==String(id))throw Error('Pieza no disponible');
