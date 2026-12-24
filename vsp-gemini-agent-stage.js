@@ -76,21 +76,23 @@ function createGeminiAgentStageRouter({ pool, geminiApiKey }) {
       parts.push({inlineData:{mimeType:match[1],data:match[2]}});
     }
     const styleGuide={
-      'Fotografía hiperrealista':'Fotografía de apariencia real, detalle óptico y texturas físicas.',
-      'Elegante y minimalista':'Composición depurada, espacio negativo y elegancia visual.',
-      'Publicitario moderno':'Diseño comercial contemporáneo, jerarquía visual y alto impacto.',
-      'Ilustración artística':'Lenguaje pictórico o gráfico expresivo, no mera aplicación de un filtro.',
-      'Caricatura':'Ilustración con rasgos exagerados y expresividad gráfica.',
+      'Fotografía hiperrealista':'Fotografía de apariencia real con detalle óptico y texturas físicas. Luz: natural o de estudio con sombras creíbles. Color: fiel al sujeto. Composición: encuadre fotográfico con profundidad de campo. Evita: trazos de dibujo, brillos plásticos y adornos gráficos.',
+      'Elegante y minimalista':'Diseño sereno y depurado. Luz: suave y difusa. Color: pocos tonos neutros o pastel. Composición: mucho espacio negativo, un solo punto focal y tipografía fina. Evita: efectos, sellos, bandas de color y fondos recargados.',
+      'Publicitario moderno':'Diseño comercial contemporáneo de alto impacto. Luz: contrastada y brillante. Color: saturado, en bloques y alto contraste. Composición: diagonales, formas geométricas y titulares grandes y gruesos. Evita: tonos apagados y composición centrada y pasiva.',
+      'Ilustración artística':'Lenguaje pictórico expresivo, no un filtro sobre una foto. Luz: interpretada con manchas y capas. Color: paleta de autor armonizada. Composición: pinceladas o trazos visibles y textura de papel o lienzo. Evita: acabado fotográfico.',
+      'Caricatura':'Dibujo animado con rasgos exagerados. Luz: sombreado plano de dos o tres tonos. Color: vivo y uniforme. Composición: contornos gruesos y gestos amplios. Evita: realismo fotográfico y degradados complejos.',
       'Lifestyle cinematográfico':'Fotografía comercial con narrativa visual, profundidad e iluminación cinematográfica.',
       'Lifestyle natural HD':'Commercial Lifestyle Photography: escena auténtica, luz natural y detalle fotográfico.',
-      'Publicidad Vintage Retro':'Cartel publicitario retro con lenguaje gráfico y tipografía de época.',
-      'Publicidad minimalista premium':'Minimalist Commercial Design: sofisticación, claridad, producto protagonista y composición depurada.'
+      'Publicidad Vintage Retro':'Cartel publicitario impreso de época. Luz: plana con sombras de serigrafía. Color: crema, rojo, mostaza y verde apagados. Composición: tipografía retro, marcos y textura de papel envejecido. Evita: acabados digitales brillantes.',
+      'Publicidad minimalista premium':'Minimalist Commercial Design de lujo. Luz: de estudio, dirigida, con reflejos controlados. Color: fondo profundo o marfil con un solo acento metálico. Composición: producto protagonista grande, sombra de contacto y tipografía espaciada. Evita: tonos pastel, adornos y más de un bloque de texto de apoyo.'
     };
     const operation=mode==='style_transform'?'style_transform':sourceImage?'content_edit':mode==='fresh_regeneration'?'fresh_regeneration':'create';
     const direction=operation==='style_transform'?'Crea un diseño totalmente nuevo en el estilo elegido. Mantén la información comercial vigente de la idea, no la estética anterior.':sourceImage?'Ejecuta las indicaciones actuales del usuario con prioridad sobre la imagen anterior; conserva solamente lo que corresponda a la edición.':'Desarrolla creativamente la idea como diseño publicitario profesional. Crea una composición nueva e independiente.';
     const classification=await classifySubject(originalIdea);
     parts.push({text:direction+'\nIdea: '+originalIdea+'\n'+(selection.visualStyle?'Estilo: '+selection.visualStyle+'\nDirección visual: '+styleGuide[selection.visualStyle]+'\n':'')+
       'Proporción: '+aspectRatio+'. No añadas textos no solicitados.\n'+
+      (sourceImage||photo?'El producto de la foto de referencia es el real: conserva su forma, colores, proporciones, empaque y etiqueta; no lo sustituyas ni lo deformes.\n':'')+
+      'Escribe los textos en español con ortografía y acentos correctos, salvo que la idea pida otro idioma o escriba un nombre de otra forma. Cuando haya textos, ordénalos: producto, precio y marca.\n'+
       'Copia precios, cantidades y textos de la idea exactamente como están; no los redondees, cambies ni inventes. Si la idea trae textos, hazlos legibles, con buen contraste y jerarquía; destaca el precio y la llamada a la acción solo cuando vengan en la idea.\n'+
       (hasLogo?'No dibujes ni recrees ningún logotipo, tampoco el que aparezca en la referencia: el logotipo original se coloca después en la esquina inferior derecha, así que déjala despejada.\n'
         :'No inventes ni rediseñes logotipos; si la referencia muestra uno, consérvalo igual.\n')+fidelityContract(classification.category)});

@@ -83,10 +83,29 @@ export async function refreshPautaMedia(s,p,api,alive){
   return true;
 }
 // The real size of the file decides where it fits; the file is never changed to fit a network.
+// Returns '' when the platform accepts the file in that mode, otherwise the reason it does not.
+export function platformFit(platform,file,mode='post'){
+ const {width,height,kind}=file||{};
+ if(!width||!height)return '';
+ const ratio=width/height,near=r=>Math.abs(ratio/r-1)<=.01,video=kind==='video';
+ const vertical=near(9/16),feedVideo=near(4/5)||vertical;
+ if(['whatsapp','telegram'].includes(platform))return '';
+ if(!video&&['reel','video'].includes(mode))return 'este formato requiere un video';
+ if(mode==='story'&&['tiktok','youtube'].includes(platform))return 'no publica Historias desde aquí';
+ if(platform==='youtube')return !video?'solo acepta video':vertical||near(16/9)?'':'requiere video 9:16 o 16:9';
+ if(platform==='tiktok')return vertical?'':'requiere un archivo 9:16';
+ if(platform==='facebook'||platform==='instagram'){
+  if(mode==='story')return vertical?'':'las Historias requieren 9:16';
+  if(video)return feedVideo||platform==='facebook'&&near(16/9)?'':'requiere video 4:5 o 9:16';
+  if(vertical)return 'una imagen 9:16 se publica como Historia, no en el Feed';
+  return ratio>=.8*.99&&ratio<=1.91*1.01?'':'el Feed admite desde 4:5 hasta 1.91:1';
+ }
+ return '';
+}
 export function formatInfo(width,height,type){
  if(!width||!height)return '';
  const near=ratio=>Math.abs(width/height/ratio-1)<=.01,video=type==='video';
- const use=near(4/5)?(video?'sin destino definido para un video 4:5':'Feed y carrusel de Facebook e Instagram')
+ const use=near(4/5)?(video?'Video de Feed de Facebook e Instagram':'Feed y carrusel de Facebook e Instagram')
   :near(9/16)?(video?'Historias, Reels, TikTok y YouTube Shorts (según duración y permisos)':'Historias de Facebook e Instagram')
   :near(16/9)?(video?'YouTube y video horizontal (según duración y permisos)':'sin destino definido para una imagen horizontal')
   :'sin destino definido en la tabla de formatos';
@@ -102,7 +121,7 @@ function content(s,p) {
     ${preview ? (item.type==='video'
     ? `<video preload="metadata" playsinline controls src="${esc(item.url)}"></video>`
     : `<img src="${esc(item.url)}" alt="">`) : ''}
-    ${preview?'<small data-format-info role="status"></small>':''}
+    ${preview?'<small data-format-info role="status"></small><small data-fit-reasons role="status"></small>':''}
     ${choice('mediaId','Contenido de Galería',option('',s.items?.length?'Selecciona una pieza':'Sin piezas guardadas',p.mediaId)+
       (s.items||[]).map(v=>option(v.id,v.name,p.mediaId)).join(''))}</div>`;
 }
@@ -453,12 +472,32 @@ export function pautar(s) {
   }
   return `<section class="pa stack" aria-label="Pautar">${p.view==='schedule'&&p.campaignCalendar?'<details open><summary>Calendario de campaña</summary><p>'+esc(p.campaignCalendar)+'</p></details>':''}${grid(views,p.view,'view')}${body}</section>`;
 }
+// Offer only the destinations that accept this file; a hidden one can never stay selected.
+function fitTargets(el,p,file){
+ const reasons=new Map();
+ for(const box of el.querySelectorAll('[data-ptarget]')){
+  const platform=box.dataset.ptarget.split(':')[0],reason=platformFit(platform,file,p.type);
+  const row=box.closest('label');row.hidden=!!reason;row.style.display=reason?'none':'';
+  if(!reason)continue;
+  reasons.set(platform,reason);box.checked=false;
+  if(p.targets.includes(box.dataset.ptarget)){
+   p.targets=p.targets.filter(key=>key!==box.dataset.ptarget);p.immediateResult=null;p.immediateSignature=null;
+   const send=el.querySelector('[data-action="pa-send-immediate"]');if(send)send.disabled=true;
+  }
+ }
+ const note=el.querySelector('[data-fit-reasons]');
+ if(note)note.textContent=reasons.size?'No compatible: '+[...reasons].map(([n,r])=>(labels[n]||n)+' ('+r+')').join('; ')+'.':'';
+}
 export function bindPautar(root,s,ctx) {
   const el = root.querySelector('.pa');
   const info=el?.querySelector?.('[data-format-info]'),shown=info&&el.querySelector('.pa-piece :is(img,video)');
   if(shown){
    const video=shown.tagName==='VIDEO';
-   const measure=()=>{info.textContent=formatInfo(video?shown.videoWidth:shown.naturalWidth,video?shown.videoHeight:shown.naturalHeight,video?'video':'image')};
+   const measure=()=>{
+    const file={width:video?shown.videoWidth:shown.naturalWidth,height:video?shown.videoHeight:shown.naturalHeight,kind:video?'video':'image'};
+    info.textContent=formatInfo(file.width,file.height,file.kind);
+    fitTargets(el,s.pauta,file);
+   };
    shown.addEventListener(video?'loadedmetadata':'load',measure);measure();
   }
   if (!el) return;
