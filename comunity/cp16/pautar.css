@@ -40,7 +40,7 @@
 /* PP-15: keep existing colors and controls; constrain native date and gallery on narrow screens. */
 @media (max-width:540px) {
   .pa .pa-piece { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); align-items:center; }
-  .pa .pa-piece > button,.pa .pa-piece > p,.pa .pa-piece > small { grid-column:1/-1; }
+  .pa .pa-piece > button,.pa .pa-piece > p,.pa .pa-piece > small,.pa .pa-piece > strong { grid-column:1/-1; }
   .pa .pa-piece > label { min-width:0; width:100%; }
   .pa .pa-piece > label:only-child { grid-column:1/-1; }
   .pa .pa-piece > img,.pa .pa-piece > video { width:100%; max-width:112px; }
