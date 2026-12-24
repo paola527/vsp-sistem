@@ -6,6 +6,7 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
  import {paint} from './globe.mjs';
  import {estudio,bindEstudio} from './estudio.mjs';
  import {pautar,bindPautar} from './pautar.mjs';
+import {redes,bindRedes} from './redes.mjs';
  import {request,submitAccess} from './session.mjs';
  import {scope,refresh,choose,networkAction,profile} from './connections.mjs';
  const app=document.querySelector('#app'),dialog=document.querySelector('#menu'),toast=document.querySelector('#notice');
@@ -34,13 +35,14 @@ import {wordmark,icon,esc,btn} from './ui.mjs';
    return;
   }
   if(screen==='choose-plan'){app.innerHTML=planView(s,tiers);return;}
-  const view={home:homeView,net:networkView,business:businessView,active:businessView,ads:estudio,gallery:estudio,pautar,agent:agentView}[screen];
-  app.innerHTML=panel(s)+`<div id="work" class="stack">${['home','ads'].includes(screen)?'':'<h2>'+tabs.find(t=>t[0]===screen)[1]+'</h2>'}${view(s)}</div>`;
+  const view={home:homeView,net:networkView,business:businessView,active:businessView,ads:estudio,gallery:estudio,pautar,redes,agent:agentView}[screen];
+  app.innerHTML=panel(s)+`<div id="work" class="stack">${['home','ads'].includes(screen)?'':'<h2>'+screen==='redes'?'Elige tus redes':tabs.find(t=>t[0]===screen)[1]+'</h2>'}${view(s)}</div>`;
   const work=app.querySelector('#work');
   const ctx={go,notice,render,sameSession:()=>s===state,live:()=>s===state&&s.screen===screen};
   if(screen==='ads'||screen==='gallery')bindEstudio(work,s,ctx);
   if(['ads','gallery'].includes(screen)&&s.active?.brandId)mountCampaign(work,s,ctx);
   if(screen==='pautar')bindPautar(work,s,ctx);
+  if(screen==='redes')bindRedes(work,s,ctx);
   if(screen==='agent'&&s.active&&!s.agentLoaded&&!s.agentLoading)void loadAgent(s);
  }
  document.querySelector('#top').innerHTML=wordmark+`<button type="button" id="hamb" aria-label="Menú" aria-haspopup="dialog">${icon('Menu',29)}</button>`;

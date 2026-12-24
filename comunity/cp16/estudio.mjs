@@ -700,12 +700,16 @@ export function bindEstudio(root,s,ctx) {
           if(s.guest||!s.active||!d.preview?.saved||!d.preview?.approved)return;
           const item={...d.preview,id:String(d.preview.id)};
           s.items=[item,...(s.items||[]).filter(x=>String(x.id)!==item.id)];
-          s.item=item;s.intent='publish';return ctx.go('pautar');
+          s.item=item;
+          // Images use the approved per-network screen; video keeps the existing composer.
+          if(item.type!=='video')return ctx.go('redes');
+          s.intent='publish';return ctx.go('pautar');
         }
         case 'schedule': case 'campaign': case 'publish':
           if(s.pauta?.saving||s.pauta?.immediateChecking)return ctx.notice('Espera a que termine el envío o la programación.');
           if(s.pauta?.editId&& !confirm('¿Salir de la edición de la programación para usar esta pieza?'))return;
           if(s.pauta?.editId)s.pauta=null;
+          if(id==='publish'&&s.item&&s.item.type!=='video'&&s.active?.brandId&&!s.campaignTransfer)return ctx.go('redes');
           s.intent=id;return ctx.go('pautar');
         case 'agent': return ctx.go('agent');
         case 'generate': case 'regenerate':{

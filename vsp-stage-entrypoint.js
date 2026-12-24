@@ -66,7 +66,7 @@ function createStageApp() {
   app.get(['/cp-ui-16','/cp-ui-16/:file'],(req,res)=>{
     const file=req.params.file||'index.html';
     if(!['index.html','main.css','estudio.css','pautar.css','montserrat.woff2','OFL.txt',
-         'connections.mjs','design.mjs','design.css','flyer.mjs','session.mjs','ui.mjs','views.mjs','main.mjs','globe.mjs','vectors.mjs','estudio.mjs','pautar.mjs','campaign.mjs','campaign-pack.mjs','campaign.css'].includes(file))
+         'connections.mjs','design.mjs','design.css','flyer.mjs','session.mjs','ui.mjs','views.mjs','main.mjs','globe.mjs','vectors.mjs','estudio.mjs','pautar.mjs','campaign.mjs','campaign-pack.mjs','campaign.css','redes.mjs','redes.css'].includes(file))
       return res.sendStatus(404);
     res.set({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
       'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self' https://7c2372a9-fa43-4713-bfa5-b514c19285ee.sandbox.floot.app https://floot.com"});
