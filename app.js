@@ -5,11 +5,14 @@ const seed = [
   { title: 'Búsqueda de marca', brand: 'Marca 2', network: 'Google Ads', conversions: 0, cost: 3200, income: 12800 },
   { title: 'Lanzamiento de catálogo', brand: 'Marca 1', network: 'Meta Ads', conversions: 0, cost: 2300, income: 6900 }
 ];
-const key = 'vsp-sistem.panel.v1';
+const storageKey = 'vsp-sistem.panel.v1';
+const rates = { MXN: 1, USD: 20, EUR: 22 };
+const pad = n => String(n).padStart(2, '0');
+
 let state = { rows: seed.slice(), currency: 'MXN', brands: brands.slice(), accounts: [] };
 
 try {
-  const saved = JSON.parse(localStorage.getItem(key));
+  const saved = JSON.parse(localStorage.getItem(storageKey));
   if (saved && Array.isArray(saved.rows) && ['MXN', 'USD', 'EUR'].includes(saved.currency)) {
     state = {
       rows: saved.rows,
@@ -19,7 +22,17 @@ try {
     };
   }
 } catch {
-  byId('status').textContent = 'Almacenamiento local restringido.';
+  const statusEl = byId('status');
+  if (statusEl) statusEl.textContent = 'Almacenamiento local restringido.';
+}
+
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+  } catch {
+    const statusEl = byId('status');
+    if (statusEl) statusEl.textContent = 'Los cambios solo estarán disponibles durante esta sesión.';
+  }
 }
 
 function updateBrands() {
@@ -51,7 +64,6 @@ byId('brandForm').onsubmit = event => {
 
 byId('brandForm').elements.brandName.oninput = event => event.target.setCustomValidity('');
 
-const pad = n => String(n).padStart(2, '0');
 function calendarKey(date) {
   return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
 }
@@ -59,9 +71,9 @@ function calendarKey(date) {
 const currentDate = new Date();
 let month = new Date(currentDate.getFullYear(), currentDate.getMonth(), 1);
 
-function selectDate(key) {
-  byId('day').value = key;
-  if (key) month = new Date(key + 'T12:00:00');
+function selectDate(nextKey) {
+  byId('day').value = nextKey;
+  if (nextKey) month = new Date(nextKey + 'T12:00:00');
   month.setDate(1);
   render();
 }
@@ -91,7 +103,7 @@ function drawMonth(rows) {
       marker.textContent = count;
       button.append(marker);
     }
-    button.setAttribute('aria-label', cKey + ' · ' + count + ' campañas');
+    button.setAttribute('aria-label', `${cKey} · ${count} campañas`);
     button.setAttribute('aria-pressed', String(cKey === byId('day').value));
     if (cKey === calendarKey(new Date())) button.setAttribute('aria-current', 'date');
     button.onclick = () => selectDate(cKey);
@@ -113,14 +125,6 @@ byId('today').onclick = () => selectDate(calendarKey(new Date()));
 byId('allDays').onclick = () => selectDate('');
 byId('day').onchange = () => selectDate(byId('day').value);
 
-function save() {
-  try {
-    localStorage.setItem(key, JSON.stringify(state));
-  } catch {
-    byId('status').textContent = 'Los cambios solo estarán disponibles durante esta sesión.';
-  }
-}
-
 function row(title, detail, value) {
   const div = document.createElement('div');
   div.className = 'row';
@@ -136,6 +140,22 @@ function row(title, detail, value) {
   return div;
 }
 
+function showDirectory(brand) {
+  const entries = (state.accounts || []).filter(a => !brand || a.brand === brand);
+  byId('directory').replaceChildren(...entries.map(a => {
+    const item = row(a.alias, `${a.brand} · ${a.provider}`, '');
+    for (const [label, url] of [['Perfil', a.profile], ['Administrador', a.manager]]) {
+      const link = document.createElement('a');
+      link.textContent = label;
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      item.lastChild.append(link, ' ');
+    }
+    return item;
+  }));
+}
+
 function render() {
   const brand = byId('filter').value;
   if (brand) byId('accountBrand').value = brand;
@@ -145,7 +165,7 @@ function render() {
     style: 'currency',
     currency: state.currency,
     currencyDisplay: 'code'
-  }).format(n / ({ MXN: 1, USD: 20, EUR: 22 }[state.currency]));
+  }).format(n / rates[state.currency]);
   const cost = rows.reduce((sum, r) => sum + Number(r.cost || 0), 0);
   byId('currency').value = state.currency;
   byId('spend').textContent = money(cost);
@@ -249,9 +269,6 @@ byId('reset').onclick = () => {
   render();
 };
 
-updateBrands();
-render();
-
 const managers = [
   ['Facebook e Instagram', 'https://adsmanager.facebook.com/'],
   ['Google y YouTube', 'https://ads.google.com/ups/routing?source=206&subid=xs-ip-gemini-adlt'],
@@ -265,23 +282,7 @@ for (const [name, url] of managers) {
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
   link.textContent = name + ' ↗';
-  document.getElementById('channels').append(link);
-}
-
-function showDirectory(brand) {
-  const entries = (state.accounts || []).filter(a => !brand || a.brand === brand);
-  byId('directory').replaceChildren(...entries.map(a => {
-    const item = row(a.alias, a.brand + ' · ' + a.provider, '');
-    for (const [label, url] of [['Perfil', a.profile], ['Administrador', a.manager]]) {
-      const link = document.createElement('a');
-      link.textContent = label;
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      item.lastChild.append(link, ' ');
-    }
-    return item;
-  }));
+  byId('channels').append(link);
 }
 
 byId('adAccount').onsubmit = event => {
@@ -312,10 +313,13 @@ byId('adAccount').onsubmit = event => {
   byId('accountBrand').value = account.brand;
 };
 
-const art = byId('art'), ctx = art.getContext('2d'), brief = byId('brief');
+const art = byId('art');
+const ctx = art.getContext('2d');
+const brief = byId('brief');
 const RENDER_API_BASE = 'https://vsp-sistem.onrender.com';
 let assetUrl = '';
 let generatedImg = null;
+let creativeToken = '';
 
 function invalidate() {
   byId('approve').checked = false;
@@ -355,20 +359,19 @@ function loadImage(src) {
 }
 
 function paint() {
-  ctx.clearRect(0,0,art.width,art.height);
+  ctx.clearRect(0, 0, art.width, art.height);
   if (!generatedImg) return;
-  art.width=generatedImg.naturalWidth;
-  art.height=generatedImg.naturalHeight;
-  ctx.drawImage(generatedImg,0,0);
+  art.width = generatedImg.naturalWidth;
+  art.height = generatedImg.naturalHeight;
+  ctx.drawImage(generatedImg, 0, 0);
 }
 
-let creativeToken = '';
 async function loadCreativeLogin() {
   const status = byId('creative-access');
   try {
     const res = await fetch(new URL('/api/creative-login', RENDER_API_BASE));
     const { clientId } = await res.json();
-    if (!clientId) throw Error();
+    if (!clientId) throw new Error('Missing clientId');
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     await new Promise((resolve, reject) => {
@@ -376,17 +379,19 @@ async function loadCreativeLogin() {
       script.onerror = reject;
       document.head.append(script);
     });
-    google.accounts.id.initialize({ client_id: clientId, callback: result => {
-      creativeToken = result.credential;
-      status.textContent = 'Sesión iniciada.';
-    } });
+    google.accounts.id.initialize({
+      client_id: clientId,
+      callback: result => {
+        creativeToken = result.credential;
+        status.textContent = 'Sesión iniciada.';
+      }
+    });
     google.accounts.id.renderButton(byId('creative-login'), { type: 'standard' });
     status.textContent = 'Inicia sesión con tu cuenta autorizada para generar.';
   } catch {
     status.textContent = 'Acceso de Google no disponible. Revisa la configuración del servidor.';
   }
 }
-loadCreativeLogin();
 
 brief.onsubmit = async event => {
   event.preventDefault();
@@ -398,37 +403,42 @@ brief.onsubmit = async event => {
     return;
   }
   const video = byId('kind').selectedIndex === 1;
-  if (video) { byId('hint').textContent='Seedance temporalmente deshabilitado.'; return; }
+  if (video) {
+    byId('hint').textContent = 'Seedance temporalmente deshabilitado.';
+    return;
+  }
   const controls = [...brief.elements, byId('filter')];
-  controls.forEach(el => el.disabled = true);
+  controls.forEach(el => { el.disabled = true; });
   try {
     byId('hint').textContent = 'Generando imagen con IA…';
     const request = async (path, body) => {
       const res = await fetch(new URL(path, RENDER_API_BASE), {
         method: body ? 'POST' : 'GET',
-        headers: {'Content-Type':'application/json', Authorization: 'Bearer ' + creativeToken},
-        ...(body ? {body:JSON.stringify(body)} : {})
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + creativeToken },
+        ...(body ? { body: JSON.stringify(body) } : {})
       });
-      const data = await res.json().catch(()=>({error:'Servidor HTTP '+res.status}));
-      if (!res.ok || !data.ok) throw Error(data.error || 'Error del motor BytePlus.');
+      const data = await res.json().catch(() => ({ error: 'Servidor HTTP ' + res.status }));
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Error del motor BytePlus.');
       return data;
     };
-    const data = await request('/api/byteplus/flyer', {prompt: promptVal + '\nMarca: ' + (byId('filter').value || 'VSP SISTEM') + '\nCTA: ' + byId('cta').value.trim() + '\nColor: ' + byId('color').value});
+    const data = await request('/api/byteplus/flyer', {
+      prompt: `${promptVal}\nMarca: ${byId('filter').value || 'VSP SISTEM'}\nCTA: ${byId('cta').value.trim()}\nColor: ${byId('color').value}`
+    });
     const imageBlob = dataUrlToBlob(data.imageUrl);
     assetUrl = URL.createObjectURL(imageBlob);
     generatedImg = await loadImage(assetUrl);
-    paint(0);
+    paint();
     art.hidden = false;
     byId('export').href = assetUrl;
     byId('export').removeAttribute('target');
-    byId('export').download = 'anuncio.' + (imageBlob.type==='image/jpeg'?'jpg':imageBlob.type==='image/webp'?'webp':'png');
+    byId('export').download = 'anuncio.' + (imageBlob.type === 'image/jpeg' ? 'jpg' : imageBlob.type === 'image/webp' ? 'webp' : 'png');
     byId('approve').disabled = false;
     byId('hint').textContent = 'Revisa el resultado y marca la casilla para descargarlo.';
   } catch (error) {
     art.hidden = true;
     byId('hint').textContent = error.message;
   } finally {
-    controls.forEach(el => el.disabled = false);
+    controls.forEach(el => { el.disabled = false; });
   }
 };
 
@@ -451,5 +461,9 @@ markSection(location.hash);
 window.addEventListener('hashchange', () => markSection(location.hash));
 byId('copy').addEventListener('input', event => {
   const field = event.target;
-  byId('copy-count').textContent = field.value.length + ' / ' + field.maxLength + ' caracteres';
+  byId('copy-count').textContent = `${field.value.length} / ${field.maxLength} caracteres`;
 });
+
+updateBrands();
+render();
+loadCreativeLogin();
