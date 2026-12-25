@@ -29,6 +29,175 @@ app.use(
     },
   })
 );
+app.use(express.urlencoded({ extended: true }));
+
+// Almacén en memoria para usuarios registrados (correo -> { name, salt, hash })
+// Nota: Para producción permanente en Render, puedes conectarlo después a PostgreSQL o MongoDB.
+const usersStore = new Map();
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return { salt, hash };
+}
+
+function verifyPassword(password, salt, storedHash) {
+  const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(storedHash, 'hex'));
+}
+
+// ==========================================
+// PÁGINA DE INICIO CON REGISTRO Y LOGIN (/)
+// ==========================================
+app.get('/', (req, res) => {
+  res.status(200).send(`
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+      <title>Complete</title>
+      <script src="https://cdn.tailwindcss.com"></script>
+    </head>
+    <body class="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center p-4">
+      <main class="w-full max-w-md space-y-6">
+        <!-- Encabezado minimalista -->
+        <div class="text-center space-y-2">
+          <h1 class="text-4xl font-extrabold tracking-tight text-white">Complete</h1>
+          <p class="text-sm text-slate-400">Un mundo total de tecnología a tu alcance</p>
+        </div>
+
+        <!-- Tarjeta Registro / Login -->
+        <section class="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl">
+          <div class="flex bg-slate-950 p-1 rounded-xl border border-slate-800 mb-5">
+            <button id="tabLogin" onclick="switchTab('login')" class="flex-1 py-2 text-xs font-bold rounded-lg bg-emerald-500 text-slate-950 transition cursor-pointer">
+              Iniciar sesión
+            </button>
+            <button id="tabRegister" onclick="switchTab('register')" class="flex-1 py-2 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition cursor-pointer">
+              Registrarse
+            </button>
+          </div>
+
+          <form id="authForm" onsubmit="handleAuth(event)" class="space-y-4">
+            <div id="nameGroup" class="hidden">
+              <label class="block text-xs font-medium text-slate-300 mb-1">Nombre completo</label>
+              <input id="nameInput" type="text" placeholder="Ej. Eduardo Pérez" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-400" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Correo electrónico</label>
+              <input id="emailInput" type="email" required placeholder="tu@correo.com" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-400" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-300 mb-1">Contraseña</label>
+              <input id="passwordInput" type="password" required minlength="6" placeholder="Mínimo 6 caracteres" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-400" />
+            </div>
+
+            <button id="submitBtn" type="submit" class="w-full py-3 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition cursor-pointer">
+              Entrar a mi cuenta
+            </button>
+          </form>
+
+          <div id="authMessage" class="hidden mt-4 p-3 rounded-xl text-xs font-medium"></div>
+        </section>
+      </main>
+
+      <script>
+        let currentMode = 'login';
+
+        function switchTab(mode) {
+          currentMode = mode;
+          const isLogin = mode === 'login';
+          document.getElementById('tabLogin').className = isLogin
+            ? 'flex-1 py-2 text-xs font-bold rounded-lg bg-emerald-500 text-slate-950 transition cursor-pointer'
+            : 'flex-1 py-2 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition cursor-pointer';
+          document.getElementById('tabRegister').className = !isLogin
+            ? 'flex-1 py-2 text-xs font-bold rounded-lg bg-emerald-500 text-slate-950 transition cursor-pointer'
+            : 'flex-1 py-2 text-xs font-bold rounded-lg text-slate-400 hover:text-white transition cursor-pointer';
+
+          document.getElementById('nameGroup').classList.toggle('hidden', isLogin);
+          document.getElementById('submitBtn').textContent = isLogin ? 'Entrar a mi cuenta' : 'Crear cuenta';
+          document.getElementById('authMessage').classList.add('hidden');
+        }
+
+        async function handleAuth(e) {
+          e.preventDefault();
+          const name = document.getElementById('nameInput').value.trim();
+          const email = document.getElementById('emailInput').value.trim();
+          const password = document.getElementById('passwordInput').value;
+          const msgBox = document.getElementById('authMessage');
+
+          const endpoint = currentMode === 'login' ? '/api/login' : '/api/register';
+          try {
+            const res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name, email, password }),
+            });
+            const data = await res.json();
+            msgBox.classList.remove('hidden');
+            if (res.ok) {
+              msgBox.className = 'mt-4 p-3 rounded-xl text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+              msgBox.textContent = data.message;
+              if (currentMode === 'register') {
+                document.getElementById('authForm').reset();
+              }
+            } else {
+              msgBox.className = 'mt-4 p-3 rounded-xl text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30';
+              msgBox.textContent = data.error || 'Ocurrió un error.';
+            }
+          } catch (err) {
+            msgBox.classList.remove('hidden');
+            msgBox.className = 'mt-4 p-3 rounded-xl text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30';
+            msgBox.textContent = 'Error de conexión con el servidor.';
+          }
+        }
+      </script>
+    </body>
+    </html>
+  `);
+});
+
+// ==========================================
+// ENDPOINTS DE REGISTRO E INICIO DE SESIÓN
+// ==========================================
+app.post('/api/register', (req, res) => {
+  const { name, email, password } = req.body || {};
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+
+  if (!normalizedEmail || !password || String(password).length < 6) {
+    return res.status(400).json({ error: 'Ingresa un correo válido y una contraseña de al menos 6 caracteres.' });
+  }
+  if (usersStore.has(normalizedEmail)) {
+    return res.status(409).json({ error: 'Este correo ya está registrado.' });
+  }
+
+  const { salt, hash } = hashPassword(String(password));
+  usersStore.set(normalizedEmail, {
+    name: String(name || 'Usuario').trim(),
+    salt,
+    hash,
+  });
+
+  console.log('Nuevo usuario registrado:', normalizedEmail);
+  return res.status(201).json({
+    message: `¡Cuenta creada con éxito para ${normalizedEmail}! Ya puedes iniciar sesión.`,
+  });
+});
+
+app.post('/api/login', (req, res) => {
+  const { email, password } = req.body || {};
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  const user = usersStore.get(normalizedEmail);
+
+  if (!user || !password || !verifyPassword(String(password), user.salt, user.hash)) {
+    return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
+  }
+
+  return res.status(200).json({
+    message: `¡Bienvenido de nuevo, ${user.name}! Sesión iniciada correctamente.`,
+  });
+});
 
 // Inicializar cliente de Gemini
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
