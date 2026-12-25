@@ -5,11 +5,19 @@ const path = require('path');
 
 const app = express();
 const { createBotFarmModule } = require('./bot-farm-module');
+
+// Servir archivos estáticos desde la raíz del proyecto (incluye granja-mundial.html)
 app.use(express.static(path.join(__dirname)));
 app.use(createBotFarmModule().router);
+
+app.get('/granja-mundial.html', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'granja-mundial.html'));
+});
+
 app.get('/comunity-bot-farm.html', (_req, res) => {
   res.sendFile(path.join(__dirname, 'comunity-bot-farm.html'));
 });
+
 const PORT = Number(process.env.PORT || 4000);
 
 const META_APP_ID = String(process.env.META_APP_ID || '').trim();
@@ -22,9 +30,12 @@ const ALLOWED_ORIGIN = String(process.env.ALLOWED_ORIGIN || '*').trim();
 const { OAuth2Client } = require('google-auth-library');
 const googleAuth = new OAuth2Client();
 const googleClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-const allowedSubjects = new Set((process.env.VSP_ALLOWED_GOOGLE_SUBS || '').split(',').map(s => s.trim()).filter(Boolean));
-const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
-const imageModel = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+const allowedSubjects = new Set(
+  (process.env.VSP_ALLOWED_GOOGLE_SUBS || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean)
+);
 const STORE_PATH = process.env.VSP_STORE_PATH
   ? path.resolve(process.env.VSP_STORE_PATH)
   : path.join(__dirname, 'vsp-store.json');
@@ -156,14 +167,13 @@ async function publishToFacebookPage({ pageId, pageAccessToken, message, link })
   };
 }
 
-
 // Comunity VSP: opt-in only, preserves legacy routes and production behavior.
 if (process.env.COMUNITY_ENABLED === 'true' && process.env.DATABASE_URL) {
   const { registerComunity } = require('./comunity/module');
   registerComunity(app);
 }
 
-app.get('/health', (req, res) => {
+app.get('/health', (_req, res) => {
   res.json({
     ok: true,
     service: 'vsp-congelada-server',
@@ -447,12 +457,12 @@ app.get('/api/publish/schedule', (req, res) => {
       }
       return true;
     })
-    .map(({ pageAccessToken, ...safeEntry }) => safeEntry);
+    .map(({ pageAccessToken: _ignored, ...safeEntry }) => safeEntry);
 
   return res.json({ ok: true, items });
 });
 
-app.get('/api/creative-login', (req, res) => {
+app.get('/api/creative-login', (_req, res) => {
   res.json({ clientId: googleClientId });
 });
 
@@ -476,7 +486,6 @@ async function authorizeCreative(req, res, next) {
   return next();
 }
 
-
 const byteplusKey = (process.env.BYTEPLUS_API_KEY || '').trim();
 const byteplusBase = 'https://ark.ap-southeast.bytepluses.com/api/v3';
 const byteplusImageModel = process.env.BYTEPLUS_IMAGE_MODEL || 'seedream-5-0-260128';
@@ -484,81 +493,134 @@ const byteplusVideoModel = process.env.BYTEPLUS_VIDEO_MODEL || 'seedance-1-5-pro
 const byteplusEnabled = () => process.env.BYTEPLUS_GENERATION_ENABLED === 'true';
 const creativeJobs = new Map();
 const videoEnabled = () => process.env.BYTEPLUS_VIDEO_ENABLED === 'true';
-function videoGuard(req,res,next) {
-  if (!videoEnabled()) return res.status(503).json({error:'Seedance no habilitado.'});
-  next();
+
+function videoGuard(_req, res, next) {
+  if (!videoEnabled()) return res.status(503).json({ error: 'Seedance no habilitado.' });
+  return next();
 }
+
 function pruneJobs() {
-  for (const [id,job] of creativeJobs) if(job.expires <= Date.now()) creativeJobs.delete(id);
+  for (const [id, job] of creativeJobs) {
+    if (job.expires <= Date.now()) creativeJobs.delete(id);
+  }
 }
 
 async function byteplusRequest(route, body) {
   const response = await fetch(byteplusBase + route, {
     method: body ? 'POST' : 'GET',
     headers: { Authorization: 'Bearer ' + byteplusKey, 'Content-Type': 'application/json' },
-    ...(body ? {body: JSON.stringify(body)} : {}),
+    ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(90000)
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
-    const code = String(detail.error?.code || '').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,120);
-    throw new Error('BytePlus HTTP ' + response.status + (code ? ' — ' + code : '') + (response.status === 404 ? ' — Verifica acceso al modelo en ModelArk.' : ''));
+    const code = String(detail.error?.code || '').replace(/[^a-zA-Z0-9_.-]/g, '').slice(0, 120);
+    throw new Error(
+      'BytePlus HTTP ' +
+        response.status +
+        (code ? ' — ' + code : '') +
+        (response.status === 404 ? ' — Verifica acceso al modelo en ModelArk.' : '')
+    );
   }
   return response.json();
 }
-app.get('/api/byteplus/status', (req,res) => res.json({
-  configured: Boolean(byteplusKey), enabled: byteplusEnabled(),
-  imageModel: byteplusImageModel, videoModel: byteplusVideoModel, videoEnabled: videoEnabled()
-}));
-function byteplusGuard(req,res,next) {
-  if (!byteplusKey || !byteplusEnabled()) return res.status(503).json({error:'Generación BytePlus deshabilitada hasta confirmar presupuesto y cuotas.'});
-  next();
+
+app.get('/api/byteplus/status', (_req, res) =>
+  res.json({
+    configured: Boolean(byteplusKey),
+    enabled: byteplusEnabled(),
+    imageModel: byteplusImageModel,
+    videoModel: byteplusVideoModel,
+    videoEnabled: videoEnabled()
+  })
+);
+
+function byteplusGuard(_req, res, next) {
+  if (!byteplusKey || !byteplusEnabled()) {
+    return res.status(503).json({ error: 'Generación BytePlus deshabilitada hasta confirmar presupuesto y cuotas.' });
+  }
+  return next();
 }
-app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req,res) => {
+
+app.post('/api/byteplus/flyer', authorizeCreative, byteplusGuard, async (req, res) => {
   const prompt = String(req.body?.prompt || '').trim();
-  if (!prompt || prompt.length > 2000) return res.status(400).json({error:'Prompt requerido, máximo 2000 caracteres.'});
+  if (!prompt || prompt.length > 2000) {
+    return res.status(400).json({ error: 'Prompt requerido, máximo 2000 caracteres.' });
+  }
   try {
     const data = await byteplusRequest('/images/generations', {
-      model: byteplusImageModel, prompt: 'Crea una pieza publicitaria visual profesional. El protagonista debe ser una representación gráfica realista y reconocible de la escena, producto o sujeto descrito por el usuario, ocupando la mayor parte de la composición. Usa fotografía comercial, iluminación atractiva, composición equilibrada y contraste. Nunca sustituyas el sujeto por letras ni hagas un cartel compuesto únicamente de texto. La descripción de la escena es una instrucción visual, NO es un título que debas imprimir. Solo incorpora textos publicitarios expresamente solicitados, precios exactos y llamada a la acción si se especifica; no imprimas etiquetas como Marca, CTA o Color. No inventes ofertas, nombres ni logotipos. El color indicado es una preferencia de paleta, no un fondo vacío obligatorio. Instrucciones del usuario:\n' + prompt,
-      size:'2K', response_format:'url', sequential_image_generation:'disabled', stream:false, watermark:false
+      model: byteplusImageModel,
+      prompt:
+        'Crea una pieza publicitaria visual profesional. El protagonista debe ser una representación gráfica realista y reconocible de la escena, producto o sujeto descrito por el usuario, ocupando la mayor parte de la composición. Usa fotografía comercial, iluminación atractiva, composición equilibrada y contraste. Nunca sustituyas el sujeto por letras ni hagas un cartel compuesto únicamente de texto. La descripción de la escena es una instrucción visual, NO es un título que debas imprimir. Solo incorpora textos publicitarios expresamente solicitados, precios exactos y llamada a la acción si se especifica; no imprimas etiquetas como Marca, CTA o Color. No inventes ofertas, nombres ni logotipos. El color indicado es una preferencia de paleta, no un fondo vacío obligatorio. Instrucciones del usuario:\n' +
+        prompt,
+      size: '2K',
+      response_format: 'url',
+      sequential_image_generation: 'disabled',
+      stream: false,
+      watermark: false
     });
     const url = data.data?.[0]?.url;
-    if (!url || !url.startsWith('https://')) throw Error('Sin imagen válida');
-    const img = await fetch(url,{signal:AbortSignal.timeout(30000)});
-    const mime = (img.headers.get('content-type')||'').split(';')[0];
-    if (!img.ok || !['image/png','image/jpeg','image/webp'].includes(mime)) throw Error('Formato de imagen no admitido: '+mime);
+    if (!url || !url.startsWith('https://')) throw new Error('Sin imagen válida');
+    const img = await fetch(url, { signal: AbortSignal.timeout(30000) });
+    const mime = (img.headers.get('content-type') || '').split(';')[0];
+    if (!img.ok || !['image/png', 'image/jpeg', 'image/webp'].includes(mime)) {
+      throw new Error('Formato de imagen no admitido: ' + mime);
+    }
     const bytes = Buffer.from(await img.arrayBuffer());
-    if (!bytes.length || bytes.length > 20*1024*1024) throw Error('Tamaño de imagen inválido');
+    if (!bytes.length || bytes.length > 20 * 1024 * 1024) throw new Error('Tamaño de imagen inválido');
     pruneJobs();
     const id = crypto.randomUUID();
-    creativeJobs.set(id,{owner:req.creativeSubject,url,expires:Date.now()+3600000});
-    res.json({ok:true,id,imageUrl:'data:'+mime+';base64,'+bytes.toString('base64')});
-  } catch(e) {console.warn('BytePlus flyer:',e.message);res.status(502).json({error:e.message});}
-});
-app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, videoGuard, async (req,res) => {
-  const job = creativeJobs.get(String(req.body?.id || ''));
-  if (!job || job.owner !== req.creativeSubject || job.expires < Date.now() || job.task) return res.status(400).json({error:'Flyer no disponible o ya enviado a animación.'});
-  job.task = 'pending';
-  try {
-    const data = await byteplusRequest('/contents/generations/tasks',{
-      model:byteplusVideoModel, content:[{type:'text',text:'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.'},{type:'image_url',image_url:{url:job.url},role:'first_frame'}],
-      duration:5,resolution:'480p',ratio:'adaptive',watermark:false,generate_audio:false
-    });
-    if (!data.id) throw Error('Sin identificador de video');
-    job.task=data.id;
-    res.json({ok:true,id:req.body.id});
-  } catch(e){res.status(502).json({error:e.message});}
-});
-app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, videoGuard, async(req,res)=>{
-  const job=creativeJobs.get(req.params.id);
-  if(!job || job.owner!==req.creativeSubject || !job.task || job.task==='pending' || job.expires<Date.now()) return res.sendStatus(404);
-  try {
-    const data=await byteplusRequest('/contents/generations/tasks/'+encodeURIComponent(job.task));
-    res.json({ok:true,status:data.status,videoUrl:data.content?.video_url || null});
-  } catch(e){res.status(502).json({error:e.message});}
+    creativeJobs.set(id, { owner: req.creativeSubject, url, expires: Date.now() + 3600000 });
+    return res.json({ ok: true, id, imageUrl: 'data:' + mime + ';base64,' + bytes.toString('base64') });
+  } catch (e) {
+    console.warn('BytePlus flyer:', e.message);
+    return res.status(502).json({ error: e.message });
+  }
 });
 
-app.post('/api/generate-creative', authorizeCreative, (req,res)=>res.status(410).json({error:'Gemini deshabilitado. Usa Seedream.'}));
+app.post('/api/byteplus/animate', authorizeCreative, byteplusGuard, videoGuard, async (req, res) => {
+  const job = creativeJobs.get(String(req.body?.id || ''));
+  if (!job || job.owner !== req.creativeSubject || job.expires < Date.now() || job.task) {
+    return res.status(400).json({ error: 'Flyer no disponible o ya enviado a animación.' });
+  }
+  job.task = 'pending';
+  try {
+    const data = await byteplusRequest('/contents/generations/tasks', {
+      model: byteplusVideoModel,
+      content: [
+        { type: 'text', text: 'Animate the product and background subtly. Preserve exact typography, prices, logos and composition. No new text.' },
+        { type: 'image_url', image_url: { url: job.url }, role: 'first_frame' }
+      ],
+      duration: 5,
+      resolution: '480p',
+      ratio: 'adaptive',
+      watermark: false,
+      generate_audio: false
+    });
+    if (!data.id) throw new Error('Sin identificador de video');
+    job.task = data.id;
+    return res.json({ ok: true, id: req.body.id });
+  } catch (e) {
+    return res.status(502).json({ error: e.message });
+  }
+});
+
+app.get('/api/byteplus/video/:id', authorizeCreative, byteplusGuard, videoGuard, async (req, res) => {
+  const job = creativeJobs.get(req.params.id);
+  if (!job || job.owner !== req.creativeSubject || !job.task || job.task === 'pending' || job.expires < Date.now()) {
+    return res.sendStatus(404);
+  }
+  try {
+    const data = await byteplusRequest('/contents/generations/tasks/' + encodeURIComponent(job.task));
+    return res.json({ ok: true, status: data.status, videoUrl: data.content?.video_url || null });
+  } catch (e) {
+    return res.status(502).json({ error: e.message });
+  }
+});
+
+app.post('/api/generate-creative', authorizeCreative, (_req, res) =>
+  res.status(410).json({ error: 'Gemini deshabilitado. Usa Seedream.' })
+);
 
 async function processDueScheduledPosts() {
   const now = Date.now();
