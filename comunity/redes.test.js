@@ -51,3 +51,16 @@ test('el calendario guarda sin WhatsApp y dice que no se envía solo',async()=>{
  assert.deepEqual(saved.targets,['facebook:11']);assert.equal(saved.localTime,'2099-01-02T18:30');
  assert.equal(st.status.facebook.status,'saved');assert.equal(st.status.whatsapp,undefined);
 });
+
+test('el título de cada sección se dibuja sin romper la pantalla de redes', async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {tabs}=await import('./cp16/views.mjs');
+  const source=readFileSync(__dirname+'/cp16/main.mjs','utf8');
+  const expression=source.match(/<div id="work" class="stack">\$\{(.+?)\}\$\{view\(s\)\}/)?.[1];
+  assert.ok(expression,'no se encontró la expresión del título');
+  const title=new Function('screen','tabs','return '+expression);
+  assert.equal(title('redes',tabs),'<h2>Elige tus redes</h2>');
+  assert.equal(title('gallery',tabs),'<h2>Galería</h2>');
+  assert.equal(title('net',tabs),'<h2>Redes</h2>');
+  assert.equal(title('home',tabs),'');
+});
