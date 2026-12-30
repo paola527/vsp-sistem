@@ -191,13 +191,15 @@
         <small>9 módulos, carrusel guiado de 6 pasos, ayudas `?`, Handoff, Clonación y Versiones</small>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-        <input id="apiBase" value="https://granja-mundial.onrender.com" style="width:220px;" aria-label="URL base del servidor" />
-        <input id="tenantInput" value="ommi-progreso" style="width:125px;" aria-label="Negocio" />
+        <input id="apiBase" readonly value="https://granja-mundial.onrender.com" style="width:220px;" aria-label="URL base del servidor" />
+        <input id="tenantInput" onchange="tenantChanged()" value="ommi-progreso" style="width:125px;" aria-label="Negocio" />
         <button type="button" class="cap-btn" id="capacityBtn" onclick="openModal('capacityModal')">📊 Capacidad: 1 / 1000</button>
+        <button type="button" onclick="openLogin()">🔐 Acceso</button>
+        <button type="button" onclick="logoutFarm()">Salir</button>
         <button type="button" onclick="openApiStatus()">🔌 Conexiones API</button>
         <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔔 Sonido: ON</button>
         <button type="button" id="syncBtn" onclick="syncBots()">🔄 Sincronizar</button>
-        <button type="button" class="indigo" onclick="runAllActive()">⚡ Ejecutar ciclo</button>
+        <button type="button" class="indigo" onclick="runAllActive()">⚡ Verificar enlaces activos</button>
         <button type="button" class="primary" onclick="startAllBots()">▶ Iniciar todos</button>
         <button type="button" onclick="pauseAllBots()">⏸ Pausar todos</button>
       </div>
@@ -205,9 +207,9 @@
 
     <div class="metrics">
       <div class="metric"><span>Bots registrados</span><strong id="mTotal">0</strong></div>
-      <div class="metric"><span>Bots activos</span><strong id="mActive">0</strong></div>
+      <div class="metric"><span>Bots habilitados</span><strong id="mActive">0</strong></div>
       <div class="metric"><span>🟠 Requiere humano</span><strong class="handoff-num" id="mHandoff">0</strong></div>
-      <div class="metric"><span>Tasa de éxito global</span><strong id="mSuccess">100%</strong></div>
+      <div class="metric"><span>Tasa de éxito global</span><strong id="mSuccess">—</strong></div>
       <div class="metric"><span>Errores detectados</span><strong class="err-num" id="mErrors">0</strong></div>
     </div>
 
@@ -268,13 +270,14 @@
 
             <div class="wizard-slide" data-slide="2">
               <div class="wizard-slide-title"><span>Paso 3 · Ubicar la página</span><button type="button" class="help-q help-q-inline" onclick="openHelp('paso3')">?</button></div>
-              <select id="botPlatform" onchange="updateWizardSummary()">
-                <option>WhatsApp / Facebook</option>
+              <select id="botPlatform" onchange="updateWizardSummary();renderAccountSelect()">
+                <option>WhatsApp Business</option>
                 <option>Facebook Page</option>
                 <option>Instagram</option>
                 <option>Google Maps / Reseñas</option>
                 <option>TikTok</option>
                 <option>YouTube</option>
+                <option>Telegram</option>
                 <option>Web / API</option>
               </select>
               <input id="botPageName" placeholder="Nombre de la página o negocio" oninput="updateWizardSummary()" />
@@ -282,7 +285,10 @@
 
             <div class="wizard-slide" data-slide="3">
               <div class="wizard-slide-title"><span>Paso 4 · Enlazar la página</span><button type="button" class="help-q help-q-inline" onclick="openHelp('paso4')">?</button></div>
-              <input id="botPageUrl" placeholder="https://wa.me/521..." oninput="updateWizardSummary()" />
+              <input id="botPageUrl" placeholder="Enlace de referencia (no concede permisos)" oninput="updateWizardSummary()" />
+              <label class="step-field-label" for="botAccount">Cuenta verificada</label>
+              <select id="botAccount" onchange="updateWizardSummary()"><option value="">Sin cuenta asignada</option></select>
+              <button type="button" onclick="openApiStatus()">🔌 Autorizar y seleccionar cuenta</button>
             </div>
 
             <div class="wizard-slide" data-slide="4">
@@ -302,7 +308,7 @@
             <div class="wizard-slide" data-slide="5">
               <div class="wizard-slide-title">🚀 Paso 6 · Resumen de la cadena y guardar</div>
               <div class="summary-grid" id="wizardSummary"></div>
-              <label class="check-inline"><input type="checkbox" id="botAutoStart" checked /> Iniciar automáticamente al crear</label>
+              <label class="check-inline"><input type="checkbox" id="botAutoStart" checked /> Habilitar al crear (sólo con cuenta verificada)</label>
             </div>
           </div>
 
@@ -321,17 +327,20 @@
             <input type="search" id="botSearch" placeholder="🔍 Buscar por nombre, página o tarea..." oninput="renderBots()" />
             <select id="platformFilter" onchange="renderBots()">
               <option value="all">Todas las plataformas</option>
-              <option value="WhatsApp / Facebook">WhatsApp / Facebook</option>
+              <option value="WhatsApp Business">WhatsApp Business</option>
               <option value="Facebook Page">Facebook Page</option>
               <option value="Instagram">Instagram</option>
               <option value="TikTok">TikTok</option>
+              <option value="YouTube">YouTube</option>
+              <option value="Telegram">Telegram</option>
+              <option value="Google Maps / Reseñas">Google Maps / Reseñas</option>
               <option value="Web / API">Web / API</option>
             </select>
             <button type="button" onclick="clearFilters()">Limpiar</button>
           </div>
           <div class="filter-pills" id="statusFilterPills">
             <button type="button" class="filter-pill active" data-filter="all" onclick="setStatusFilter('all')">Todos</button>
-            <button type="button" class="filter-pill" data-filter="running" onclick="setStatusFilter('running')">🟢 Activos</button>
+            <button type="button" class="filter-pill" data-filter="running" onclick="setStatusFilter('running')">🟢 Habilitados</button>
             <button type="button" class="filter-pill" data-filter="handoff" onclick="setStatusFilter('handoff')">🟠 Requiere humano</button>
             <button type="button" class="filter-pill" data-filter="paused" onclick="setStatusFilter('paused')">🟡 Pausados</button>
             <button type="button" class="filter-pill" data-filter="error" onclick="setStatusFilter('error')">🔴 Con error</button>
@@ -366,7 +375,29 @@
   <div class="help-backdrop" id="apiModal" onclick="if(event.target.id==='apiModal') closeModal('apiModal')">
     <div class="help-sheet">
       <div class="help-sheet-head"><div class="help-sheet-title">🔌 Conexiones API</div><button type="button" onclick="closeModal('apiModal')">Cerrar ✕</button></div>
-      <div class="help-block"><div id="apiStatusList">Verificando...</div></div>
+      <div class="help-block"><div id="apiStatusList" aria-live="polite">Verificando...</div></div>
+      <div id="providerPending"></div>
+      <form id="providerTokenForm" style="display:none" onsubmit="submitProviderToken(event)">
+        <label id="providerTokenLabel" for="providerToken">Token oficial</label>
+        <input id="providerWaba" placeholder="ID de cuenta WhatsApp Business (WABA)" autocomplete="off" style="display:none" />
+        <input id="providerToken" type="password" autocomplete="off" required placeholder="Token oficial · no se muestra" />
+        <button type="submit" class="primary">Verificar identidad</button>
+        <button type="button" onclick="cancelProviderToken()">Cancelar</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="help-backdrop" id="loginModal" onclick="if(event.target.id==='loginModal') closeModal('loginModal')">
+    <div class="help-sheet">
+      <div class="help-sheet-head"><div class="help-sheet-title">🔐 Acceso de administrador</div><button type="button" onclick="closeModal('loginModal')">Cerrar ✕</button></div>
+      <form onsubmit="loginFarm(event)">
+        <label for="loginTenant">Negocio (identificador)</label>
+        <input id="loginTenant" required pattern="[a-z0-9][a-z0-9_\-]{0,63}" autocomplete="off" />
+        <label for="farmPassword">Clave de administrador de Granja Mundial</label>
+        <input id="farmPassword" type="password" required autocomplete="current-password" />
+        <button class="primary" type="submit" id="loginSubmit">Entrar</button>
+        <div id="loginError" aria-live="polite"></div>
+      </form>
     </div>
   </div>
 
@@ -407,7 +438,7 @@
   </div>
 
   <script>
-    const FARM_MAX_CAPACITY = 1000;
+    let FARM_MAX_CAPACITY = 1000;
     const HANDOFF_KEYWORDS = ['asesor', 'humano', 'queja', 'reclamo', 'reembolso', 'demanda', 'enojado', 'mal servicio'];
     let editingBotId = null, wizardStep = 0, activeModuleKey = 'atencion', statusFilter = 'all', testingBotId = null, pendingDeleteBotId = null, soundEnabled = true;
 
@@ -424,29 +455,67 @@
     ];
 
     const HELP_GUIDES = {
-      atencion: { title: '💬 Atención', what: 'Responde dudas 24/7.', how: ['Completa los 6 pasos y guarda.'] },
+      atencion: { title: '💬 Atención', what: 'Prepara un bot de atención; el envío y los eventos externos requieren habilitación posterior.', how: ['Completa los 6 pasos y guarda.'] },
       precios: { title: '💲 Precios', what: 'Da costos oficiales.', how: ['Agrega precios en el Paso 2.'] },
       paso1: { title: 'Paso 1', what: 'Nombre del bot.', how: ['Escribe un nombre claro.'] },
       paso2: { title: 'Paso 2', what: 'Reglas y FAQs.', how: ['Define cuándo pasar a humano.'] },
       paso3: { title: 'Paso 3', what: 'Canal y negocio.', how: ['Selecciona la red social.'] },
-      paso4: { title: 'Paso 4', what: 'Enlace.', how: ['Pega tu URL https://.'] },
+      paso4: { title: 'Paso 4', what: 'Vinculación oficial.', how: ['Autoriza la cuenta en Conexiones API y selecciónala. La URL sola no concede permisos.'] },
       paso5: { title: 'Paso 5', what: 'Tarea y límite.', how: ['Define msg/min.'] }
     };
 
-    const state = {
-      bots: [{
-        id: 'b_wa_01', tenantId: 'ommi-progreso', name: 'Bot WhatsApp CTA (Ommi)',
-        purpose: 'Atención a clientes', platform: 'WhatsApp / Facebook', pageName: 'Ommi Progreso',
-        pageUrl: 'https://wa.me/5219993501139', rateLimitPerMin: 30, avgLatencyMs: 920,
-        instructions: 'Saluda amablemente y da precios reales. Si hay queja o piden asesor, pasa a humano.',
-        version: 1, versions: [{ version: 1, at: new Date().toISOString(), instructions: 'Saluda amablemente y da precios reales.' }],
-        status: 'running', runs: 24, errors: 0
-      }],
-      logs: []
-    };
-
-    const base = () => document.getElementById('apiBase').value.trim().replace(/\/+$/, '');
-    const tenant = () => document.getElementById('tenantInput').value.trim() || 'default';
+    const state = {bots:[],logs:[],connections:[],tenantId:null};
+    const providersByLabel = {'WhatsApp Business':'whatsapp','Facebook Page':'facebook','Instagram':'instagram','TikTok':'tiktok','YouTube':'youtube','Telegram':'telegram'};
+    let tokenProvider=null, syncSequence=0;
+    const tenant = () => state.tenantId || document.getElementById('tenantInput').value.trim();
+    async function api(path,method='GET',body) {
+      const response=await fetch('/api/granja-mundial'+path,{method,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+      let data;try{data=await response.json()}catch{throw new Error('SERVIDOR_NO_DISPONIBLE')}
+      if(!response.ok||data.ok!==true){if(response.status===401&&path!=='/session'){state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');}throw new Error(data.error||'HTTP_'+response.status);}
+      return data;
+    }
+    function setStatus(label,ok=false){
+      const el=document.getElementById('farmStatus');el.className='badge '+(ok?'badge-ok':'badge-warn');el.textContent='● '+label;
+    }
+    function openLogin(){
+      document.getElementById('loginTenant').value=document.getElementById('tenantInput').value.trim()||'ommi-progreso';
+      document.getElementById('farmPassword').value='';
+      document.getElementById('loginError').textContent='';openModal('loginModal');
+    }
+    async function loginFarm(event){
+      event.preventDefault();
+      const password=document.getElementById('farmPassword'), button=document.getElementById('loginSubmit');
+      const body={tenantId:document.getElementById('loginTenant').value.trim(),password:password.value};password.value='';button.disabled=true;
+      try {
+        const d=await api('/session','POST',body);
+        state.tenantId=d.tenantId;state.bots=[];state.connections=[];document.getElementById('tenantInput').value=d.tenantId;
+        closeModal('loginModal');await syncBots();await loadConnections();
+      }catch(e){document.getElementById('loginError').textContent=e.message}
+      finally{button.disabled=false}
+    }
+    async function logoutFarm(){
+      try{await api('/session/logout','POST',{})}catch(e){addLog('WARN',e.message)}
+      state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');closeModal('apiModal');openLogin();
+    }
+    async function tenantChanged(){
+      // Una sesión pertenece a un negocio. Vacía datos visibles al cambiar y exige nuevo acceso.
+      if(state.tenantId){try{await api('/session/logout','POST',{})}catch{}}
+      ++syncSequence;state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');openLogin();
+    }
+    function renderAccountSelect(selected){
+      const el=document.getElementById('botAccount'),old=selected??el.value, platform=providersByLabel[document.getElementById('botPlatform').value];
+      el.replaceChildren(new Option('Sin cuenta asignada',''));
+      for(const a of state.connections.find(c=>c.platform===platform)?.accounts||[]){
+        const opt=new Option(a.name+' · '+(a.validity==='identity_verified'?'Identidad verificada':'Requiere revisión'),a.accountId);
+        el.append(opt);
+      }
+      if([...el.options].some(x=>x.value===old))el.value=old;
+    }
+    const errors={SESION_REQUERIDA:'Inicia sesión en la Granja.',CUENTA_NO_ENLAZADA:'Selecciona una cuenta autorizada.',CUENTA_NO_VERIFICADA:'Primero verifica la cuenta.',PROVEEDOR_NO_CONFIGURADO:'Faltan credenciales en Render.',CIFRADO_NO_CONFIGURADO:'Falta configurar el cifrado de credenciales.',BASE_NO_CONFIGURADA:'No hay conexión a PostgreSQL.',PREVIA_NO_HABILITADA:'La prueba con Gemini está deshabilitada para evitar consumo.',TAREA_NO_HABILITADA:'Aún no existe un ejecutor de tareas externas habilitado.',CUENTA_EN_OTRO_NEGOCIO:'Esta cuenta corresponde a otro negocio.',PERMISOS_INSUFICIENTES:'La plataforma no concedió los permisos necesarios.',FLUJO_INVALIDO:'Autorización vencida o no vinculada a esta sesión. Inicia de nuevo.'};
+    const explain=e=>errors[e.message]||e.message;
+    async function action(fn){
+      try{return await fn()}catch(e){addLog('WARN',explain(e));if(e.message==='SESION_REQUERIDA')openLogin();return null;}
+    }
     const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const openModal = (id) => document.getElementById(id).classList.add('open');
     const closeModal = (id) => document.getElementById(id).classList.remove('open');
@@ -541,20 +610,21 @@
       });
       document.getElementById('botList').innerHTML = filtered.length ? filtered.map((b) => {
         const runs = b.runs || 0, errs = b.errors || 0;
-        const okPct = runs > 0 ? Math.max(0, Math.round(((runs - errs) / runs) * 100)) : 100;
+        const okPct = runs > 0 ? Math.max(0, Math.round(((runs - errs) / runs) * 100))+'%' : '—';
         const stClass = b.status === 'running' ? 'badge-ok' : b.status === 'handoff' ? 'badge-handoff' : b.status === 'error' ? 'badge-err' : 'badge-warn';
-        const stLabel = b.status === 'running' ? 'Activo' : b.status === 'handoff' ? 'Requiere humano' : b.status === 'error' ? 'Error' : 'Pausado';
+        const stLabel = b.status === 'running' ? 'Habilitado · sin envío automático' : b.status === 'handoff' ? 'Requiere humano' : b.status === 'error' ? 'Error' : 'Pausado';
         return `
           <div class="bot-item ${b.status === 'handoff' ? 'is-handoff' : ''}">
             <div class="bot-head"><strong>${escapeHtml(b.name)} v${b.version || 1}</strong><span class="badge ${stClass}">● ${stLabel}</span></div>
             <div class="bot-meta"><span>🏢 ${escapeHtml(b.tenantId || tenant())}</span><span>🎯 ${escapeHtml(b.purpose)}</span></div>
-            <div class="bot-kpi-row"><span class="kpi-chip">Éxito: <strong>${okPct}%</strong></span><span class="kpi-chip">Límite: <strong>${b.rateLimitPerMin || 30}/min</strong></span></div>
+            <div class="bot-kpi-row"><span class="kpi-chip">Éxito: <strong>${okPct}</strong></span><span class="kpi-chip">Límite: <strong>${b.rateLimitPerMin || 30}/min</strong></span></div>
             ${b.instructions ? `<div class="bot-instructions">${escapeHtml(b.instructions)}</div>` : ''}
             <div class="bot-actions">
               <button type="button" onclick="toggleBot('${escapeHtml(b.id)}')">${b.status === 'running' ? '⏸ Pausar' : '▶ Iniciar'}</button>
               ${b.status === 'handoff' ? `<button type="button" class="handoff-btn" onclick="resolveHandoff('${escapeHtml(b.id)}')">✅ Resolver</button>` : ''}
-              <button type="button" class="indigo" onclick="runBotTask('${escapeHtml(b.id)}')">⚡ Ejecutar</button>
+              <button type="button" class="indigo" onclick="runBotTask('${escapeHtml(b.id)}')">🔎 Verificar enlace</button>
               <button type="button" onclick="openTestBot('${escapeHtml(b.id)}')">💬 Probar</button>
+              <button type="button" onclick="editBot('${escapeHtml(b.id)}')">✏ Editar</button>
               <button type="button" onclick="cloneBot('${escapeHtml(b.id)}')">📄 Clonar</button>
               <button type="button" onclick="openVersions('${escapeHtml(b.id)}')">🕒 v${b.version || 1}</button>
               <button type="button" onclick="askDeleteBot('${escapeHtml(b.id)}')">🗑 Quitar</button>
@@ -573,69 +643,133 @@
       const totRuns = state.bots.reduce((s, b) => s + (b.runs || 0), 0);
       const totErrs = state.bots.reduce((s, b) => s + (b.errors || 0), 0);
       document.getElementById('mErrors').textContent = totErrs;
-      document.getElementById('mSuccess').textContent = totRuns > 0 ? `${Math.round(((totRuns - totErrs) / totRuns) * 100)}%` : '100%';
+      document.getElementById('mSuccess').textContent = totRuns > 0 ? `${Math.round(((totRuns - totErrs) / totRuns) * 100)}%` : '—';
     }
 
-    function saveBot() {
-      const name = document.getElementById('botName').value.trim();
-      if (!name) return addLog('WARN', 'Escribe un nombre en el Paso 1.');
-      const bot = {
-        id: 'gm_' + Date.now(), tenantId: tenant(), name,
-        purpose: document.getElementById('botPurpose').value,
-        platform: document.getElementById('botPlatform').value,
-        pageName: document.getElementById('botPageName').value.trim(),
-        pageUrl: document.getElementById('botPageUrl').value.trim(),
-        rateLimitPerMin: Number(document.getElementById('botRateLimit').value) || 30,
-        instructions: document.getElementById('botInstructions').value.trim(),
-        version: 1, versions: [{ version: 1, at: new Date().toISOString(), instructions: document.getElementById('botInstructions').value.trim() }],
-        status: document.getElementById('botAutoStart').checked ? 'running' : 'paused', runs: 0, errors: 0
-      };
-      state.bots.unshift(bot);
-      addLog('OK', `Bot "${bot.name}" guardado.`);
-      renderBots();
+    const field=id=>document.getElementById(id).value;
+    function formData(){
+      return {name:field('botName'),purpose:field('botPurpose'),platform:field('botPlatform'),pageName:field('botPageName'),pageUrl:field('botPageUrl'),
+        rateLimitPerMin:Number(field('botRateLimit')),instructions:field('botInstructions'),faqs:field('botFaqs'),goal:field('botGoal'),task:field('botTask'),schedule:field('botSchedule'),accountId:field('botAccount'),
+        status:document.getElementById('botAutoStart').checked?'running':'paused'};
     }
-
-    const cloneBot = (id) => { const b = state.bots.find((x) => x.id === id); if (!b) return; state.bots.unshift({ ...b, id: 'gm_' + Date.now(), name: b.name + ' (Copia)', status: 'paused' }); renderBots(); };
-    const toggleBot = (id) => { const b = state.bots.find((x) => x.id === id); if (!b) return; b.status = b.status === 'running' ? 'paused' : 'running'; renderBots(); };
-    const resolveHandoff = (id) => { const b = state.bots.find((x) => x.id === id); if (!b) return; b.status = 'running'; renderBots(); };
-    const runBotTask = (id) => { const b = state.bots.find((x) => x.id === id); if (!b) return; b.runs = (b.runs || 0) + 1; b.status = 'running'; addLog('OK', `${b.name}: tarea OK.`); renderBots(); };
-    const startAllBots = () => { state.bots.forEach((b) => b.status = 'running'); renderBots(); };
-    const pauseAllBots = () => { state.bots.forEach((b) => b.status = 'paused'); renderBots(); };
-    const runAllActive = () => state.bots.filter((b) => b.status === 'running').forEach((b) => runBotTask(b.id));
+    async function saveBot(){
+      if(!field('botName').trim())return addLog('WARN','Escribe un nombre en el Paso 1.');
+      await action(async()=>{
+        const path=editingBotId?'/bots/'+encodeURIComponent(editingBotId):'/bots';
+        const d=await api(path,editingBotId?'PUT':'POST',formData());
+        addLog('OK','Bot guardado en el servidor: '+d.bot.name+(d.bot.status==='paused'?' · Pausado':' · Habilitado para verificación'));
+        cancelEdit();await syncBots();
+      });
+    }
+    function editBot(id){
+      const b=state.bots.find(x=>x.id===id);if(!b)return;editingBotId=id;
+      const pairs={botName:'name',botPurpose:'purpose',botPlatform:'platform',botPageName:'pageName',botPageUrl:'pageUrl',botRateLimit:'rateLimitPerMin',botInstructions:'instructions',botFaqs:'faqs',botGoal:'goal',botTask:'task',botSchedule:'schedule'};
+      Object.entries(pairs).forEach(([el,k])=>{if(b[k]!==undefined)document.getElementById(el).value=b[k]});
+      renderAccountSelect(b.accountId);
+      document.getElementById('botAutoStart').checked=b.status==='running';
+      document.getElementById('cancelEditBtn').style.display='inline-block';document.getElementById('saveBotBtn').textContent='Guardar cambios';
+      onPurposeSelectChange();goWizardStep(0);
+    }
+    function cancelEdit(){
+      editingBotId=null;document.getElementById('cancelEditBtn').style.display='none';document.getElementById('saveBotBtn').textContent='+ Guardar y conectar bot';
+    }
+    const cloneBot=id=>action(async()=>{
+      const b=state.bots.find(x=>x.id===id);if(!b)return;
+      const d=await api('/bots/'+encodeURIComponent(id)+'/clone','POST',{});
+      addLog('OK','Copia guardada: '+d.bot.name);await syncBots();
+    });
+    async function updateStatus(id,status){
+      const d=await api('/bots/'+encodeURIComponent(id)+'/status','POST',{status});
+      addLog('OK',d.bot.name+': '+(status==='running'?'habilitado para verificación (sin envío automático)':'pausado'));
+    }
+    const toggleBot=id=>action(async()=>{
+      const b=state.bots.find(x=>x.id===id);if(!b)return;await updateStatus(id,b.status==='running'?'paused':'running');await syncBots();
+    });
+    const resolveHandoff=id=>action(async()=>{await updateStatus(id,'running');await syncBots()});
+    async function verifyBot(id){
+      const d=await api('/bots/'+encodeURIComponent(id)+'/run','POST',{action:'verify_connection'});
+      addLog('OK',d.bot.name+': identidad verificada; no se ejecutaron tareas externas.');
+    }
+    const runBotTask=id=>action(async()=>{try{await verifyBot(id)}finally{await syncBots()}});
+    async function forBots(items,executor){
+      for(const b of items)await action(()=>executor(b.id));await syncBots();
+    }
+    const startAllBots=()=>forBots(state.bots.filter(b=>b.status!=='running'),id=>updateStatus(id,'running'));
+    const pauseAllBots=()=>forBots(state.bots.filter(b=>b.status==='running'),id=>updateStatus(id,'paused'));
+    const runAllActive=()=>forBots(state.bots.filter(b=>b.status==='running'),verifyBot);
     function openVersions(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; document.getElementById('versionList').innerHTML = (b.versions || []).map((v) => `<div class="version-item"><strong>v${v.version}</strong><span>${escapeHtml(v.instructions || '')}</span></div>`).join(''); openModal('versionModal'); }
     function askDeleteBot(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; pendingDeleteBotId = id; document.getElementById('deleteConfirmText').textContent = `¿Eliminar "${b.name}"?`; openModal('deleteConfirmModal'); }
-    function confirmRemoveBot() { state.bots = state.bots.filter((x) => x.id !== pendingDeleteBotId); closeModal('deleteConfirmModal'); renderBots(); }
-    function openTestBot(id) { testingBotId = id; document.getElementById('testBotInput').value = ''; openModal('testBotModal'); }
-    function runBotReplyTest() {
-      const b = state.bots.find((x) => x.id === testingBotId);
-      const msg = document.getElementById('testBotInput').value.trim();
-      if (!b || !msg) return;
-      const hit = HANDOFF_KEYWORDS.find((k) => msg.toLowerCase().includes(k));
-      if (hit) { b.status = 'handoff'; document.getElementById('testBotOutput').textContent = `🟠 Handoff por "${hit}".`; renderBots(); return; }
-      document.getElementById('testBotOutput').textContent = `Respuesta de ${b.name}: recibimos "${msg}".`;
+    const confirmRemoveBot=()=>action(async()=>{
+      if(!pendingDeleteBotId)return;await api('/bots/'+encodeURIComponent(pendingDeleteBotId),'DELETE',{confirm:true});
+      pendingDeleteBotId=null;closeModal('deleteConfirmModal');await syncBots();
+    });
+    function openTestBot(id) { testingBotId = id; document.getElementById('testBotInput').value = ''; document.getElementById('testBotOutput').textContent='Prueba interna, sin enviar mensajes.';openModal('testBotModal'); }
+    async function runBotReplyTest(){
+      const out=document.getElementById('testBotOutput');out.textContent='Consultando...';
+      try{const d=await api('/bots/'+encodeURIComponent(testingBotId)+'/preview','POST',{message:field('testBotInput')});out.textContent=d.reply;}
+      catch(e){out.textContent=explain(e);}
     }
-    async function openApiStatus() {
-      openModal('apiModal');
-      try {
-        const res = await fetch(`${base()}/api/bot-farm/connections`);
-        const d = await res.json();
-        document.getElementById('apiStatusList').textContent = JSON.stringify(d.connections || d);
-      } catch {
-        document.getElementById('apiStatusList').textContent = 'Modo Demo (sin conexión directa).';
+    function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el}
+    function btn(label,fn){const b=node('button',label);b.type='button';b.onclick=fn;return b;}
+    function renderConnections(d){
+      const el=document.getElementById('apiStatusList'),pending=document.getElementById('providerPending');el.replaceChildren();pending.replaceChildren();
+      if(!d.encryptionConfigured)el.append(node('p','Falta configurar cifrado en Render. No se aceptarán credenciales.'));
+      el.append(node('p','Negocio: '+d.tenantId+' · Vinculación de identidad. No habilita publicación ni mensajes.'));
+      for(const c of d.connections){
+        const section=node('div');section.className='help-block';
+        section.append(node('strong',c.label),node('p',c.configured?'Configurado · requiere autorización oficial':'Faltan credenciales en Render'));
+        if(c.configured&&d.encryptionConfigured)section.append(btn(c.accounts.length?'Autorizar otra / renovar':'Enlazar',()=>connectProvider(c)));
+        for(const a of c.accounts){
+          section.append(node('p',a.name+' · '+(a.validity==='identity_verified'?'Identidad verificada el '+new Date(a.verifiedAt).toLocaleString('es-MX'):'Requiere revalidación ('+a.validity+')')));
+          if(a.validity!=='disconnected'){
+            section.append(btn('Verificar cuenta',()=>action(async()=>{try{await api('/connections/'+c.platform+'/verify','POST',{accountId:a.accountId});addLog('OK',c.label+': cuenta verificada.')}finally{await loadConnections();await syncBots()}})));
+            section.append(btn('Desenlazar localmente',()=>{if(confirm('¿Desenlazar esta cuenta en este negocio? Se pausarán sus bots. No se revocan permisos en la plataforma.'))action(async()=>{await api('/connections/'+c.platform+'/disconnect','POST',{accountId:a.accountId,confirm:true});addLog('OK','Cuenta desenlazada localmente.');await loadConnections();await syncBots()})}));
+          }
+        }
+        el.append(section);
       }
+      if(d.pending){
+        const section=node('div');section.className='help-block';
+        section.append(node('strong','Selecciona una cuenta autorizada para '+d.tenantId));
+        for(const a of d.pending.accounts){section.append(node('p',a.name+' · '+a.accountId));section.append(btn('Vincular esta cuenta',()=>action(async()=>{
+          const r=await api('/connections/'+d.pending.platform+'/select','POST',{accountId:a.accountId,confirm:true});
+          addLog('OK','Cuenta vinculada: '+r.account.name);await loadConnections();
+        })))}
+        pending.append(section);
+      }
+      renderAccountSelect();
     }
-    async function syncBots() {
-      const el = document.getElementById('farmStatus');
-      try {
-        const res = await fetch(`${base()}/api/granja-mundial/bots?tenantId=${encodeURIComponent(tenant())}`);
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (Array.isArray(data.bots) && data.bots.length) state.bots = data.bots;
-        el.className = 'badge badge-ok'; el.textContent = '● En vivo · Render';
-      } catch {
-        el.className = 'badge badge-warn'; el.textContent = '● Modo Demo';
-      }
-      renderBots();
+    async function loadConnections(){
+      const d=await api('/connections');if(d.tenantId!==state.tenantId)return;
+      state.connections=d.connections;renderConnections(d);
+    }
+    async function openApiStatus(){
+      if(!state.tenantId){openLogin();return;}
+      openModal('apiModal');document.getElementById('apiStatusList').textContent='Verificando...';
+      try{await loadConnections()}catch(e){document.getElementById('apiStatusList').textContent=explain(e);}
+    }
+    function connectProvider(c){
+      if(c.mode==='oauth')return action(async()=>{const r=await api('/connections/'+c.platform+'/begin','POST',{});location.assign(r.authUrl)});
+      tokenProvider=c.platform;document.getElementById('providerToken').value='';document.getElementById('providerWaba').value='';
+      document.getElementById('providerWaba').style.display=c.platform==='whatsapp'?'block':'none';
+      document.getElementById('providerTokenLabel').textContent=c.platform==='whatsapp'?'Token del usuario del sistema de Meta':'Token oficial de BotFather';
+      document.getElementById('providerTokenForm').style.display='block';
+    }
+    function cancelProviderToken(){tokenProvider=null;document.getElementById('providerToken').value='';document.getElementById('providerWaba').value='';document.getElementById('providerTokenForm').style.display='none';}
+    async function submitProviderToken(event){
+      event.preventDefault();const p=tokenProvider, token=field('providerToken'),wabaId=field('providerWaba');cancelProviderToken();
+      if(p)await action(async()=>{await api('/connections/'+p+'/token','POST',{token,wabaId});await loadConnections()});
+    }
+    async function syncBots(){
+      const sequence=++syncSequence;
+      try{
+        const session=await api('/session');if(sequence!==syncSequence)return;
+        state.tenantId=session.tenantId;document.getElementById('tenantInput').value=session.tenantId;
+        const data=await api('/bots?tenantId='+encodeURIComponent(session.tenantId));
+        if(sequence!==syncSequence)return;
+        if(!Array.isArray(data.bots)||data.tenantId!==state.tenantId)throw new Error('RESPUESTA_INVALIDA');
+        state.bots=data.bots;const plan=await api('/tenants/'+encodeURIComponent(session.tenantId)+'/plan');if(sequence!==syncSequence)return;FARM_MAX_CAPACITY=plan.limits.maxBots;setStatus('En vivo · Render',true);renderBots();
+      }catch(e){if(sequence!==syncSequence)return;state.bots=[];if(e.message==='SESION_REQUERIDA'){state.tenantId=null;state.connections=[];renderAccountSelect();}renderBots();setStatus(e.message==='SESION_REQUERIDA'?'Acceso requerido':'Sin sincronizar');if(e.message==='SESION_REQUERIDA')openLogin();}
     }
     function exportBackupJson() {
       const a = document.createElement('a');
@@ -651,7 +785,13 @@
 
     selectModule('atencion', true);
     renderBots();
-    syncBots();
+    (async()=>{
+      const code=new URLSearchParams(location.search).get('connection');
+      if(code)history.replaceState(null,'',location.pathname);
+      await syncBots();
+      if(state.tenantId){try{await loadConnections()}catch(e){addLog('WARN',explain(e));}}
+      if(code){addLog(code==='SELECCIONAR_CUENTA'?'OK':'WARN',code==='SELECCIONAR_CUENTA'?'Identidad comprobada. Confirma la cuenta para vincular.':code);if(state.tenantId)await openApiStatus();}
+    })();
   </script>
 </body>
 </html>

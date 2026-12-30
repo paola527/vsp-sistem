@@ -7,7 +7,8 @@
     "start": "node vsp-meta-login-server.js",
     "start:tiktok": "node tiktok_webhook_server.js",
     "migrate:comunity": "node comunity/migrate.js",
-    "test:comunity": "node --test comunity/*.test.js"
+    "test:comunity": "node --test comunity/*.test.js",
+    "test:granja": "node --test granja/*.test.js"
   },
   "dependencies": {
   "@google/genai": "latest",

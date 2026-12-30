@@ -1,377 +1,267 @@
-const express = require('express');
+'use strict';
+const express=require('express');
+const crypto=require('node:crypto');
+const {Pool}=require('pg');
+const P=require('./granja/providers');
+const {createVault,createStore}=require('./granja/store');
+const PUBLIC_ORIGIN='https://granja-mundial.onrender.com';
+const PREFIX='/api/granja-mundial';
+const TTL=30*60*1000, FLOW_TTL=10*60*1000;
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const tenantPattern=/^[a-z0-9][a-z0-9_-]{0,63}$/;
+const platformLabels={'Facebook Page':'facebook','Instagram':'instagram','WhatsApp Business':'whatsapp','YouTube':'youtube','TikTok':'tiktok','Telegram':'telegram'};
+const supportedLabels=[...Object.keys(platformLabels),'Web / API','Google Maps / Reseñas'];
+const msgCodes=new Set(['PLATAFORMA_INVALIDA','PROVEEDOR_NO_CONFIGURADO','PROVEEDOR_NO_DISPONIBLE','PROVEEDOR_RECHAZO_SOLICITUD','TOKEN_INVALIDO','AUTORIZACION_CADUCADA','PERMISOS_INSUFICIENTES','IDENTIDAD_INVALIDA','PAGINACION_INVALIDA','PAGINACION_INCOMPLETA','WABA_INVALIDA','WABA_NO_AUTORIZADA','CODIGO_INVALIDO','CREDENCIAL_NO_VERIFICABLE','CUENTA_NO_ENLAZADA','CUENTA_EN_OTRO_NEGOCIO','BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','CAPACIDAD_AGOTADA','PLAN_INACTIVO','CUENTA_NO_AUTORIZADA','NOMBRE_REQUERIDO','DATOS_INVALIDOS','ESTADO_INVALIDO','BOT_NO_ENCONTRADO','SIN_CUENTAS_AUTORIZADAS','FLUJO_INVALIDO','SESION_REQUERIDA','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','PREVIA_NO_DISPONIBLE','OPERACION_EN_CURSO']);
+const fail=P.invalid;
+const bounded=(s,max=2000)=>typeof s==='string'?s.trim().slice(0,max):'';
+const digest=s=>crypto.createHash('sha256').update(s).digest();
+const validLink=l=>l&&l.validity==='identity_verified'&&(l.expiresAt===null||l.expiresAt>Date.now());
 
-const HANDOFF_KEYWORDS = [
-  'asesor',
-  'humano',
-  'queja',
-  'reclamo',
-  'reembolso',
-  'demanda',
-  'enojado',
-  'mal servicio'
-];
-
-const PLAN_LIMITS = {
-  starter: { maxBots: 2, maxRatePerMin: 20, label: 'Plan Arranque' },
-  business: { maxBots: 5, maxRatePerMin: 60, label: 'Plan Negocio' },
-  pro: { maxBots: 20, maxRatePerMin: 200, label: 'Plan Pro' }
-};
-
-/**
- * Valida y limpia una URL para permitir únicamente http:// o https://.
- */
-function sanitizePageUrl(raw) {
-  const value = String(raw || '').trim();
-  if (!value) return '';
-  return /^https?:\/\//i.test(value) ? value.slice(0, 500) : '';
-}
-
-/**
- * Crea el módulo backend de "Granja Mundial" bajo /api/granja-mundial/*
- * Incluye:
- *  - Aislamiento por negocio (tenantId)
- *  - Versionado de instrucciones (v1, v2, v3...)
- *  - Clonación en 1 clic
- *  - Detección automática de Handoff a humano
- *  - Integración con Gemini 2.0 Flash cuando GEMINI_API_KEY está configurada
- *  - Webhook de WhatsApp (GET / POST /api/whatsapp/webhook)
- */
-function createGranjaMundialModule({ panelGuard } = {}) {
-  const router = express.Router();
-  const guard = panelGuard || ((_req, _res, next) => next());
-
-  // Registro simple de planes por negocio (tenantId)
-  const tenants = new Map([
-    ['ommi-progreso', { tenantId: 'ommi-progreso', plan: 'business', active: true }]
-  ]);
-
-  function getTenantConfig(tenantId) {
-    const key = String(tenantId || 'default').trim() || 'default';
-    if (!tenants.has(key)) {
-      tenants.set(key, { tenantId: key, plan: 'starter', active: true });
-    }
-    return tenants.get(key);
+function createGranjaRouter({env=process.env,origin=PUBLIC_ORIGIN,store:providedStore,request=fetch,secureCookie=true}={}) {
+  const router=express.Router();
+  const vault=createVault(env.GRANJA_ENCRYPTION_KEY);
+  const pool=providedStore?null:env.DATABASE_URL?new Pool({connectionString:env.DATABASE_URL,max:3,connectionTimeoutMillis:5000,statement_timeout:12000,idleTimeoutMillis:10000}):null;
+  if(pool)pool.on('error',()=>console.warn('GRANJA_DATABASE_CONNECTION_LOST'));
+  const store=providedStore||createStore(pool,vault);
+  const sessions=new Map(),attempts=new Map(),locks=new Set();
+  const candidateKey=env.GRANJA_ADMIN_KEY||env.SUPER_ADMIN_KEY;
+  const key=typeof candidateKey==='string'&&candidateKey.length>=16&&candidateKey!=='complete-admin-2026'?candidateKey:null;
+  const configured=p=>P.configuration(p,env,origin);
+  const passwordEqual=s=>key&&typeof s==='string'&&s.length<=512&&crypto.timingSafeEqual(digest(s),digest(key));
+  const cookieName='granja_session';
+  const cookie=(id,age)=>cookieName+'='+id+'; Max-Age='+age+'; Path='+PREFIX+'; HttpOnly; SameSite=Lax'+(secureCookie?'; Secure':'');
+  const sid=req=>String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(cookieName+'='))?.slice(cookieName.length+1);
+  function session(req){const id=sid(req);const s=sessions.get(id);if(!s||s.expiresAt<=Date.now()){sessions.delete(id);return null;}return s;}
+  function cleanup(){
+    const now=Date.now();for(const [id,s] of sessions){if(s.expiresAt<=now)sessions.delete(id);else{if(s.flow&&s.flow.until<=now)s.flow=null;if(s.pending&&s.pending.until<=now)s.pending=null;}}
+    for(const [ip,a] of attempts)if(a.until<=now)attempts.delete(ip);
   }
-
-  const bots = [
-    {
-      id: 'b_wa_01',
-      tenantId: 'ommi-progreso',
-      name: 'Bot WhatsApp CTA (Ommi)',
-      purpose: 'Atención a clientes',
-      platform: 'WhatsApp / Facebook',
-      pageName: 'Ommi Progreso',
-      pageUrl: 'https://wa.me/5219993501139',
-      instructions: 'Saluda amablemente, da precios y horarios reales. Si hay queja o piden asesor, pausa y avisa a un humano.',
-      rateLimitPerMin: 30,
-      avgLatencyMs: 920,
-      version: 1,
-      versions: [
-        {
-          version: 1,
-          at: new Date().toISOString(),
-          instructions: 'Saluda amablemente, da precios y horarios reales. Si hay queja o piden asesor, pausa y avisa a un humano.'
-        }
-      ],
-      status: 'running',
-      runs: 24,
-      errors: 0,
-      lastRunAt: '',
-      lastResult: 'Listo para atender mensajes.'
-    }
-  ];
-
-  // Listar bots filtrados por tenantId (si se envía)
-  router.get('/api/granja-mundial/bots', guard, (req, res) => {
-    const tenantId = String(req.query.tenantId || '').trim();
-    const result = tenantId ? bots.filter((b) => b.tenantId === tenantId) : bots;
-    res.json({ ok: true, bots: result });
+  function route(fn){return (req,res,next)=>Promise.resolve().then(()=>fn(req,res)).catch(next);}
+  function requireSession(req,res,next){const s=session(req);if(!s)return res.status(401).json({ok:false,error:'SESION_REQUERIDA'});req.granjaSession=s;next();}
+  function requireVault(){if(!vault)throw fail('CIFRADO_NO_CONFIGURADO');}
+  function validPlatform(p){if(!P.platforms.includes(p))throw fail('PLATAFORMA_INVALIDA');const c=configured(p);if(!c)throw fail('PROVEEDOR_NO_CONFIGURADO');return c;}
+  function idOf(req){if(!uuid.test(req.params.id||''))throw fail('BOT_NO_ENCONTRADO');return req.params.id;}
+  async function botOf(req){const b=await store.getBot(req.granjaSession.tenant,idOf(req));if(!b)throw fail('BOT_NO_ENCONTRADO');return b;}
+  function limitLogin(req){cleanup();const ip=req.ip||'unknown';if(!attempts.has(ip)&&attempts.size>=1000)return false;const a=attempts.get(ip)||{n:0,until:Date.now()+60000};a.n++;attempts.set(ip,a);return a.n<=5;}
+  async function lock(k,fn){if(locks.has(k))throw fail('OPERACION_EN_CURSO');locks.add(k);try{return await fn();}finally{locks.delete(k);}}
+  router.use(express.json({limit:'32kb'}));
+  router.use((req,res,next)=>{
+    res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer');
+    if(!['GET','HEAD','OPTIONS'].includes(req.method)&&req.get('Origin')!==origin)return res.status(403).json({ok:false,error:'ORIGEN_NO_AUTORIZADO'});
+    next();
   });
+  router.get('/health',route(async(_req,res)=>res.json({ok:true,service:'granja-mundial',databaseReachable:await store.health(),adminConfigured:Boolean(key),encryptionConfigured:Boolean(vault),platforms:P.platforms,externalActionsEnabled:false})));
+  router.post('/session',route(async(req,res)=>{
+    if(!key)return res.status(503).json({ok:false,error:'ADMIN_NO_CONFIGURADO'});
+    if(!limitLogin(req))return res.status(429).json({ok:false,error:'DEMASIADOS_INTENTOS'});
+    const tenant=req.body?.tenantId;
+    if(!passwordEqual(req.body?.password))return res.status(401).json({ok:false,error:'ACCESO_DENEGADO'});
+    if(typeof tenant!=='string'||!tenantPattern.test(tenant))throw fail('DATOS_INVALIDOS');
+    cleanup();if(sessions.size>=100)return res.status(503).json({ok:false,error:'SESIONES_AGOTADAS'});
+    sessions.delete(sid(req));const id=crypto.randomBytes(32).toString('base64url');
+    sessions.set(id,{id,tenant,expiresAt:Date.now()+TTL,flow:null,pending:null});
+    res.set('Set-Cookie',cookie(id,TTL/1000)).json({ok:true,tenantId:tenant,role:'farm_admin'});
+  }));
+  router.get('/session',requireSession,(req,res)=>res.json({ok:true,tenantId:req.granjaSession.tenant,role:'farm_admin'}));
+  router.post('/session/logout',requireSession,(req,res)=>{sessions.delete(req.granjaSession.id);res.set('Set-Cookie',cookie('',0)).json({ok:true});});
 
-  // Consultar plan y uso actual de un negocio
-  router.get('/api/granja-mundial/tenants/:tenantId/plan', guard, (req, res) => {
-    const cfg = getTenantConfig(req.params.tenantId);
-    const limits = PLAN_LIMITS[cfg.plan] || PLAN_LIMITS.starter;
-    const usedBots = bots.filter((b) => b.tenantId === cfg.tenantId).length;
-    res.json({ ok: true, tenant: cfg, limits, usedBots });
-  });
-
-  // Actualizar plan o estado de suscripción (al desactivar, pausa sus bots)
-  router.post('/api/granja-mundial/tenants/:tenantId/plan', guard, (req, res) => {
-    const cfg = getTenantConfig(req.params.tenantId);
-    const nextPlan = String(req.body?.plan || cfg.plan).toLowerCase();
-    if (PLAN_LIMITS[nextPlan]) cfg.plan = nextPlan;
-    if (typeof req.body?.active === 'boolean') {
-      cfg.active = req.body.active;
-      if (!cfg.active) {
-        bots.forEach((b) => {
-          if (b.tenantId === cfg.tenantId) b.status = 'paused';
-        });
-      }
-    }
-    const limits = PLAN_LIMITS[cfg.plan] || PLAN_LIMITS.starter;
-    const usedBots = bots.filter((b) => b.tenantId === cfg.tenantId).length;
-    res.json({ ok: true, tenant: cfg, limits, usedBots });
-  });
-
-  // Crear bot
-  router.post('/api/granja-mundial/bots', guard, (req, res) => {
-    const b = req.body || {};
-    const name = String(b.name || '').trim().slice(0, 120);
-    if (!name) return res.status(400).json({ ok: false, error: 'Nombre requerido' });
-    const tenantId = String(b.tenantId || 'default').slice(0, 80);
-    const cfg = getTenantConfig(tenantId);
-    if (!cfg.active) {
-      return res.status(403).json({ ok: false, error: 'Suscripción inactiva para este negocio.' });
-    }
-    const limits = PLAN_LIMITS[cfg.plan] || PLAN_LIMITS.starter;
-    const tenantBotsCount = bots.filter((x) => x.tenantId === tenantId).length;
-    if (tenantBotsCount >= limits.maxBots) {
-      return res.status(403).json({
-        ok: false,
-        error: `Límite alcanzado (${limits.maxBots} bots en ${limits.label}). Sube de plan para agregar más.`
-      });
-    }
-    const instructions = String(b.instructions || '').slice(0, 2000);
-    const bot = {
-      id: b.id ? String(b.id).slice(0, 64) : 'gm_' + Date.now(),
-      tenantId,
-      name,
-      purpose: String(b.purpose || 'Atención a clientes').slice(0, 120),
-      platform: String(b.platform || 'WhatsApp / Facebook').slice(0, 80),
-      pageName: String(b.pageName || '').slice(0, 120),
-      pageUrl: sanitizePageUrl(b.pageUrl),
-      instructions,
-      rateLimitPerMin: Math.max(1, Math.min(limits.maxRatePerMin, Number(b.rateLimitPerMin) || 30)),
-      avgLatencyMs: 900,
-      version: 1,
-      versions: [{ version: 1, at: new Date().toISOString(), instructions }],
-      status: b.status === 'paused' ? 'paused' : 'running',
-      runs: 0,
-      errors: 0,
-      lastRunAt: '',
-      lastResult: 'Creado en Granja Mundial.'
-    };
-    bots.unshift(bot);
-    res.json({ ok: true, bot });
-  });
-
-  // Editar bot (guarda nueva versión automáticamente)
-  router.put('/api/granja-mundial/bots/:id', guard, (req, res) => {
-    const bot = bots.find((x) => x.id === req.params.id);
-    if (!bot) return res.status(404).json({ ok: false, error: 'Bot no encontrado' });
-    const b = req.body || {};
-    if (b.name !== undefined) bot.name = String(b.name).trim().slice(0, 120) || bot.name;
-    if (b.purpose !== undefined) bot.purpose = String(b.purpose).slice(0, 120);
-    if (b.platform !== undefined) bot.platform = String(b.platform).slice(0, 80);
-    if (b.pageName !== undefined) bot.pageName = String(b.pageName).slice(0, 120);
-    if (b.pageUrl !== undefined) bot.pageUrl = sanitizePageUrl(b.pageUrl);
-    if (b.rateLimitPerMin !== undefined) {
-      bot.rateLimitPerMin = Math.max(1, Math.min(500, Number(b.rateLimitPerMin) || 30));
-    }
-    if (b.instructions !== undefined) {
-      const nextInst = String(b.instructions).slice(0, 2000);
-      if (nextInst !== bot.instructions) {
-        bot.version = (bot.version || 1) + 1;
-        bot.versions = bot.versions || [];
-        bot.versions.unshift({ version: bot.version, at: new Date().toISOString(), instructions: nextInst });
-        bot.instructions = nextInst;
-      }
-    }
-    res.json({ ok: true, bot });
-  });
-
-  // Clonar bot en 1 clic
-  router.post('/api/granja-mundial/bots/:id/clone', guard, (req, res) => {
-    const original = bots.find((x) => x.id === req.params.id);
-    if (!original) return res.status(404).json({ ok: false, error: 'Bot no encontrado' });
-    const cfg = getTenantConfig(original.tenantId);
-    const limits = PLAN_LIMITS[cfg.plan] || PLAN_LIMITS.starter;
-    const tenantBotsCount = bots.filter((x) => x.tenantId === original.tenantId).length;
-    if (tenantBotsCount >= limits.maxBots) {
-      return res.status(403).json({
-        ok: false,
-        error: `Límite alcanzado (${limits.maxBots} bots en ${limits.label}). Sube de plan para clonar.`
-      });
-    }
-    const copy = {
-      ...original,
-      id: 'gm_' + Date.now(),
-      name: `${original.name} (Copia)`,
-      status: 'paused',
-      runs: 0,
-      errors: 0,
-      versions: [...(original.versions || [])]
-    };
-    bots.unshift(copy);
-    res.json({ ok: true, bot: copy });
-  });
-
-  // Probar respuesta con detección de Handoff y Gemini real
-  router.post('/api/granja-mundial/bots/:id/test', guard, async (req, res) => {
-    const bot = bots.find((x) => x.id === req.params.id);
-    if (!bot) return res.status(404).json({ ok: false, error: 'Bot no encontrado' });
-    const message = String(req.body?.message || '').trim().slice(0, 1000);
-    if (!message) return res.status(400).json({ ok: false, error: 'Mensaje requerido' });
-
-    const lower = message.toLowerCase();
-    const matched = HANDOFF_KEYWORDS.find((k) => lower.includes(k));
-    if (matched) {
-      bot.status = 'handoff';
-      return res.json({
-        ok: true,
-        handoff: true,
-        keyword: matched,
-        source: 'handoff-guard',
-        reply: `Handoff automático activado por "${matched}". Un asesor humano debe continuar este chat.`,
-        bot
-      });
-    }
-
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (apiKey && typeof fetch === 'function') {
-      try {
-        const prompt = [
-          `Eres "${bot.name}", bot de "${bot.purpose}" para "${bot.pageName || bot.platform}".`,
-          bot.instructions ? `Instrucciones obligatorias: ${bot.instructions}` : '',
-          'Responde en español, breve y amable.',
-          `Mensaje del cliente: "${message}"`
-        ].filter(Boolean).join('\n');
-
-        const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] })
-          }
-        );
-        if (geminiRes.ok) {
-          const data = await geminiRes.json();
-          const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-          if (reply) return res.json({ ok: true, handoff: false, source: 'gemini-2.0-flash', reply });
-        }
-      } catch (_err) {
-        // Respaldo simulado si falla Gemini
-      }
-    }
-
-    res.json({
-      ok: true,
-      handoff: false,
-      source: 'simulacion-servidor',
-      reply: `¡Hola! Gracias por escribir a ${bot.pageName || bot.name}. Recibimos: "${message}". Con gusto te apoyamos.`
-    });
-  });
-
-  // Verificación del Webhook de WhatsApp (Meta Developers)
-  router.get('/api/whatsapp/webhook', (req, res) => {
-    const mode = req.query['hub.mode'];
-    const token = req.query['hub.verify_token'];
-    const challenge = req.query['hub.challenge'];
-    const verifyToken = process.env.META_VERIFY_TOKEN || '';
-
-    if (mode === 'subscribe' && token && verifyToken && token === verifyToken) {
-      return res.status(200).send(String(challenge || ''));
-    }
-    return res.sendStatus(403);
-  });
-
-  // Recepción de mensajes reales de WhatsApp (Webhook POST)
-  router.post('/api/whatsapp/webhook', async (req, res) => {
-    res.sendStatus(200);
-
+  function pendingAccounts(s){
+    if(!s.pending||s.pending.until<=Date.now()){s.pending=null;return null;}
+    return {platform:s.pending.platform,accounts:s.pending.accounts,expiresAt:s.pending.until};
+  }
+  router.get('/connections',requireSession,route(async(req,res)=>{
+    const s=req.granjaSession;
+    const accounts=await store.listLinks(s.tenant);
+    res.json({ok:true,tenantId:s.tenant,encryptionConfigured:Boolean(vault),connections:P.platforms.map(p=>{
+      const cfg=configured(p);
+      return {platform:p,label:P.labels[p],mode:p==='telegram'||p==='whatsapp'?'token':'oauth',configured:Boolean(cfg),callback:cfg?.mode==='oauth'?cfg.redirectUri:null,accounts:accounts.filter(a=>a.platform===p).map(a=>({...a,validity:a.validity==='identity_verified'&&a.expiresAt!==null&&a.expiresAt<=Date.now()?'expired':a.validity}))};
+    }),pending:pendingAccounts(s)});
+  }));
+  router.post('/connections/:platform/begin',requireSession,route(async(req,res)=>{
+    requireVault();const c=validPlatform(req.params.platform);
+    if(c.mode!=='oauth')throw fail('PLATAFORMA_INVALIDA');
+    if(!await store.health())throw fail('BASE_NO_CONFIGURADA');
+    const s=req.granjaSession, f=P.begin(c);s.pending=null;s.flow={...f,platform:c.platform,until:Date.now()+FLOW_TTL};
+    res.json({ok:true,authUrl:f.url});
+  }));
+  router.get('/oauth/:platform/callback',route(async(req,res)=>{
+    // Cookie Lax para el retorno oficial. No hay fallback de tenant ni de state.
+    const s=session(req), f=s?.flow;
+    const done=code=>res.redirect(303,'/granja-mundial.html?connection='+encodeURIComponent(code));
+    if(!s||!f||f.until<=Date.now()||f.platform!==req.params.platform||typeof req.query.state!=='string'||req.query.state!==f.state)return done('FLUJO_INVALIDO');
+    s.flow=null;
+    if(req.query.error)return done('AUTORIZACION_CANCELADA');
     try {
-      const value = req.body?.entry?.[0]?.changes?.[0]?.value;
-      const msg = value?.messages?.[0];
-      if (!msg || msg.type !== 'text') return;
+      requireVault();const c=validPlatform(f.platform);
+      const g=await P.exchange(c,req.query.code,f.verifier,request), accounts=await P.discover(c,g,request);
+      if(!accounts.length)throw fail('SIN_CUENTAS_AUTORIZADAS');
+      if(!sessions.has(s.id)||s.expiresAt<=Date.now())throw fail('SESION_REQUERIDA');
+      s.pending={platform:c.platform,grant:g,accounts,until:Date.now()+FLOW_TTL};
+      return done('SELECCIONAR_CUENTA');
+    }catch(e){return done(msgCodes.has(e.code)?e.code:'PROVEEDOR_NO_DISPONIBLE');}
+  }));
+  router.post('/connections/:platform/token',requireSession,route(async(req,res)=>{
+    requireVault();const c=validPlatform(req.params.platform);
+    if(c.mode!=='token')throw fail('PLATAFORMA_INVALIDA');
+    if(!await store.health())throw fail('BASE_NO_CONFIGURADA');
+    const s=req.granjaSession;s.flow=null;s.pending=null;
+    const g=await P.authorizeToken(c,req.body?.token,req.body?.wabaId,request);
+    const accounts=await P.discover(c,g,request);
+    if(!accounts.length)throw fail('SIN_CUENTAS_AUTORIZADAS');
+    s.pending={platform:c.platform,grant:g,accounts,until:Date.now()+FLOW_TTL};
+    res.json({ok:true,pending:pendingAccounts(s)});
+  }));
+  router.post('/connections/:platform/select',requireSession,route(async(req,res)=>{
+    requireVault();const s=req.granjaSession,p=s.pending;
+    if(!p||p.until<=Date.now()||p.platform!==req.params.platform)throw fail('FLUJO_INVALIDO');
+    if(p.grant.expiresAt!==null&&p.grant.expiresAt<=Date.now())throw fail('AUTORIZACION_CADUCADA');
+    const a=p.accounts.find(v=>v.accountId===req.body?.accountId);
+    if(!a||req.body?.confirm!==true)throw fail('CUENTA_NO_AUTORIZADA');
+    const k=JSON.stringify([s.tenant,p.platform,a.accountId]);
+    const l=await lock(k,async()=>{
+      if(s.pending!==p)throw fail('FLUJO_INVALIDO');
+      // Exactamente una cuenta por consentimiento aplicado; no reasignar ni borrar otras.
+      const current=(await P.discover(validPlatform(p.platform),p.grant,request)).find(x=>x.accountId===a.accountId);
+      if(!current)throw fail('CUENTA_NO_AUTORIZADA');
+      const l=await store.saveLink(s.tenant,p.platform,current,p.grant);s.pending=null;return l;
+    });
+    res.json({ok:true,account:l});
+  }));
 
-      const from = String(msg.from || '').trim();
-      const text = String(msg.text?.body || '').trim();
-      const phoneNumberId = value?.metadata?.phone_number_id || process.env.META_PHONE_NUMBER_ID || '';
-      const metaToken = process.env.META_ACCESS_TOKEN || '';
-
-      if (!from || !text) return;
-
-      const bot = bots.find((b) => b.status === 'running') || bots[0];
-      if (!bot) return;
-
-      const lower = text.toLowerCase();
-      const matched = HANDOFF_KEYWORDS.find((k) => lower.includes(k));
-      let replyText = '';
-
-      if (matched) {
-        bot.status = 'handoff';
-        bot.lastRunAt = new Date().toISOString();
-        bot.lastResult = `Handoff WhatsApp por "${matched}" (${from}).`;
-        replyText = 'Gracias por escribirnos. En este momento paso tu chat con un asesor humano para ayudarte personalmente.';
-      } else {
-        const apiKey = process.env.GEMINI_API_KEY;
-        if (apiKey && typeof fetch === 'function') {
-          try {
-            const prompt = [
-              `Eres "${bot.name}", bot de "${bot.purpose}" para "${bot.pageName || bot.platform}".`,
-              bot.instructions ? `Instrucciones obligatorias: ${bot.instructions}` : '',
-              bot.faqs ? `Conocimiento oficial (FAQs / Precios): ${bot.faqs}` : '',
-              'Responde en español, breve, amable y sin inventar datos.',
-              `Mensaje del cliente: "${text}"`
-            ].filter(Boolean).join('\n');
-
-            const geminiRes = await fetch(
-              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-              {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }] })
-              }
-            );
-            if (geminiRes.ok) {
-              const data = await geminiRes.json();
-              replyText = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-            }
-          } catch (_err) {
-            // Respaldo si falla Gemini
-          }
+  async function checkLink(tenant,platform,accountId) {
+    requireVault();const c=validPlatform(platform);
+    if(typeof accountId!=='string'||!accountId||accountId.length>256)throw fail('CUENTA_NO_ENLAZADA');
+    return lock(JSON.stringify([tenant,platform,accountId]),async()=>{
+      const gOld=await store.grant(tenant,platform,accountId);
+      let g=gOld;
+      try {
+        if(g.expiresAt!==null&&g.expiresAt<=Date.now()+30000){
+          g=await P.refresh(c,g,request);
+          await store.updateGrant(tenant,platform,accountId,g);
         }
-
-        if (!replyText) {
-          replyText = `¡Hola! Gracias por escribir a ${bot.pageName || bot.name}. Recibimos tu mensaje y en breve te apoyamos.`;
-        }
-
-        bot.runs = (bot.runs || 0) + 1;
-        bot.lastRunAt = new Date().toISOString();
-        bot.lastResult = `Respondido por WhatsApp a ${from}.`;
+        const a=(await P.discover(c,g,request)).find(x=>x.accountId===accountId);
+        if(!a)throw fail('CUENTA_NO_AUTORIZADA');
+        return await store.saveLink(tenant,platform,a,g);
+      }catch(e){
+        await store.invalidate(tenant,platform,accountId,['AUTORIZACION_CADUCADA','TOKEN_INVALIDO','CUENTA_NO_AUTORIZADA','PERMISOS_INSUFICIENTES'].includes(e.code)?'revoked_or_expired':'unconfirmed');
+        throw e;
       }
+    });
+  }
+  router.post('/connections/:platform/verify',requireSession,route(async(req,res)=>{
+    const account=await checkLink(req.granjaSession.tenant,req.params.platform,req.body?.accountId);
+    res.json({ok:true,account,kind:'identity_check'});
+  }));
+  router.post('/connections/:platform/disconnect',requireSession,route(async(req,res)=>{
+    const tenant=req.granjaSession.tenant,p=req.params.platform,id=req.body?.accountId;
+    if(!P.platforms.includes(p)||typeof id!=='string'||!id||id.length>256||req.body?.confirm!==true)throw fail('DATOS_INVALIDOS');
+    const removed=await lock(JSON.stringify([tenant,p,id]),()=>store.invalidate(tenant,p,id,'disconnected',true));
+    if(!removed)throw fail('CUENTA_NO_ENLAZADA');
+    res.json({ok:true,localOnly:true});
+  }));
 
-      if (metaToken && phoneNumberId && typeof fetch === 'function') {
-        await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${metaToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            to: from,
-            type: 'text',
-            text: { body: replyText.slice(0, 4000) }
-          })
-        });
-      }
-    } catch (_err) {
-      // Evita tumbar el servidor ante payloads inesperados
-    }
+  function botFields(body,previous={}){
+    const name=bounded(body.name??previous.name,140);if(!name)throw fail('NOMBRE_REQUERIDO');
+    const platform=body.platform??previous.platform;
+    if(!supportedLabels.includes(platform))throw fail('PLATAFORMA_INVALIDA');
+    const rate=Number(body.rateLimitPerMin??previous.rateLimitPerMin??30);
+    if(!Number.isInteger(rate)||rate<1||rate>500)throw fail('DATOS_INVALIDOS');
+    const pageUrl=bounded(body.pageUrl??previous.pageUrl,1000);
+    if(pageUrl){try{const u=new URL(pageUrl);if(u.protocol!=='https:'||u.username||u.password)throw Error();}catch{throw fail('DATOS_INVALIDOS');}}
+    const fields={name,platform,rateLimitPerMin:rate,pageUrl};
+    for(const [k,max] of Object.entries({purpose:200,pageName:256,instructions:4000,faqs:4000,goal:800,task:800,schedule:120}))fields[k]=bounded(body[k]??previous[k],max);
+    fields.accountId=bounded(body.accountId??previous.accountId,256);
+    if(!platformLabels[platform]&&fields.accountId)throw fail('CUENTA_NO_AUTORIZADA');
+    return fields;
+  }
+  async function checkBinding(tenant,fields){
+    if(!fields.accountId)return null;
+    const a=await store.getLink(tenant,platformLabels[fields.platform],fields.accountId);
+    if(!a)throw fail('CUENTA_NO_AUTORIZADA');
+    return a;
+  }
+  // Se conserva el contrato de planes del antiguo módulo, ahora sólo como límites locales
+  // y sin atribuir al negocio una suscripción comercial que no ha sido comprobada.
+  router.get('/tenants/:tenantId/plan',requireSession,route(async(req,res)=>{
+    if(req.params.tenantId!==req.granjaSession.tenant)return res.status(403).json({ok:false,error:'NEGOCIO_NO_AUTORIZADO'});
+    res.json({ok:true,...await store.getPlan(req.granjaSession.tenant),billing:false});
+  }));
+  router.post('/tenants/:tenantId/plan',requireSession,route(async(req,res)=>{
+    if(req.params.tenantId!==req.granjaSession.tenant)return res.status(403).json({ok:false,error:'NEGOCIO_NO_AUTORIZADO'});
+    if(req.body?.confirm!==true)throw fail('DATOS_INVALIDOS');
+    res.json({ok:true,...await store.setPlan(req.granjaSession.tenant,req.body.plan,req.body.active),billing:false});
+  }));
+  router.get('/bots',requireSession,route(async(req,res)=>{
+    // No confiar en ?tenantId=...: la autoridad es la sesión.
+    const tenant=req.granjaSession.tenant;
+    if(req.query.tenantId!==undefined&&req.query.tenantId!==tenant)return res.status(403).json({ok:false,error:'NEGOCIO_NO_AUTORIZADO'});
+    res.json({ok:true,tenantId:tenant,bots:await store.listBots(tenant)});
+  }));
+  router.post('/bots',requireSession,route(async(req,res)=>{
+    const tenant=req.granjaSession.tenant, f=botFields(req.body||{}), a=await checkBinding(tenant,f);
+    const bot={...f,id:crypto.randomUUID(),tenantId:tenant,status:req.body?.status==='running'&&validLink(a)?'running':'paused',
+      runs:0,errors:0,version:1,versions:[{version:1,at:new Date().toISOString(),instructions:f.instructions}],connectionChecks:0,lastResult:'Sin ejecución de tareas'};
+    res.status(201).json({ok:true,bot:await store.createBot(tenant,bot)});
+  }));
+  router.put('/bots/:id',requireSession,route(async(req,res)=>{
+    const tenant=req.granjaSession.tenant,b=await botOf(req),f=botFields(req.body||{},b);
+    const a=await checkBinding(tenant,f), changed=b.instructions!==f.instructions;
+    const version=(b.version||1)+(changed?1:0);
+    const patch={...f,status:validLink(a)&&b.status==='running'?'running':'paused',version,versions:changed?[...(b.versions||[]).slice(-19),{version,at:new Date().toISOString(),instructions:f.instructions}]:b.versions};
+    const bot=await store.updateBot(tenant,b.id,patch);if(!bot)throw fail('BOT_NO_ENCONTRADO');res.json({ok:true,bot});
+  }));
+  router.post('/bots/:id/clone',requireSession,route(async(req,res)=>{
+    const tenant=req.granjaSession.tenant,b=await botOf(req);
+    const copy={...b,id:crypto.randomUUID(),name:bounded(b.name,132)+' (Copia)',status:'paused',runs:0,errors:0,connectionChecks:0,lastResult:'Sin ejecución de tareas'};
+    delete copy.lastCheckAt;
+    res.status(201).json({ok:true,bot:await store.createBot(tenant,copy)});
+  }));
+  router.post('/bots/:id/status',requireSession,route(async(req,res)=>{
+    const tenant=req.granjaSession.tenant,b=await botOf(req),status=req.body?.status;
+    if(!['running','paused'].includes(status))throw fail('ESTADO_INVALIDO');
+    if(status==='running'&&!validLink(await checkBinding(tenant,b)))throw fail('CUENTA_NO_VERIFICADA');
+    const bot=await store.updateBot(tenant,b.id,{status});if(!bot)throw fail('BOT_NO_ENCONTRADO');
+    res.json({ok:true,bot,workerEnabled:false});
+  }));
+  router.post('/bots/:id/run',requireSession,route(async(req,res)=>{
+    // "Ejecutar" sólo acepta una acción explícita de verificación. No inventa tareas, respuestas ni publicaciones.
+    if(req.body?.action!=='verify_connection')throw fail('TAREA_NO_HABILITADA');
+    const tenant=req.granjaSession.tenant,b=await botOf(req);
+    if(!b.accountId||!platformLabels[b.platform])throw fail('CUENTA_NO_ENLAZADA');
+    const account=await checkLink(tenant,platformLabels[b.platform],b.accountId);
+    const bot=await store.updateBot(tenant,b.id,{lastCheckAt:new Date().toISOString(),lastResult:'Identidad de cuenta verificada; ninguna tarea externa ejecutada.'});
+    if(!bot)throw fail('BOT_NO_ENCONTRADO');res.json({ok:true,bot,account,kind:'identity_check'});
+  }));
+  router.post(['/bots/:id/preview','/bots/:id/test'],requireSession,route(async(req,res)=>{
+    const b=await botOf(req),message=bounded(req.body?.message,2000);
+    if(!message)throw fail('DATOS_INVALIDOS');
+    if(/\b(asesor|humano|queja|reclamo|reembolso|demanda|enojado)\b|mal servicio/i.test(message))return res.json({ok:true,kind:'handoff',reply:'La regla de atención solicita intervención humana. No se envió ningún mensaje.'});
+    // No se activa por tener una API key: requiere consentimiento/configuración explícitos.
+    const model=bounded(env.GEMINI_TEXT_MODEL,100);
+    if(env.GRANJA_GEMINI_PREVIEW_ENABLED!=='true'||!env.GEMINI_API_KEY||!/^gemini-[a-zA-Z0-9._-]+$/.test(model))throw fail('PREVIA_NO_HABILITADA');
+    let r,data;
+    try{r=await request('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+      method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.GEMINI_API_KEY},redirect:'error',signal:AbortSignal.timeout(15000),
+      body:JSON.stringify({systemInstruction:{parts:[{text:'Borrador interno. Usa sólo datos del negocio proporcionados. No inventes información ni acciones. '+b.instructions+'\nFAQ: '+b.faqs}]},contents:[{role:'user',parts:[{text:message}]}],generationConfig:{maxOutputTokens:400}})});
+      data=await r.json();}catch{throw fail('PREVIA_NO_DISPONIBLE');}
+    const reply=data?.candidates?.[0]?.content?.parts?.map(x=>x.text||'').join('').trim();
+    if(!r.ok||!reply)throw fail('PREVIA_NO_DISPONIBLE');
+    res.json({ok:true,kind:'draft',reply});
+  }));
+  router.delete('/bots/:id',requireSession,route(async(req,res)=>{
+    const tenant=req.granjaSession.tenant,id=idOf(req);
+    if(req.body?.confirm!==true)throw fail('DATOS_INVALIDOS');
+    if(!await store.removeBot(tenant,id))throw fail('BOT_NO_ENCONTRADO');
+    res.json({ok:true,removedId:id});
+  }));
+  router.use((err,_req,res,_next)=>{
+    const code=msgCodes.has(err.code)?err.code:err.type==='entity.parse.failed'?'DATOS_INVALIDOS':'SERVICIO_NO_DISPONIBLE';
+    const status=['BOT_NO_ENCONTRADO','CUENTA_NO_ENLAZADA'].includes(code)?404:['CUENTA_EN_OTRO_NEGOCIO','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','OPERACION_EN_CURSO','CAPACIDAD_AGOTADA','PLAN_INACTIVO'].includes(code)?409:['BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','PROVEEDOR_NO_CONFIGURADO','SERVICIO_NO_DISPONIBLE','PROVEEDOR_NO_DISPONIBLE','PREVIA_NO_DISPONIBLE'].includes(code)?503:400;
+    res.status(status).json({ok:false,error:code});
   });
-
-  // Eliminar bot
-  router.delete('/api/granja-mundial/bots/:id', guard, (req, res) => {
-    const idx = bots.findIndex((x) => x.id === req.params.id);
-    if (idx === -1) return res.status(404).json({ ok: false, error: 'Bot no encontrado' });
-    const [removed] = bots.splice(idx, 1);
-    res.json({ ok: true, removedId: removed.id });
-  });
-
-  return { router, bots };
+  return router;
 }
-
-module.exports = { createGranjaMundialModule };
+// Autoridad del módulo existente; las rutas se montan una sola vez en /api/granja-mundial.
+// No se activa el webhook legado ni su fallback simulado: sólo la identidad de redes.
+function createGranjaMundialModule(options){return {router:createGranjaRouter(options)};}
+module.exports={createGranjaMundialModule,createGranjaRouter,PUBLIC_ORIGIN,PREFIX};

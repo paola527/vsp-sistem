@@ -1,0 +1,46 @@
+const assert=require('node:assert/strict');
+const {chromium}=require('playwright');
+const {PGlite}=require('@electric-sql/pglite');
+const {createStore,createVault}=require('./store');
+const {createGranjaRouter}=require('../granja-mundial-module');
+const express=require('express');
+(async()=>{
+  const env={SUPER_ADMIN_KEY:'local-only-password-for-test',GRANJA_ENCRYPTION_KEY:'bc'.repeat(32)};
+  const db=new PGlite();await db.waitReady;
+  const query=async(...a)=>{const q=await db.query(...a);return {...q,rowCount:q.affectedRows??q.rows.length}};
+  const store=createStore({query,connect:async()=>({query,release(){}})},createVault(env.GRANJA_ENCRYPTION_KEY));
+  const app=express();const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  app.use('/api/granja-mundial',createGranjaRouter({env,origin,store,secureCookie:false,request:async(u)=>{assert.ok(u.endsWith('/getMe'));return {ok:true,status:200,json:async()=>({ok:true,result:{id:777,is_bot:true,username:'bot_prueba'}})}}}));
+  app.get('/granja-mundial.html',(_req,res)=>res.sendFile(require('node:path').resolve(__dirname,'../granja-mundial.html')));
+  const bundled=require('@sparticuz/chromium').default;
+  const browser=await chromium.launch({executablePath:await bundled.executablePath(),headless:true,args:bundled.args.filter(x=>x!=='--disable-web-security')});
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+  try{
+    await page.goto(origin+'/granja-mundial.html');
+    await page.locator('#loginModal.open').waitFor();
+    assert.equal(await page.locator('#mTotal').innerText(),'0');
+    await page.locator('#loginTenant').fill('test-business');await page.locator('#farmPassword').fill(env.SUPER_ADMIN_KEY);await page.locator('#loginSubmit').click();
+    await page.waitForFunction(()=>document.getElementById('farmStatus').textContent.includes('En vivo'));
+    await page.getByRole('button',{name:'🔌 Conexiones API',exact:true}).click();
+    await page.locator('#apiStatusList').getByText('Telegram',{exact:true}).waitFor();
+    await page.locator('#apiStatusList .help-block').filter({hasText:'Telegram'}).getByRole('button',{name:'Enlazar',exact:true}).click();
+    await page.locator('#providerToken').fill('12345:abcdefghijklmnopqrstuvwxyz_12345');
+    await page.getByRole('button',{name:'Verificar identidad',exact:true}).click();
+    await page.getByRole('button',{name:'Vincular esta cuenta',exact:true}).click();
+    await page.locator('#apiStatusList').getByText(/@bot_prueba/).waitFor();
+    await page.locator('#apiModal').getByRole('button',{name:'Cerrar ✕'}).click();
+    await page.locator('#botName').fill('Bot prueba interfaz');
+    await page.locator('[data-step="2"]').click();await page.locator('#botPlatform').selectOption('Telegram');
+    await page.locator('[data-step="3"]').click();await page.locator('#botAccount').selectOption('777');
+    await page.locator('[data-step="5"]').click();await page.locator('#saveBotBtn').click();
+    await page.locator('#botList').getByText('Bot prueba interfaz',{exact:false}).waitFor();
+    await page.reload();await page.locator('#botList').getByText('Bot prueba interfaz',{exact:false}).waitFor();
+    await page.locator('#botList').getByRole('button',{name:'🔎 Verificar enlace'}).click();
+    await page.locator('#logsBox').getByText(/identidad verificada; no se ejecutaron/).waitFor();
+    assert.equal(await page.locator('#mSuccess').innerText(),'—');
+    assert.deepEqual(errors,[]);
+    console.log('UI móvil: acceso, Telegram, selección, alta persistente, recarga, verificación real, sin éxito ficticio — OK');
+  }finally{await browser.close();await new Promise(r=>server.close(r));await db.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});

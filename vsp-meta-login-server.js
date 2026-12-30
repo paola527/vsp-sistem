@@ -5,6 +5,20 @@ const path = require('path');
 
 const app = express();
 const { createBotFarmModule } = require('./bot-farm-module');
+const { createGranjaMundialModule } = require('./granja-mundial-module');
+// Granja Mundial: rutas independientes, sesión y datos por negocio.
+// Montar antes de express.static y del módulo de demostración anterior.
+app.use('/api/granja-mundial', createGranjaMundialModule().router);
+// No servir el código de Granja ni el archivo privado de programaciones por express.static.
+app.use((req, res, next) => {
+  let pathname;
+  try { pathname = decodeURIComponent(req.path); } catch { return res.sendStatus(400); }
+  const file = path.resolve(__dirname, '.' + pathname);
+  const farmDir = path.join(__dirname, 'granja');
+  const privateStore = process.env.VSP_STORE_PATH ? path.resolve(process.env.VSP_STORE_PATH) : path.join(__dirname, 'vsp-store.json');
+  if (file === farmDir || file.startsWith(farmDir + path.sep) || file === path.join(__dirname, 'granja-mundial-module.js') || file === privateStore) return res.sendStatus(404);
+  return next();
+});
 
 // Servir archivos estáticos desde la raíz del proyecto (incluye granja-mundial.html)
 app.use(express.static(path.join(__dirname)));
