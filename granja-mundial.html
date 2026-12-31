@@ -113,6 +113,13 @@
     .calendar-days > button[aria-pressed="true"] { border-color:var(--teal);background:rgba(13,148,136,.26); }
     .calendar-days small { font-size:.68rem;color:#a7f3d0;white-space:nowrap; }
     #calendarModule { min-width:0; margin-top:8px; padding:12px; }
+    #calendarDisclosure > summary { cursor:pointer; color:var(--teal); font-weight:800; line-height:1.5; overflow-wrap:anywhere; }
+    #calendarDisclosure > summary::marker { color:var(--teal); }
+    #calendarDisclosure > summary:focus-visible { outline:2px solid var(--teal); outline-offset:4px; border-radius:4px; }
+    #calendarDisclosure[open] > summary { margin-bottom:12px; }
+    #calendarDisclosure .calendar-close-label, #calendarDisclosure[open] .calendar-open-label { display:none; }
+    #calendarDisclosure[open] .calendar-close-label { display:inline; }
+    .calendar-toggle-label { display:inline; font-size:.76rem; color:#cbd5e1; font-weight:600; margin-inline-start:6px; }
     #calendarForm label { display:flex;flex-direction:column;gap:5px;min-width:0; }
     #calendarForm input,#calendarForm select,#calendarForm textarea { width:100%;min-width:0; }
     #calendarExtraPages select { flex:1 1 180px;width:auto;min-width:0; }
@@ -349,7 +356,8 @@
               <div id="pendingFilesLabel" role="status">📎 Por subir: 0</div><div id="pendingFilesList"></div>
               <div id="savedFilesList"></div>
               <section class="card" id="calendarModule">
-                <h2><span id="calendarPanelTitle">📅 Calendario y panel de publicación</span></h2>
+                <details id="calendarDisclosure">
+                  <summary id="calendarToggle"><span id="calendarPanelTitle">📅 Calendario y panel de publicación</span><span class="calendar-toggle-label calendar-open-label">· Abrir</span><span class="calendar-toggle-label calendar-close-label">· Cerrar</span></summary>
                 <p class="wizard-slide-sub">Hora de Mérida, Yucatán. Agenda por bot y página vinculada; no realiza publicaciones ni envíos automáticos.</p>
                 <p id="calendarAccessNote" class="wizard-slide-sub" role="status"></p>
                 <button id="calendarAccessBtn" type="button" onclick="openLogin()" hidden>🔐 Iniciar sesión</button>
@@ -364,12 +372,16 @@
                   <div class="form-grid">
                     <label>Fecha<input type="date" id="calendarDate" required onchange="calendarDateChanged()"></label>
                     <label>Hora (Mérida)<input type="time" id="calendarTime" required value="09:00"></label>
-                    <label>Bot y página<select id="calendarBot" required onchange="calendarPrimaryChanged()"></select></label>
+                    <label>Bot responsable y página<select id="calendarBot" required onchange="calendarPrimaryChanged()"></select></label>
                     <label>Acción<select id="calendarAction" required>
                       <option value="publicar">Preparar publicación</option><option value="responder">Atender mensajes</option>
                       <option value="seguimiento">Dar seguimiento</option><option value="verificar">Verificar enlace</option>
                       <option value="promocion">Preparar promoción</option><option value="revision">Revisar página</option><option value="otra">Otra acción</option>
                     </select></label>
+                  </div>
+                  <div class="calendar-nav">
+                    <button type="button" id="calendarChooseBot" onclick="openCalendarBotPicker()">🔎 Elegir bot guardado</button>
+                    <button type="button" id="calendarUseCurrent" onclick="useCurrentCalendarBot()" hidden>↩ Usar bot actual</button>
                   </div>
                   <div class="calendar-entry" id="calendarTargets">
                     <strong>Páginas de la acción</strong>
@@ -384,6 +396,7 @@
                 <div role="status" id="calendarStatus" class="wizard-slide-sub"></div>
                 <h3 id="calendarDayTitle">Acciones del día</h3>
                 <div id="calendarActionList"></div>
+                </details>
               </section>
             </div>
           </div>
@@ -477,6 +490,13 @@
     </div>
   </div>
 
+  <div class="help-backdrop" id="calendarBotPicker" onclick="if(event.target.id==='calendarBotPicker') closeModal('calendarBotPicker')">
+    <div class="help-sheet" role="dialog" aria-modal="true" aria-labelledby="calendarPickerTitle">
+      <div class="help-sheet-head"><div class="help-sheet-title" id="calendarPickerTitle">Seleccionar bot guardado</div><button type="button" onclick="closeModal('calendarBotPicker')">Cerrar ✕</button></div>
+      <input type="search" id="calendarBotSearch" aria-label="Buscar bot guardado" placeholder="Buscar nombre o página" oninput="renderCalendarBotPicker()">
+      <div id="calendarBotPickerList" role="status"></div>
+    </div>
+  </div>
   <div class="help-backdrop" id="helpModal" onclick="if(event.target.id==='helpModal') closeModal('helpModal')">
     <div class="help-sheet">
       <div class="help-sheet-head"><div class="help-sheet-title" id="helpModalTitle">? Guía</div><button type="button" onclick="closeModal('helpModal')">Cerrar ✕</button></div>
@@ -519,6 +539,7 @@
     const HANDOFF_KEYWORDS = ['asesor', 'humano', 'queja', 'reclamo', 'reembolso', 'demanda', 'enojado', 'mal servicio'];
     let publicationBotId=null, publicationFileSeq=0, publicationFilesReady=false, pendingFiles=[], savedFiles=[], calendarActions=[], calendarMonth='', calendarDay='', calendarEditId=null, calendarSeq=0, calendarFresh=false;
     let extraCalendarBots=[],calendarEditBotId=null,sharedFilesEdit=false,calendarRequest=null,calendarSaving=false;
+    let calendarWizardContext=false,calendarWizardBotId=null,calendarUsesCurrent=false;
     let editingBotId = null, wizardStep = 0, activeModuleKey = 'atencion', statusFilter = 'all', testingBotId = null, pendingDeleteBotId = null, soundEnabled = true;
 
     const MODULES = [
@@ -553,7 +574,7 @@
       clearLogs();cancelEdit();resetCalendar();testingBotId=null;pendingDeleteBotId=null;
       for(const id of ['botName','botPageName','botPageUrl','botInstructions','botFaqs','botGoal','botTask','testBotInput','providerToken','providerWaba'])document.getElementById(id).value='';
       for(const id of ['testBotOutput','versionList','apiStatusList','providerPending','deleteConfirmText'])document.getElementById(id).textContent='';
-      for(const id of ['apiModal','testBotModal','versionModal','deleteConfirmModal'])closeModal(id);
+      for(const id of ['apiModal','testBotModal','versionModal','deleteConfirmModal','calendarBotPicker'])closeModal(id);
       cancelProviderToken();renderBots();renderAccountSelect();
     }
     async function api(path,method='GET',body) {
@@ -658,7 +679,9 @@
     }
 
     function goWizardStep(idx,calendarHandled=false) {
+      const previousStep=wizardStep;
       wizardStep = Math.max(0, Math.min(6, idx));
+      if(previousStep===6&&wizardStep!==6)document.getElementById('calendarDisclosure').open=false;
       document.querySelectorAll('.wizard-slide').forEach((el) => el.classList.toggle('active', Number(el.dataset.slide) === wizardStep));
       document.querySelectorAll('.wizard-pill').forEach((btn) => {
         const s = Number(btn.dataset.step);
@@ -670,8 +693,10 @@
       document.getElementById('wizardStepLabel').textContent = `Paso ${wizardStep + 1} de 7`;
       updateWizardSummary();
       if(wizardStep===6&&!calendarHandled){
-        const selected=editingBotId??null;
-        if(!calendarMonth||publicationBotId!==selected)openCalendar(selected,Boolean(selected),{navigate:false,scroll:false});
+        const saved=state.bots.find(b=>b.id===calendarWizardBotId);
+        const selected=editingBotId??(calendarWizardContext&&saved&&saved.name===field('botName').trim()?saved.id:null);
+        if(!calendarMonth||!calendarWizardContext||calendarWizardBotId!==selected)openCalendar(selected,Boolean(selected),{navigate:false,scroll:false});
+        else renderCalendarBots();
       }
     }
     const moveWizard = (d) => goWizardStep(wizardStep + d);
@@ -787,7 +812,7 @@
         const d=await api(path,editingBotId?'PUT':'POST',payload);
         addLog('OK','Bot guardado en el servidor: '+d.bot.name+(d.bot.status==='paused'?' · Pausado':' · Habilitado para verificación'));
         cancelEdit();await syncBots();
-        if(epoch===authEpoch&&wizardStep===6)await openCalendar(d.bot.id,true,{navigate:false,scroll:false});
+        if(epoch===authEpoch&&wizardStep===6)await bindSavedWizardBot(d.bot.id);
       });}finally{save.disabled=false;}
     }
     function editBot(id){
@@ -979,7 +1004,7 @@
     }
     function resetCalendarEdit(){
       calendarEditId=null;calendarEditBotId=null;sharedFilesEdit=false;extraCalendarBots=[];calendarRequest=null;
-      document.getElementById('calendarSave').textContent=publicationBotId?'Programar borrador':'Programar acción';
+      document.getElementById('calendarSave').textContent='Programar acción';
       document.getElementById('calendarCancelEdit').hidden=true;
       document.getElementById('calendarInstructions').value='';
       document.querySelectorAll('#publicationFileList input').forEach(c=>c.checked=false);
@@ -987,7 +1012,9 @@
       if(wizardStep===6&&state.tenantId)loadPublicationFiles();
     }
     function resetCalendar(){
-      ++calendarSeq;++publicationFileSeq;publicationFilesReady=false;publicationBotId=null;calendarActions=[];calendarFresh=false;calendarMonth='';calendarDay='';resetCalendarEdit();
+      ++calendarSeq;++publicationFileSeq;publicationFilesReady=false;publicationBotId=null;calendarActions=[];calendarFresh=false;calendarMonth='';calendarDay='';
+      calendarWizardContext=false;calendarWizardBotId=null;calendarUsesCurrent=false;
+      document.getElementById('calendarDisclosure').open=false;document.getElementById('calendarBotPickerList').replaceChildren();closeModal('calendarBotPicker');resetCalendarEdit();
       for(const id of ['calendarDays','calendarActionList','calendarStatus','calendarBot','publicationFileList'])document.getElementById(id).replaceChildren();
       if(wizardStep===6)openCalendar(undefined,false,{navigate:false,scroll:false});
     }
@@ -997,13 +1024,61 @@
         return {id:b.id,key:JSON.stringify([b.platform,b.accountId]),label:b.name+' · '+b.platform+' · '+(account?.name||b.accountId)};
       });
     }
+    function calendarPendingCurrent(){return calendarWizardContext&&calendarUsesCurrent&&!calendarWizardBotId&&!calendarEditId;}
+    function calendarMatches(a){return !calendarPendingCurrent()&&(!publicationBotId||a.botId===publicationBotId);}
+    function calendarHeading(){
+      const bot=state.bots.find(b=>b.id===publicationBotId);
+      document.getElementById('calendarPanelTitle').textContent=calendarPendingCurrent()?'📅 Calendario y publicación · '+(field('botName').trim()||'Bot actual')+' (por guardar)':bot?'📅 Calendario y publicación · '+bot.name:'📅 Calendario y panel de publicación';
+    }
     function renderCalendarBots(selected){
-      const select=document.getElementById('calendarBot'),fixed=publicationBotId??calendarEditBotId,prior=fixed??selected??select.value;
-      select.disabled=Boolean(fixed)||!state.tenantId;
-      select.replaceChildren(new Option('Elige un bot con página verificada',''));
-      for(const b of calendarEligibleBots())if(!fixed||b.id===fixed)select.append(new Option(b.label,b.id));
-      if([...select.options].some(o=>o.value===prior))select.value=prior;
-      renderExtraCalendarBots();
+      const select=document.getElementById('calendarBot'),fixed=calendarEditBotId??publicationBotId,prior=fixed??selected??select.value,pending=calendarPendingCurrent();
+      select.disabled=pending||Boolean(fixed)||!state.tenantId;
+      select.replaceChildren(new Option(pending?(field('botName').trim()||'Bot actual')+' · por guardar':'Elige un bot con página verificada',''));
+      if(!pending)for(const b of calendarEligibleBots())if(!fixed||b.id===fixed)select.append(new Option(b.label,b.id));
+      if(!pending&&[...select.options].some(o=>o.value===prior))select.value=prior;
+      calendarHeading();renderExtraCalendarBots();
+    }
+    async function openCalendarBotPicker(){
+      if(!state.tenantId||calendarEditId||calendarSaving)return;
+      const epoch=authEpoch;
+      document.getElementById('calendarBotSearch').value='';
+      openModal('calendarBotPicker');document.getElementById('calendarBotPickerList').textContent='Consultando bots guardados…';
+      await syncBots();
+      if(epoch!==authEpoch||!document.getElementById('calendarBotPicker').classList.contains('open'))return;
+      renderCalendarBotPicker();document.getElementById('calendarBotSearch').focus();
+    }
+    function renderCalendarBotPicker(){
+      const list=document.getElementById('calendarBotPickerList');list.replaceChildren();
+      if(!state.tenantId||!state.botsFresh){list.textContent='Lista no disponible. Sincroniza e intenta de nuevo.';return;}
+      const query=field('calendarBotSearch').trim().toLowerCase(),eligible=calendarEligibleBots();
+      const rows=state.bots.filter(b=>[b.name,b.platform,b.pageName,b.accountId].join(' ').toLowerCase().includes(query));
+      if(!rows.length){list.textContent='No hay bots guardados que coincidan.';return;}
+      for(const b of rows){
+        const target=eligible.find(x=>x.id===b.id),row=node('div');row.className='calendar-entry';
+        row.append(node('strong',b.name),node('p',target?target.label.slice(b.name.length+3):b.platform+' · '+(b.pageName||'Página sin verificar')));
+        const pick=btn(target?'Seleccionar '+b.name:'Requiere conexión verificada',()=>chooseCalendarBot(b.id));pick.disabled=!target;
+        row.append(pick);list.append(row);
+      }
+    }
+    function chooseCalendarBot(id){
+      if(calendarEditId||calendarSaving||!calendarEligibleBots().some(b=>b.id===id))return;
+      closeModal('calendarBotPicker');calendarUsesCurrent=false;publicationBotId=id;calendarRequest=null;
+      renderCalendarBots(id);loadPublicationFiles();renderCalendar();
+      document.getElementById('calendarStatus').textContent='Bot seleccionado: '+state.bots.find(b=>b.id===id).name;
+      document.getElementById('calendarChooseBot').focus();
+    }
+    function useCurrentCalendarBot(){
+      if(!calendarWizardContext||calendarEditId||calendarSaving)return;
+      calendarUsesCurrent=true;publicationBotId=calendarWizardBotId;calendarRequest=null;
+      renderCalendarBots();loadPublicationFiles();renderCalendar();
+    }
+    async function bindSavedWizardBot(id){
+      if(!calendarWizardContext){await openCalendar(id,true,{navigate:false,scroll:false});return;}
+      calendarWizardBotId=id;
+      if(calendarUsesCurrent){
+        publicationBotId=id;calendarRequest=null;renderCalendarBots(id);await loadPublicationFiles();renderCalendar();
+        document.getElementById('calendarStatus').textContent='Bot guardado. Revisa las indicaciones y pulsa Programar acción.';
+      }else renderCalendarBots();
     }
     function renderExtraCalendarBots(){
       const all=calendarEligibleBots(),primary=all.find(b=>b.id===field('calendarBot')),used=new Set(primary?[primary.key]:[]);
@@ -1025,10 +1100,12 @@
       add.hidden=Boolean(calendarEditId);add.disabled=!primary||extraCalendarBots.length>=19||extraCalendarBots.length>=new Set(all.map(b=>b.key)).size-1;
       document.getElementById('calendarTargetCount').textContent=used.size+' '+(used.size===1?'página':'páginas');
       document.getElementById('calendarSave').disabled=calendarSaving||!state.tenantId||!primary;
+      document.getElementById('calendarChooseBot').disabled=!state.tenantId||Boolean(calendarEditId)||calendarSaving;
+      const current=document.getElementById('calendarUseCurrent');current.hidden=!calendarWizardContext||calendarUsesCurrent;current.disabled=Boolean(calendarEditId)||calendarSaving;
       document.getElementById('calendarAccessBtn').hidden=Boolean(state.tenantId);
       const note=document.getElementById('calendarAccessNote');
       note.hidden=Boolean(state.tenantId&&primary);
-      note.textContent=!state.tenantId?'Inicia sesión para consultar y programar acciones reales.':!state.botsFresh?'Sincroniza los bots para seleccionar una página.':!all.length?'Guarda y conecta un bot con una página verificada antes de programar.':publicationBotId?'Este bot necesita una página verificada para programar.':'Selecciona un bot y página verificada, o guarda el bot del Paso 7 primero.';
+      note.textContent=!state.tenantId?'Inicia sesión para consultar y programar acciones reales.':!state.botsFresh?'Sincroniza los bots para seleccionar una página.':calendarPendingCurrent()?'Estas indicaciones pertenecen al bot actual. Guárdalo y conecta su página para programarlas, o elige un bot guardado.':!all.length?'Guarda y conecta un bot con una página verificada antes de programar.':publicationBotId?'Este bot necesita una página verificada para programar.':'Selecciona un bot y página verificada, o guarda el bot del Paso 7 primero.';
     }
     function addCalendarPage(){if(document.getElementById('calendarAddPage').disabled||calendarEditId)return;extraCalendarBots.push('');renderExtraCalendarBots();}
     function calendarPrimaryChanged(){renderExtraCalendarBots();loadPublicationFiles();}
@@ -1051,11 +1128,14 @@
     }
     async function openPublication(botId){return openCalendar(botId,true);}
     async function openCalendar(botId,publication=false,{navigate=true,scroll=true}={}){
-      if(navigate)goWizardStep(6,true);
-      publicationBotId=publication?botId:null;
+      if(navigate){
+        goWizardStep(6,true);
+        document.getElementById('calendarDisclosure').open=true;
+      }
+      calendarWizardContext=!navigate;calendarWizardBotId=calendarWizardContext?(botId??null):null;calendarUsesCurrent=calendarWizardContext;
+      publicationBotId=botId??null;
       resetCalendarEdit();
-      const bot=state.bots.find(b=>b.id===botId);
-      document.getElementById('calendarPanelTitle').textContent=publication&&bot?'📣 Panel de publicación · '+bot.name:'📅 Calendario y panel de publicación';
+      calendarHeading();
       if(publication)document.getElementById('calendarAction').value='publicar';
       if(!calendarDay){calendarDay=meridaToday();calendarMonth=calendarDay.slice(0,7);}
       document.getElementById('calendarDate').value=calendarDay;
@@ -1092,7 +1172,7 @@
       try{
         const d=await api('/calendar?month='+encodeURIComponent(month));
         if(seq!==calendarSeq||epoch!==authEpoch||d.tenantId!==state.tenantId)return;
-        calendarActions=d.actions;calendarFresh=true;document.getElementById('calendarStatus').textContent='Calendario actualizado · '+calendarActions.filter(a=>!publicationBotId||a.botId===publicationBotId).length+' acciones del mes';
+        calendarActions=d.actions;calendarFresh=true;document.getElementById('calendarStatus').textContent='Calendario actualizado · '+calendarActions.filter(calendarMatches).length+' acciones del mes';
         renderCalendar(true);
       }catch(e){
         if(seq!==calendarSeq||epoch!==authEpoch)return;
@@ -1107,7 +1187,7 @@
       for(const label of ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'])grid.append(node('span',label));
       for(let i=0;i<(first.getUTCDay()+6)%7;i++)grid.append(node('span',''));
       for(let d=1;d<=days;d++){
-        const date=calendarMonth+'-'+String(d).padStart(2,'0'),count=calendarActions.filter(a=>a.date===date&&(!publicationBotId||a.botId===publicationBotId)).length;
+        const date=calendarMonth+'-'+String(d).padStart(2,'0'),count=calendarActions.filter(a=>a.date===date&&calendarMatches(a)).length;
         const button=btn(String(d),()=>selectCalendarDay(date));button.setAttribute('aria-label',date+(fresh?', '+count+' acciones':''));button.setAttribute('aria-pressed',String(date===calendarDay));
         if(fresh&&count)button.append(node('small',count+' act.'));
         grid.append(button);
@@ -1115,7 +1195,7 @@
       document.getElementById('calendarDayTitle').textContent='Acciones del '+calendarDay;
       const list=document.getElementById('calendarActionList');list.replaceChildren();
       if(!fresh){list.append(node('p',state.tenantId?'Datos no disponibles.':'Inicia sesión para consultar tus acciones.'));return;}
-      const items=calendarActions.filter(a=>a.date===calendarDay&&(!publicationBotId||a.botId===publicationBotId));
+      const items=calendarActions.filter(a=>a.date===calendarDay&&calendarMatches(a));
       if(!items.length){list.append(node('p','No hay acciones programadas para este día.'));return;}
       for(const a of items){
         const row=node('div');row.className='calendar-entry';
@@ -1130,7 +1210,7 @@
       }
     }
     function editCalendarAction(a){
-      calendarEditId=a.id;calendarEditBotId=a.batchSize>1?a.botId:null;extraCalendarBots=[];calendarRequest=null;calendarDay=a.date;document.getElementById('calendarDate').value=a.date;document.getElementById('calendarTime').value=a.time;
+      calendarEditId=a.id;calendarEditBotId=a.botId;extraCalendarBots=[];calendarRequest=null;calendarDay=a.date;document.getElementById('calendarDate').value=a.date;document.getElementById('calendarTime').value=a.time;
       renderCalendarBots(a.botId);sharedFilesEdit=(a.attachments||[]).some(f=>f.botId&&f.botId!==a.botId);
       if(sharedFilesEdit){++publicationFileSeq;document.getElementById('publicationFileList').textContent='Archivos compartidos del grupo: '+a.attachments.map(f=>f.name).join(', ');publicationFilesReady=true;}
       else loadPublicationFiles((a.attachments||[]).map(f=>f.id));document.getElementById('calendarAction').value=a.action;document.getElementById('calendarInstructions').value=a.instructions;
@@ -1149,7 +1229,7 @@
         payload.requestId=calendarRequest.id;
       }
       try{
-        if(!payload.botId)throw new Error('CUENTA_NO_VERIFICADA');
+        if(!payload.botId||!calendarEligibleBots().some(b=>b.id===payload.botId))throw new Error('CUENTA_NO_VERIFICADA');
         if(payload.botIds?.some(id=>!id))throw new Error('Selecciona todas las páginas adicionales o quita las filas vacías.');
         if(!publicationFilesReady)throw new Error('Espera a que se consulten los archivos del bot.');
         const result=await api(editing?'/calendar/'+encodeURIComponent(editing):'/calendar',editing?'PUT':'POST',payload);
