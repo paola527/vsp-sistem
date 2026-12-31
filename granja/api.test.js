@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const express=require('express');
 const P=require('./providers');
+const O=require('./operations');
 const {createVault,createStore}=require('./store');
 const {createGranjaRouter,PUBLIC_ORIGIN}=require('../granja-mundial-module');
 const env={
@@ -16,7 +17,7 @@ const YT_ID='UC'+'a'.repeat(22);
 const response=(body,status=200)=>({ok:status>=200&&status<300,status,json:async()=>body});
 function stubProvider(){
   const calls=[];
-  let invalidMeta=false, telegramRevoked=false;
+  let invalidMeta=false, telegramRevoked=false, telegramUnavailable=false;
   const request=async(raw,opts={})=>{
     const u=new URL(raw);calls.push({host:u.hostname,path:u.pathname,method:opts.method||'GET'});
     if(u.hostname==='graph.facebook.com'){
@@ -36,12 +37,13 @@ function stubProvider(){
       if(u.pathname.includes('/user/info'))return response({data:{user:{open_id:'tt-account',display_name:'Perfil de prueba'}},error:{code:'ok'}});
     }
     if(u.hostname==='api.telegram.org'){
+      if(telegramUnavailable)throw Error('temporary network failure');
       if(telegramRevoked)return response({ok:false,error_code:401},401);
       return response({ok:true,result:{id:777,is_bot:true,username:'test_bot'}});
     }
     throw new Error('unexpected network '+u.hostname+' '+u.pathname);
   };
-  return {request,calls,revokeTelegram:()=>telegramRevoked=true,invalidateMeta:()=>invalidMeta=true};
+  return {request,calls,revokeTelegram:()=>telegramRevoked=true,setTelegramUnavailable:value=>telegramUnavailable=value,invalidateMeta:()=>invalidMeta=true};
 }
 test('OAuth: callbacks pertenecen a Granja, estado aleatorio, scopes mínimos; faltan credenciales no inicia',()=>{
   for(const platform of ['facebook','instagram','youtube','tiktok']){
@@ -140,15 +142,90 @@ test('Express + motor PostgreSQL local: autorización, cuentas, persistencia, ai
   const limits=await api('/tenants/a/plan',{cookie:ac});assert.equal(limits.data.tenant.plan,null);assert.equal(limits.data.limits.maxBots,1000);assert.equal(limits.data.billing,false);
   assert.equal((await api('/tenants/b/plan',{cookie:ac})).status,403);
   assert.equal((await post('/tenants/a/plan',{plan:'starter'},ac)).status,400);
-  const c=await post('/bots',{name:'Mi bot',platform:'Telegram',accountId:'777',status:'running',instructions:'Atiende',rateLimitPerMin:30},ac);
+  const sample=Buffer.from('Material privado para la prueba');
+  const files=[{name:'guia.txt',base64:sample.toString('base64')}];
+  const bad=await post('/bots',{name:'Rechazar alta',platform:'Telegram',accountId:'777',files:[{name:'malicioso.html',base64:'YWJj'}]},ac);
+  assert.equal(bad.status,400);assert.deepEqual((await api('/bots',{cookie:ac})).data.bots,[]);
+  const c=await post('/bots',{name:'Mi bot',platform:'Telegram',accountId:'777',status:'running',instructions:'Atiende',rateLimitPerMin:30,files},ac);
   assert.equal(c.status,201);assert.equal(c.data.bot.runs,0);assert.equal(c.data.bot.status,'running');
   const id=c.data.bot.id;
+  const fsList=await api('/bots/'+id+'/files',{cookie:ac});assert.equal(fsList.status,200);
+  assert.equal(fsList.data.files.length,1);assert.equal(fsList.data.files[0].name,'guia.txt');assert.ok(!JSON.stringify(fsList.data).includes(sample.toString('base64')));
+  const fileId=fsList.data.files[0].id;
+  const download=await fetch(base+'/bots/'+id+'/files/'+fileId,{headers:{Cookie:ac}});
+  assert.equal(download.status,200);assert.match(download.headers.get('content-disposition'),/^attachment/);assert.deepEqual(Buffer.from(await download.arrayBuffer()),sample);
+  const encrypted=(await query('SELECT encrypted FROM vsp_granja_files_v1')).rows[0].encrypted;
+  assert.notDeepEqual(Buffer.from(encrypted),sample);assert.ok(!Buffer.from(encrypted).includes(sample));
+  assert.equal((await api('/bots/'+id+'/files')).status,401);
+  assert.equal((await api('/bots/'+id+'/files/'+fileId,{method:'DELETE',body:{},cookie:ac})).status,400);
+  const future=O.localParts(Date.now()+2*86400000),month=future.date.slice(0,7);
+  const action={botId:id,action:'publicar',instructions:'Preparar promoción de temporada',...future,fileIds:[fileId],pageName:'NO CONFIAR'};
+  assert.equal((await api('/calendar?month='+month)).status,401);
+  assert.equal((await post('/calendar',action,ac,'https://attacker.invalid')).status,403);
+  const created=await post('/calendar',action,ac);
+  assert.equal(created.status,201,JSON.stringify(created.data));assert.equal(created.data.action.platform,'Telegram');
+  assert.notEqual(created.data.action.pageName,'NO CONFIAR');assert.equal(created.data.externalActionsEnabled,false);
+  assert.equal(created.data.action.date,future.date);assert.equal(created.data.action.time,future.time);
+  assert.equal(created.data.action.status,'programada');
+  assert.equal(created.data.action.attachments[0].name,'guia.txt');
+  assert.equal((await api('/bots/'+id+'/files/'+fileId,{method:'DELETE',body:{confirm:true},cookie:ac})).status,409);
+  assert.equal((await post('/calendar',{...action,fileIds:[require('node:crypto').randomUUID()]},ac)).status,404);
+  assert.equal((await api('/calendar?month='+month,{cookie:ac})).data.actions.length,1);
+  const actionId=created.data.action.id;
+  const badEdit=await api('/calendar/'+actionId,{method:'PUT',body:{...action,date:'2027-02-31'},cookie:ac});assert.equal(badEdit.status,400);
+  const moved=await api('/calendar/'+actionId,{method:'PUT',body:{...action,instructions:'Revisión actualizada'},cookie:ac});
+  assert.equal(moved.status,200);assert.equal(moved.data.action.instructions,'Revisión actualizada');
+  const done=await post('/calendar/'+actionId+'/status',{status:'completada',confirm:true},ac);
+  assert.equal(done.data.action.status,'completada');assert.equal(done.data.externalActionsEnabled,false);
+  assert.equal((await post('/calendar/'+actionId+'/status',{status:'cancelada',confirm:true},ac)).status,409);
+  const pending=await post('/calendar',{...action,action:'revision'},ac);assert.equal(pending.status,201);
+  const pendingId=pending.data.action.id;
+  // Llegar a la hora no simula una publicación: el estado calculado es pendiente.
+  const past=new Date(Date.now()-60000).toISOString(),pastMonth=O.localParts(past).date.slice(0,7);
+  await query('UPDATE vsp_granja_calendar_v1 SET scheduled_at=$2 WHERE action_id=$1',[pendingId,past]);
+  assert.equal((await api('/calendar?month='+pastMonth,{cookie:ac})).data.actions.find(a=>a.id===pendingId).status,'pendiente');
+  await query('UPDATE vsp_granja_calendar_v1 SET scheduled_at=$2 WHERE action_id=$1',[pendingId,pending.data.action.scheduledAt]);
+
+
   const clone=await post('/bots/'+id+'/clone',{},ac);assert.equal(clone.status,201);assert.notEqual(clone.data.bot.id,id);assert.equal(clone.data.bot.status,'paused');
+  const second=await post('/bots',{name:'Página secundaria',platform:'Facebook Page',accountId:'111',status:'running'},ac);
+  assert.equal(second.status,201,JSON.stringify(second.data));const secondId=second.data.bot.id;
+  const futureMulti=O.localParts(Date.now()+65*86400000),multiMonth=futureMulti.date.slice(0,7);
+  const multi={...action,...futureMulti,botIds:[id,secondId],requestId:require('node:crypto').randomUUID()};
+  assert.equal((await post('/calendar',{...multi,botIds:[id,id]},ac)).status,409);
+  assert.equal((await post('/calendar',{...multi,botIds:[id,clone.data.bot.id]},ac)).status,409);
+  assert.equal((await post('/calendar',{...multi,botIds:[id,require('node:crypto').randomUUID()]},ac)).status,404);
+  assert.equal((await api('/calendar?month='+multiMonth,{cookie:ac})).data.actions.length,0);
+  const group=await post('/calendar',multi,ac);assert.equal(group.status,201,JSON.stringify(group.data));
+  const grouped=group.data.actions;assert.equal(grouped.length,2);
+  assert.deepEqual(grouped.map(a=>a.botId),[id,secondId]);
+  assert.deepEqual(grouped.map(a=>a.accountId),['777','111']);
+  for(const a of grouped){
+    assert.equal(a.batchId,multi.requestId);assert.equal(a.batchSize,2);assert.equal(a.date,futureMulti.date);assert.equal(a.time,futureMulti.time);
+    assert.equal(a.instructions,multi.instructions);assert.equal(a.attachments[0].id,fileId);assert.equal(a.attachments[0].botId,id);
+  }
+  assert.equal(group.data.externalActionsEnabled,false);
+  const retry=await post('/calendar',multi,ac);assert.equal(retry.status,201);assert.deepEqual(retry.data.actions.map(a=>a.id),grouped.map(a=>a.id));
+  assert.equal((await post('/calendar',{...multi,instructions:'Contenido cambiado'},ac)).status,409);
+  assert.equal((await api('/calendar?month='+multiMonth,{cookie:ac})).data.actions.length,2);
+  const movedSecondary=await api('/calendar/'+grouped[1].id,{method:'PUT',body:{botId:secondId,action:multi.action,instructions:multi.instructions,date:multi.date,time:'11:30'},cookie:ac});
+  assert.equal(movedSecondary.status,200,JSON.stringify(movedSecondary.data));
+  assert.equal(movedSecondary.data.action.attachments[0].id,fileId);
+  assert.equal(movedSecondary.data.action.time,'11:30');
+  assert.equal((await api('/calendar?month='+multiMonth,{cookie:ac})).data.actions.find(a=>a.id===grouped[0].id).time,futureMulti.time);
   assert.equal((await api('/bots/'+clone.data.bot.id,{method:'DELETE',body:{confirm:true},cookie:ac})).status,200);
   assert.equal((await post('/tenants/a/plan',{plan:'starter',confirm:true},ac)).status,409); // existing bot's 30/min exceeds starter limit
 
   const b=await post('/session',{tenantId:'b',password:env.SUPER_ADMIN_KEY});assert.equal(b.status,200);const bc=b.cookie;
   assert.deepEqual((await api('/bots',{cookie:bc})).data.bots,[]);
+  assert.equal((await api('/bots/'+id+'/files',{cookie:bc})).status,404);
+  assert.equal((await api('/bots/'+id+'/files/'+fileId,{cookie:bc})).status,404);
+  assert.deepEqual((await api('/calendar?month='+month,{cookie:bc})).data.actions,[]);
+  assert.equal((await post('/calendar',action,bc)).status,404);
+  assert.deepEqual((await api('/calendar?month='+multiMonth,{cookie:bc})).data.actions,[]);
+  assert.equal((await post('/calendar',multi,bc)).status,404);
+  assert.equal((await post('/calendar/'+pendingId+'/status',{status:'cancelada',confirm:true},bc)).status,409);
+
   assert.equal((await post('/bots',{name:'No autorizado',platform:'Telegram',accountId:'777'},bc)).status,400);
   assert.equal((await post('/bots/'+id+'/status',{status:'running'},bc)).status,404);
   assert.equal((await post('/connections/telegram/token',{token:TELEGRAM_TOKEN},bc)).status,200);
@@ -161,7 +238,25 @@ test('Express + motor PostgreSQL local: autorización, cuentas, persistencia, ai
   assert.equal(handoff.data.kind,'handoff');
   const edited=await api('/bots/'+id,{method:'PUT',body:{instructions:'Actualizado'},cookie:ac});
   assert.equal(edited.data.bot.version,2);assert.equal(edited.data.bot.versions.length,2);
+  const editStatus=async(status)=>api('/bots/'+id,{method:'PUT',body:{status},cookie:ac});
+  assert.equal((await editStatus('paused')).data.bot.status,'paused');
+  assert.equal((await editStatus('running')).data.bot.status,'running');
+  assert.equal((await editStatus('bogus')).status,400);
+  provider.setTelegramUnavailable(true);
+  assert.equal((await post('/connections/telegram/verify',{accountId:'777'},ac)).status,503);
+  const unavailable=(await api('/bots',{cookie:ac})).data.bots.find(x=>x.id===id);
+  assert.equal(unavailable.status,'running');
+  assert.equal(unavailable.connectionState,'unconfirmed');
+  assert.equal((await post('/bots/'+id+'/status',{status:'running'},ac)).status,409);
+  assert.equal((await api('/bots/'+id,{method:'PUT',body:{name:'Mi bot renombrado'},cookie:ac})).data.bot.status,'running');
+  assert.equal((await editStatus('running')).status,409);
+  provider.setTelegramUnavailable(false);
+  assert.equal((await post('/connections/telegram/verify',{accountId:'777'},ac)).status,200);
+  assert.equal((await api('/bots',{cookie:ac})).data.bots.find(x=>x.id===id).connectionState,'identity_verified');
   const restarted=createStore(pool,vault);
+  assert.deepEqual((await restarted.getFile('a',id,fileId)).bytes,sample);
+  assert.equal((await restarted.listCalendar('a',month)).length,2);
+
   assert.equal((await restarted.getBot('a',id)).instructions,'Actualizado');
   assert.equal((await restarted.listLinks('a')).length,6);
   provider.revokeTelegram();
@@ -174,6 +269,11 @@ test('Express + motor PostgreSQL local: autorización, cuentas, persistencia, ai
   await assert.rejects(restarted.grant('a','telegram','777'),/CUENTA_NO_ENLAZADA/);
   assert.equal((await api('/bots/'+id,{method:'DELETE',body:{},cookie:ac})).status,400);
   assert.equal((await api('/bots/'+id,{method:'DELETE',body:{confirm:true},cookie:ac})).status,200);
+  assert.equal((await restarted.listCalendar('a',multiMonth)).find(a=>a.id===grouped[1].id).status,'cancelada');
+  assert.equal((await api('/bots/'+secondId,{method:'DELETE',body:{confirm:true},cookie:ac})).status,200);
   assert.deepEqual(await restarted.listBots('a'),[]);
+  assert.equal((await restarted.listFiles('a',id)).length,0);
+  assert.equal((await restarted.listCalendar('a',month)).find(a=>a.id===pendingId).status,'cancelada');
+
   assert.ok(provider.calls.every(x=>!x.path.includes('/messages')&&!x.path.includes('/feed')&&!x.path.includes('/publish')));
 });

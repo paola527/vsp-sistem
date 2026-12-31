@@ -3,6 +3,7 @@ const express=require('express');
 const crypto=require('node:crypto');
 const {Pool}=require('pg');
 const P=require('./granja/providers');
+const O=require('./granja/operations');
 const {createVault,createStore}=require('./granja/store');
 const PUBLIC_ORIGIN='https://granja-mundial.onrender.com';
 const PREFIX='/api/granja-mundial';
@@ -11,7 +12,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 const tenantPattern=/^[a-z0-9][a-z0-9_-]{0,63}$/;
 const platformLabels={'Facebook Page':'facebook','Instagram':'instagram','WhatsApp Business':'whatsapp','YouTube':'youtube','TikTok':'tiktok','Telegram':'telegram'};
 const supportedLabels=[...Object.keys(platformLabels),'Web / API','Google Maps / Reseñas'];
-const msgCodes=new Set(['PLATAFORMA_INVALIDA','PROVEEDOR_NO_CONFIGURADO','PROVEEDOR_NO_DISPONIBLE','PROVEEDOR_RECHAZO_SOLICITUD','TOKEN_INVALIDO','AUTORIZACION_CADUCADA','PERMISOS_INSUFICIENTES','IDENTIDAD_INVALIDA','PAGINACION_INVALIDA','PAGINACION_INCOMPLETA','WABA_INVALIDA','WABA_NO_AUTORIZADA','CODIGO_INVALIDO','CREDENCIAL_NO_VERIFICABLE','CUENTA_NO_ENLAZADA','CUENTA_EN_OTRO_NEGOCIO','BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','CAPACIDAD_AGOTADA','PLAN_INACTIVO','CUENTA_NO_AUTORIZADA','NOMBRE_REQUERIDO','DATOS_INVALIDOS','ESTADO_INVALIDO','BOT_NO_ENCONTRADO','SIN_CUENTAS_AUTORIZADAS','FLUJO_INVALIDO','SESION_REQUERIDA','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','PREVIA_NO_DISPONIBLE','OPERACION_EN_CURSO']);
+const msgCodes=new Set(['PLATAFORMA_INVALIDA','PROVEEDOR_NO_CONFIGURADO','PROVEEDOR_NO_DISPONIBLE','PROVEEDOR_RECHAZO_SOLICITUD','TOKEN_INVALIDO','AUTORIZACION_CADUCADA','PERMISOS_INSUFICIENTES','IDENTIDAD_INVALIDA','PAGINACION_INVALIDA','PAGINACION_INCOMPLETA','WABA_INVALIDA','WABA_NO_AUTORIZADA','CODIGO_INVALIDO','CREDENCIAL_NO_VERIFICABLE','CUENTA_NO_ENLAZADA','CUENTA_EN_OTRO_NEGOCIO','BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','CAPACIDAD_AGOTADA','PLAN_INACTIVO','CUENTA_NO_AUTORIZADA','NOMBRE_REQUERIDO','DATOS_INVALIDOS','ESTADO_INVALIDO','BOT_NO_ENCONTRADO','SIN_CUENTAS_AUTORIZADAS','FLUJO_INVALIDO','SESION_REQUERIDA','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','PREVIA_NO_DISPONIBLE','OPERACION_EN_CURSO','ARCHIVO_INVALIDO','ARCHIVO_LIMITE','ARCHIVO_TIPO_INVALIDO','ARCHIVO_NO_ENCONTRADO','ARCHIVO_PROGRAMADO','FECHA_HORA_INVALIDA','FECHA_PASADA','ACCION_INVALIDA','ACCION_NO_EDITABLE','CALENDARIO_LIMITE','PAGINA_DUPLICADA','PAGINAS_INVALIDAS','ACCION_DUPLICADA']);
 const fail=P.invalid;
 const bounded=(s,max=2000)=>typeof s==='string'?s.trim().slice(0,max):'';
 const digest=s=>crypto.createHash('sha256').update(s).digest();
@@ -44,11 +45,24 @@ function createGranjaRouter({env=process.env,origin=PUBLIC_ORIGIN,store:provided
   async function botOf(req){const b=await store.getBot(req.granjaSession.tenant,idOf(req));if(!b)throw fail('BOT_NO_ENCONTRADO');return b;}
   function limitLogin(req){cleanup();const ip=req.ip||'unknown';if(!attempts.has(ip)&&attempts.size>=1000)return false;const a=attempts.get(ip)||{n:0,until:Date.now()+60000};a.n++;attempts.set(ip,a);return a.n<=5;}
   async function lock(k,fn){if(locks.has(k))throw fail('OPERACION_EN_CURSO');locks.add(k);try{return await fn();}finally{locks.delete(k);}}
-  router.use(express.json({limit:'32kb'}));
   router.use((req,res,next)=>{
     res.set('Cache-Control','no-store').set('Referrer-Policy','no-referrer');
     if(!['GET','HEAD','OPTIONS'].includes(req.method)&&req.get('Origin')!==origin)return res.status(403).json({ok:false,error:'ORIGEN_NO_AUTORIZADO'});
     next();
+  });
+  const smallJson=express.json({limit:'32kb'}),fileJson=express.json({limit:'17mb'});
+  let uploads=0;
+  // Autenticación y origen antes de aceptar un cuerpo grande. Límite de dos cargas simultáneas.
+  router.use((req,res,next)=>{
+    const isBotSave=req.method==='POST'&&req.path==='/bots'||req.method==='PUT'&&/^\/bots\/[0-9a-f-]+$/i.test(req.path);
+    if(!isBotSave)return smallJson(req,res,next);
+    return requireSession(req,res,()=>{
+      if(uploads>=2)return res.status(429).json({ok:false,error:'OPERACION_EN_CURSO'});
+      uploads++;
+      const done=()=>{res.off('finish',done);res.off('close',done);uploads--;};
+      res.once('finish',done);res.once('close',done);
+      fileJson(req,res,next);
+    });
   });
   router.get('/health',route(async(_req,res)=>res.json({ok:true,service:'granja-mundial',databaseReachable:await store.health(),adminConfigured:Boolean(key),encryptionConfigured:Boolean(vault),platforms:P.platforms,externalActionsEnabled:false})));
   router.post('/session',route(async(req,res)=>{
@@ -195,20 +209,65 @@ function createGranjaRouter({env=process.env,origin=PUBLIC_ORIGIN,store:provided
     // No confiar en ?tenantId=...: la autoridad es la sesión.
     const tenant=req.granjaSession.tenant;
     if(req.query.tenantId!==undefined&&req.query.tenantId!==tenant)return res.status(403).json({ok:false,error:'NEGOCIO_NO_AUTORIZADO'});
-    res.json({ok:true,tenantId:tenant,bots:await store.listBots(tenant)});
+    const [bots,links]=await Promise.all([store.listBots(tenant),store.listLinks(tenant)]);
+    const linkByKey=new Map(links.map(a=>[JSON.stringify([a.platform,a.accountId]),a]));
+    res.json({ok:true,tenantId:tenant,bots:bots.map(b=>{
+      const a=linkByKey.get(JSON.stringify([platformLabels[b.platform],b.accountId]));
+      return {...b,connectionState:validLink(a)?'identity_verified':a?.validity==='identity_verified'?'expired':a?.validity||'unlinked'};
+    })});
   }));
   router.post('/bots',requireSession,route(async(req,res)=>{
-    const tenant=req.granjaSession.tenant, f=botFields(req.body||{}), a=await checkBinding(tenant,f);
+    const tenant=req.granjaSession.tenant, f=botFields(req.body||{}), a=await checkBinding(tenant,f),files=O.filesOf(req.body?.files);
     const bot={...f,id:crypto.randomUUID(),tenantId:tenant,status:req.body?.status==='running'&&validLink(a)?'running':'paused',
       runs:0,errors:0,version:1,versions:[{version:1,at:new Date().toISOString(),instructions:f.instructions}],connectionChecks:0,lastResult:'Sin ejecución de tareas'};
-    res.status(201).json({ok:true,bot:await store.createBot(tenant,bot)});
+    res.status(201).json({ok:true,bot:await store.createBot(tenant,bot,files)});
   }));
   router.put('/bots/:id',requireSession,route(async(req,res)=>{
     const tenant=req.granjaSession.tenant,b=await botOf(req),f=botFields(req.body||{},b);
     const a=await checkBinding(tenant,f), changed=b.instructions!==f.instructions;
     const version=(b.version||1)+(changed?1:0);
-    const patch={...f,status:validLink(a)&&b.status==='running'?'running':'paused',version,versions:changed?[...(b.versions||[]).slice(-19),{version,at:new Date().toISOString(),instructions:f.instructions}]:b.versions};
-    const bot=await store.updateBot(tenant,b.id,patch);if(!bot)throw fail('BOT_NO_ENCONTRADO');res.json({ok:true,bot});
+    const requested=req.body?.status, sameBinding=f.platform===b.platform&&f.accountId===b.accountId;
+    if(requested!==undefined&&!['running','paused'].includes(requested))throw fail('ESTADO_INVALIDO');
+    if(requested==='running'&&!validLink(a))throw fail('CUENTA_NO_VERIFICADA');
+    const status=requested!==undefined?{status:requested}:!sameBinding?{status:'paused'}:{};
+    const patch={...f,...status,version,versions:changed?[...(b.versions||[]).slice(-19),{version,at:new Date().toISOString(),instructions:f.instructions}]:b.versions};
+    const bot=await store.updateBot(tenant,b.id,patch,O.filesOf(req.body?.files));if(!bot)throw fail('BOT_NO_ENCONTRADO');res.json({ok:true,bot});
+  }));
+  router.get('/bots/:id/files',requireSession,route(async(req,res)=>{
+    const b=await botOf(req);
+    res.json({ok:true,files:await store.listFiles(req.granjaSession.tenant,b.id)});
+  }));
+  router.get('/bots/:id/files/:fileId',requireSession,route(async(req,res)=>{
+    const b=await botOf(req);
+    if(!uuid.test(req.params.fileId||''))throw fail('ARCHIVO_NO_ENCONTRADO');
+    const f=await store.getFile(req.granjaSession.tenant,b.id,req.params.fileId);
+    res.attachment(f.name).set('Content-Type','application/octet-stream').set('X-Content-Type-Options','nosniff').send(f.bytes);
+  }));
+  router.delete('/bots/:id/files/:fileId',requireSession,route(async(req,res)=>{
+    const b=await botOf(req);
+    if(req.body?.confirm!==true)throw fail('DATOS_INVALIDOS');
+    if(!uuid.test(req.params.fileId||'')||!await store.removeFile(req.granjaSession.tenant,b.id,req.params.fileId))throw fail('ARCHIVO_NO_ENCONTRADO');
+    res.json({ok:true});
+  }));
+  function calendarInput(body){
+    const fields=O.actionFields(body);
+    if(!uuid.test(fields.botId))throw fail('BOT_NO_ENCONTRADO');
+    return fields;
+  }
+  function calendarId(req){if(!uuid.test(req.params.id||''))throw fail('ACCION_NO_EDITABLE');return req.params.id;}
+  router.get('/calendar',requireSession,route(async(req,res)=>{
+    res.json({ok:true,tenantId:req.granjaSession.tenant,timezone:O.ZONE,actions:await store.listCalendar(req.granjaSession.tenant,req.query.month),externalActionsEnabled:false});
+  }));
+  router.post('/calendar',requireSession,route(async(req,res)=>{
+    const actions=await store.createActions(req.granjaSession.tenant,calendarInput(req.body));
+    res.status(201).json({ok:true,action:actions[0],actions,batchId:actions[0].batchId,externalActionsEnabled:false});
+  }));
+  router.put('/calendar/:id',requireSession,route(async(req,res)=>{
+    res.json({ok:true,action:await store.editAction(req.granjaSession.tenant,calendarId(req),calendarInput(req.body)),externalActionsEnabled:false});
+  }));
+  router.post('/calendar/:id/status',requireSession,route(async(req,res)=>{
+    if(req.body?.confirm!==true||!['completada','cancelada'].includes(req.body.status))throw fail('DATOS_INVALIDOS');
+    res.json({ok:true,action:await store.finishAction(req.granjaSession.tenant,calendarId(req),req.body.status),externalActionsEnabled:false});
   }));
   router.post('/bots/:id/clone',requireSession,route(async(req,res)=>{
     const tenant=req.granjaSession.tenant,b=await botOf(req);
@@ -255,8 +314,8 @@ function createGranjaRouter({env=process.env,origin=PUBLIC_ORIGIN,store:provided
     res.json({ok:true,removedId:id});
   }));
   router.use((err,_req,res,_next)=>{
-    const code=msgCodes.has(err.code)?err.code:err.type==='entity.parse.failed'?'DATOS_INVALIDOS':'SERVICIO_NO_DISPONIBLE';
-    const status=['BOT_NO_ENCONTRADO','CUENTA_NO_ENLAZADA'].includes(code)?404:['CUENTA_EN_OTRO_NEGOCIO','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','OPERACION_EN_CURSO','CAPACIDAD_AGOTADA','PLAN_INACTIVO'].includes(code)?409:['BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','PROVEEDOR_NO_CONFIGURADO','SERVICIO_NO_DISPONIBLE','PROVEEDOR_NO_DISPONIBLE','PREVIA_NO_DISPONIBLE'].includes(code)?503:400;
+    const code=msgCodes.has(err.code)?err.code:err.type==='entity.too.large'?'ARCHIVO_LIMITE':err.type==='entity.parse.failed'?'DATOS_INVALIDOS':'SERVICIO_NO_DISPONIBLE';
+    const status=err.type==='entity.too.large'?413:['BOT_NO_ENCONTRADO','CUENTA_NO_ENLAZADA','ARCHIVO_NO_ENCONTRADO'].includes(code)?404:['CUENTA_EN_OTRO_NEGOCIO','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','OPERACION_EN_CURSO','CAPACIDAD_AGOTADA','PLAN_INACTIVO','ACCION_NO_EDITABLE','ARCHIVO_LIMITE','CALENDARIO_LIMITE','ARCHIVO_PROGRAMADO','PAGINA_DUPLICADA','ACCION_DUPLICADA'].includes(code)?409:['BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','PROVEEDOR_NO_CONFIGURADO','SERVICIO_NO_DISPONIBLE','PROVEEDOR_NO_DISPONIBLE','PREVIA_NO_DISPONIBLE'].includes(code)?503:400;
     res.status(status).json({ok:false,error:code});
   });
   return router;

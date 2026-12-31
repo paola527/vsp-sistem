@@ -1,3 +1,13 @@
+// Granja Mundial has a dedicated service. Preserve the configured Render start
+// command and all legacy code for other services; only this exact service uses
+// the isolated Granja server.
+if (require.main === module && process.env.RENDER_SERVICE_ID === 'srv-dcloo540916s73a0vuu0') {
+  const { createFarmApp } = require('./granja/server');
+  const port = Number(process.env.PORT || 4000);
+  createFarmApp().listen(port, '0.0.0.0', () => console.log('Granja Mundial escuchando en puerto ' + port));
+  return;
+}
+
 const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');

@@ -47,6 +47,7 @@ async function json(request,url,options={}) {
   let response, body;
   try { response=await request(String(url),{...options,redirect:'error',signal:AbortSignal.timeout(12000)}); body=await response.json(); }
   catch { throw invalid('PROVEEDOR_NO_DISPONIBLE'); }
+  if (response.status===429 || response.status>=500) throw invalid('PROVEEDOR_NO_DISPONIBLE');
   if (!response.ok || body?.error && body.error.code!=='ok' || body?.ok===false) {
     if (response.status===401 || body?.error?.code===190 || body?.error==='invalid_grant' || body?.error?.code==='access_token_invalid') throw invalid('AUTORIZACION_CADUCADA');
     throw invalid('PROVEEDOR_RECHAZO_SOLICITUD');

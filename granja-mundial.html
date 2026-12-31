@@ -105,6 +105,25 @@
     .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
     .summary-box { background: var(--panel); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 9px; padding: 8px 10px; font-size: 0.76rem; }
     .summary-box strong { display: block; color: var(--teal); font-size: 0.72rem; margin-bottom: 2px; }
+    [hidden] { display:none !important; }
+    .calendar-nav { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0; }
+    .calendar-days { display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:8px 0 14px; }
+    .calendar-days > span { text-align:center;color:#a9b7cc;font-size:.72rem;padding:5px 0; }
+    .calendar-days > button { min-width:0;padding:7px 2px;min-height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:.82rem; }
+    .calendar-days > button[aria-pressed="true"] { border-color:var(--teal);background:rgba(13,148,136,.26); }
+    .calendar-days small { font-size:.68rem;color:#a7f3d0;white-space:nowrap; }
+    #calendarForm label { display:flex;flex-direction:column;gap:5px;min-width:0; }
+    #calendarForm input,#calendarForm select,#calendarForm textarea { width:100%;min-width:0; }
+    #calendarExtraPages select { flex:1 1 180px;width:auto;min-width:0; }
+    #calendarForm textarea { margin:8px 0; }
+    .bot-media-buttons { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0; }
+    .bot-media-buttons button { min-width:0; }
+    #publicationFileList label { display:flex;flex-direction:row;align-items:center;gap:7px;overflow-wrap:anywhere; }
+    #publicationFileList input { width:auto;flex:none; }
+    .calendar-entry { padding:10px;margin:7px 0;border:1px solid rgba(255,255,255,.16);border-radius:10px;overflow-wrap:anywhere; }
+    .file-row { display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;overflow-wrap:anywhere; }
+    .file-row span { flex:1;min-width:100px;overflow-wrap:anywhere; }
+    @media(max-width:450px){.calendar-days{gap:3px}.calendar-days>button{min-height:38px}.calendar-days>button small{font-size:.6rem}}
     .wizard-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     .module-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
@@ -188,15 +207,16 @@
           <span class="badge badge-world">Edición Clase Mundial</span>
           <span class="badge badge-warn" id="farmStatus">● Conectando...</span>
         </h1>
-        <small>9 módulos, carrusel guiado de 6 pasos, ayudas `?`, Handoff, Clonación y Versiones</small>
+        <small>9 módulos, carrusel guiado de 7 pasos, calendario de acciones y archivos</small>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <input id="apiBase" readonly value="https://granja-mundial.onrender.com" style="width:220px;" aria-label="URL base del servidor" />
         <input id="tenantInput" onchange="tenantChanged()" value="ommi-progreso" style="width:125px;" aria-label="Negocio" />
-        <button type="button" class="cap-btn" id="capacityBtn" onclick="openModal('capacityModal')">📊 Capacidad: 1 / 1000</button>
+        <button type="button" class="cap-btn" id="capacityBtn" onclick="openModal('capacityModal')">📊 Capacidad: —</button>
         <button type="button" onclick="openLogin()">🔐 Acceso</button>
         <button type="button" onclick="logoutFarm()">Salir</button>
         <button type="button" onclick="openApiStatus()">🔌 Conexiones API</button>
+        <button type="button" onclick="openCalendar()">📅 Calendario</button>
         <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔔 Sonido: ON</button>
         <button type="button" id="syncBtn" onclick="syncBots()">🔄 Sincronizar</button>
         <button type="button" class="indigo" onclick="runAllActive()">⚡ Verificar enlaces activos</button>
@@ -206,13 +226,48 @@
     </div>
 
     <div class="metrics">
-      <div class="metric"><span>Bots registrados</span><strong id="mTotal">0</strong></div>
-      <div class="metric"><span>Bots habilitados</span><strong id="mActive">0</strong></div>
-      <div class="metric"><span>🟠 Requiere humano</span><strong class="handoff-num" id="mHandoff">0</strong></div>
+      <div class="metric"><span>Bots registrados</span><strong id="mTotal">—</strong></div>
+      <div class="metric"><span>Bots habilitados</span><strong id="mActive">—</strong></div>
+      <div class="metric"><span>🟠 Requiere humano</span><strong class="handoff-num" id="mHandoff">—</strong></div>
       <div class="metric"><span>Tasa de éxito global</span><strong id="mSuccess">—</strong></div>
-      <div class="metric"><span>Errores detectados</span><strong class="err-num" id="mErrors">0</strong></div>
+      <div class="metric"><span>Errores detectados</span><strong class="err-num" id="mErrors">—</strong></div>
     </div>
 
+    <section class="card" id="calendarModule" hidden>
+      <h2><span id="calendarPanelTitle">📅 Calendario de acciones</span><button type="button" onclick="document.getElementById('calendarModule').hidden=true">Cerrar ✕</button></h2>
+      <p class="wizard-slide-sub">Hora de Mérida, Yucatán. Agenda por bot y página vinculada; no realiza publicaciones ni envíos automáticos.</p>
+      <div class="calendar-nav">
+        <button type="button" aria-label="Mes anterior" onclick="changeCalendarMonth(-1)">‹</button>
+        <strong id="calendarMonthTitle"></strong>
+        <button type="button" aria-label="Mes siguiente" onclick="changeCalendarMonth(1)">›</button>
+        <button type="button" onclick="loadCalendar()">Actualizar</button>
+      </div>
+      <div class="calendar-days" id="calendarDays"></div>
+      <form id="calendarForm" onsubmit="saveCalendarAction(event)">
+        <div class="form-grid">
+          <label>Fecha<input type="date" id="calendarDate" required onchange="calendarDateChanged()"></label>
+          <label>Hora (Mérida)<input type="time" id="calendarTime" required value="09:00"></label>
+          <label>Bot y página<select id="calendarBot" required onchange="calendarPrimaryChanged()"></select></label>
+          <label>Acción<select id="calendarAction" required>
+            <option value="publicar">Preparar publicación</option><option value="responder">Atender mensajes</option>
+            <option value="seguimiento">Dar seguimiento</option><option value="verificar">Verificar enlace</option>
+            <option value="promocion">Preparar promoción</option><option value="revision">Revisar página</option><option value="otra">Otra acción</option>
+          </select></label>
+        </div>
+        <div class="calendar-entry" id="calendarTargets">
+          <strong>Páginas de la acción</strong>
+          <div id="calendarExtraPages"></div>
+          <div class="calendar-nav"><button type="button" id="calendarAddPage" onclick="addCalendarPage()">+ Add página</button><span id="calendarTargetCount" aria-live="polite">0 páginas</span></div>
+          <p class="wizard-slide-sub">Misma acción, fecha, hora y archivos para todas las páginas seleccionadas.</p>
+        </div>
+        <label>Texto o indicaciones<textarea id="calendarInstructions" maxlength="1000" required placeholder="Texto de la publicación o qué debe hacerse en la página"></textarea></label>
+        <div id="publicationFiles" class="calendar-entry"><strong>Archivos para esta acción (opcional)</strong><div id="publicationFileList"></div></div>
+        <div class="calendar-nav"><button type="submit" class="primary" id="calendarSave">Programar acción</button><button type="button" id="calendarCancelEdit" hidden onclick="resetCalendarEdit()">Cancelar edición</button></div>
+      </form>
+      <div role="status" id="calendarStatus" class="wizard-slide-sub"></div>
+      <h3 id="calendarDayTitle">Acciones del día</h3>
+      <div id="calendarActionList"></div>
+    </section>
     <div class="grid">
       <div class="card">
         <h2>
@@ -239,7 +294,8 @@
             <button type="button" class="wizard-pill" data-step="2" onclick="goWizardStep(2)">Paso 3 · Ubicar página</button>
             <button type="button" class="wizard-pill" data-step="3" onclick="goWizardStep(3)">Paso 4 · Enlazar página</button>
             <button type="button" class="wizard-pill" data-step="4" onclick="goWizardStep(4)">Paso 5 · Tarea y límite</button>
-            <button type="button" class="wizard-pill" data-step="5" onclick="goWizardStep(5)">Paso 6 · Resumen y listo</button>
+            <button type="button" class="wizard-pill" data-step="5" onclick="goWizardStep(5)">Paso 6 · Resumen</button>
+            <button type="button" class="wizard-pill" data-step="6" onclick="goWizardStep(6)">Paso 7 · Archivos</button>
           </div>
 
           <div class="wizard-track">
@@ -295,7 +351,7 @@
               <div class="wizard-slide-title"><span>Paso 5 · Tarea, horario y límite</span><button type="button" class="help-q help-q-inline" onclick="openHelp('paso5')">?</button></div>
               <input id="botTask" placeholder="Tarea exacta del bot" oninput="updateWizardSummary()" />
               <div class="form-grid">
-                <select id="botSchedule" onchange="updateWizardSummary()">
+                <select id="botSchedule" aria-label="Preferencia de horario (informativa)" onchange="updateWizardSummary()">
                   <option>Al recibir mensaje (Webhook)</option>
                   <option>Manual (al tocar Ejecutar)</option>
                   <option>Cada hora</option>
@@ -303,18 +359,35 @@
                 </select>
                 <input id="botRateLimit" type="number" min="1" max="500" value="30" oninput="updateWizardSummary()" />
               </div>
+              <small>Para indicar una fecha y hora exactas, guarda el bot y usa Calendario.</small>
             </div>
 
             <div class="wizard-slide" data-slide="5">
-              <div class="wizard-slide-title">🚀 Paso 6 · Resumen de la cadena y guardar</div>
+              <div class="wizard-slide-title">🚀 Paso 6 · Resumen de la cadena</div>
               <div class="summary-grid" id="wizardSummary"></div>
               <label class="check-inline"><input type="checkbox" id="botAutoStart" checked /> Habilitar al crear (sólo con cuenta verificada)</label>
+            </div>
+            <div class="wizard-slide" data-slide="6">
+              <div class="wizard-slide-title">📎 Paso 7 · Archivos del bot (opcional)</div>
+              <div class="wizard-slide-sub">Agrega material privado y guarda junto con el bot. Hasta 5 archivos por guardado, 8 MB por archivo y 12 MB en total. Documentos PDF o TXT. Los archivos no se publican ni se usan automáticamente como instrucciones.</div>
+              <div class="calendar-nav">
+                <button type="button" onclick="document.getElementById('filePhoto').click()">📷 Foto</button>
+                <button type="button" onclick="document.getElementById('fileDoc').click()">📄 Documento</button>
+                <button type="button" onclick="document.getElementById('fileVoice').click()">🎤 Nota de voz</button>
+                <button type="button" onclick="document.getElementById('fileVideo').click()">🎬 Video</button>
+              </div>
+              <input type="file" id="filePhoto" aria-label="Seleccionar foto" accept=".jpg,.jpeg,.png,.webp,.heic,.heif" multiple hidden onchange="chooseBotFiles(this)">
+              <input type="file" id="fileDoc" aria-label="Seleccionar documento" accept=".pdf,.txt" multiple hidden onchange="chooseBotFiles(this)">
+              <input type="file" id="fileVoice" aria-label="Seleccionar nota de voz" accept=".wav,.mp3,.m4a,.ogg,.opus" multiple hidden onchange="chooseBotFiles(this)">
+              <input type="file" id="fileVideo" aria-label="Seleccionar video" accept=".mp4,.mov,.webm" multiple hidden onchange="chooseBotFiles(this)">
+              <div id="pendingFilesLabel" role="status">📎 Por subir: 0</div><div id="pendingFilesList"></div>
+              <div id="savedFilesList"></div>
             </div>
           </div>
 
           <div class="wizard-nav">
             <button type="button" id="wizardPrevBtn" onclick="moveWizard(-1)">⬅ Anterior</button>
-            <small id="wizardStepLabel">Paso 1 de 6</small>
+            <small id="wizardStepLabel">Paso 1 de 7</small>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="wizardNextBtn" class="indigo" onclick="moveWizard(1)">Siguiente ➡</button>
               <button type="button" class="primary" id="saveBotBtn" onclick="saveBot()">+ Guardar y conectar bot</button>
@@ -437,9 +510,12 @@
     </div>
   </div>
 
+  <footer style="text-align:center;font-size:11px;opacity:.7;padding:12px 0 18px;">versión de prueba</footer>
   <script>
-    let FARM_MAX_CAPACITY = 1000;
+    let FARM_MAX_CAPACITY = null;
     const HANDOFF_KEYWORDS = ['asesor', 'humano', 'queja', 'reclamo', 'reembolso', 'demanda', 'enojado', 'mal servicio'];
+    let publicationBotId=null, publicationFileSeq=0, publicationFilesReady=false, pendingFiles=[], savedFiles=[], calendarActions=[], calendarMonth='', calendarDay='', calendarEditId=null, calendarSeq=0, calendarFresh=false;
+    let extraCalendarBots=[],calendarEditBotId=null,sharedFilesEdit=false,calendarRequest=null;
     let editingBotId = null, wizardStep = 0, activeModuleKey = 'atencion', statusFilter = 'all', testingBotId = null, pendingDeleteBotId = null, soundEnabled = true;
 
     const MODULES = [
@@ -464,14 +540,29 @@
       paso5: { title: 'Paso 5', what: 'Tarea y límite.', how: ['Define msg/min.'] }
     };
 
-    const state = {bots:[],logs:[],connections:[],tenantId:null};
+    const state = {bots:[],logs:[],connections:[],tenantId:null,botsFresh:false,planFresh:false};
     const providersByLabel = {'WhatsApp Business':'whatsapp','Facebook Page':'facebook','Instagram':'instagram','TikTok':'tiktok','YouTube':'youtube','Telegram':'telegram'};
-    let tokenProvider=null, syncSequence=0;
+    let tokenProvider=null, syncSequence=0, authEpoch=0;
     const tenant = () => state.tenantId || document.getElementById('tenantInput').value.trim();
+    function clearTenantData(){
+      ++authEpoch;++syncSequence;
+      state.tenantId=null;state.bots=[];state.connections=[];state.botsFresh=false;state.planFresh=false;FARM_MAX_CAPACITY=null;
+      clearLogs();cancelEdit();resetCalendar();testingBotId=null;pendingDeleteBotId=null;
+      for(const id of ['botName','botPageName','botPageUrl','botInstructions','botFaqs','botGoal','botTask','testBotInput','providerToken','providerWaba'])document.getElementById(id).value='';
+      for(const id of ['testBotOutput','versionList','apiStatusList','providerPending','deleteConfirmText'])document.getElementById(id).textContent='';
+      for(const id of ['apiModal','testBotModal','versionModal','deleteConfirmModal'])closeModal(id);
+      cancelProviderToken();renderBots();renderAccountSelect();
+    }
     async function api(path,method='GET',body) {
+      const epoch=authEpoch;
       const response=await fetch('/api/granja-mundial'+path,{method,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
+      if(epoch!==authEpoch)throw new Error('OPERACION_CANCELADA');
+      if(response.status===401&&!(path==='/session'&&method==='POST')){
+        clearTenantData();setStatus('Modo consulta · Acceso requerido');throw new Error('SESION_REQUERIDA');
+      }
       let data;try{data=await response.json()}catch{throw new Error('SERVIDOR_NO_DISPONIBLE')}
-      if(!response.ok||data.ok!==true){if(response.status===401&&path!=='/session'){state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');}throw new Error(data.error||'HTTP_'+response.status);}
+      if(epoch!==authEpoch)throw new Error('OPERACION_CANCELADA');
+      if(!response.ok||data.ok!==true)throw new Error(data.error||'HTTP_'+response.status);
       return data;
     }
     function setStatus(label,ok=false){
@@ -488,19 +579,19 @@
       const body={tenantId:document.getElementById('loginTenant').value.trim(),password:password.value};password.value='';button.disabled=true;
       try {
         const d=await api('/session','POST',body);
-        state.tenantId=d.tenantId;state.bots=[];state.connections=[];document.getElementById('tenantInput').value=d.tenantId;
+        clearTenantData();state.tenantId=d.tenantId;document.getElementById('tenantInput').value=d.tenantId;
         closeModal('loginModal');await syncBots();await loadConnections();
       }catch(e){document.getElementById('loginError').textContent=e.message}
       finally{button.disabled=false}
     }
     async function logoutFarm(){
       try{await api('/session/logout','POST',{})}catch(e){addLog('WARN',e.message)}
-      state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');closeModal('apiModal');openLogin();
+      clearTenantData();setStatus('Modo consulta · Acceso requerido');
     }
     async function tenantChanged(){
       // Una sesión pertenece a un negocio. Vacía datos visibles al cambiar y exige nuevo acceso.
       if(state.tenantId){try{await api('/session/logout','POST',{})}catch{}}
-      ++syncSequence;state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');openLogin();
+      clearTenantData();setStatus('Modo consulta · Acceso requerido');
     }
     function renderAccountSelect(selected){
       const el=document.getElementById('botAccount'),old=selected??el.value, platform=providersByLabel[document.getElementById('botPlatform').value];
@@ -511,10 +602,10 @@
       }
       if([...el.options].some(x=>x.value===old))el.value=old;
     }
-    const errors={SESION_REQUERIDA:'Inicia sesión en la Granja.',CUENTA_NO_ENLAZADA:'Selecciona una cuenta autorizada.',CUENTA_NO_VERIFICADA:'Primero verifica la cuenta.',PROVEEDOR_NO_CONFIGURADO:'Faltan credenciales en Render.',CIFRADO_NO_CONFIGURADO:'Falta configurar el cifrado de credenciales.',BASE_NO_CONFIGURADA:'No hay conexión a PostgreSQL.',PREVIA_NO_HABILITADA:'La prueba con Gemini está deshabilitada para evitar consumo.',TAREA_NO_HABILITADA:'Aún no existe un ejecutor de tareas externas habilitado.',CUENTA_EN_OTRO_NEGOCIO:'Esta cuenta corresponde a otro negocio.',PERMISOS_INSUFICIENTES:'La plataforma no concedió los permisos necesarios.',FLUJO_INVALIDO:'Autorización vencida o no vinculada a esta sesión. Inicia de nuevo.'};
+    const errors={PAGINA_DUPLICADA:'La misma página no puede añadirse dos veces.',PAGINAS_INVALIDAS:'Selecciona hasta 20 páginas distintas de este negocio.',ACCION_DUPLICADA:'La solicitud ya fue registrada con otros datos.',CALENDARIO_LIMITE:'Se alcanzó el límite de acciones del calendario.',ARCHIVO_PROGRAMADO:'Este archivo está reservado para una acción programada. Reprograma o cancela esa acción antes de retirarlo.',ARCHIVO_LIMITE:'Se superó el límite de archivos o almacenamiento.',ARCHIVO_TIPO_INVALIDO:'Formato de archivo no permitido o contenido incorrecto.',ARCHIVO_INVALIDO:'Archivo inválido.',FECHA_HORA_INVALIDA:'Indica una fecha y hora válidas.',FECHA_PASADA:'La fecha y hora deben estar en el futuro.',ACCION_INVALIDA:'Selecciona bot, acción y escribe una indicación.',ACCION_NO_EDITABLE:'La acción ya no está disponible para editar.',SESION_REQUERIDA:'Inicia sesión en la Granja.',CUENTA_NO_ENLAZADA:'Selecciona una cuenta autorizada.',CUENTA_NO_VERIFICADA:'Primero verifica la cuenta.',PROVEEDOR_NO_CONFIGURADO:'Faltan credenciales en Render.',CIFRADO_NO_CONFIGURADO:'Falta configurar el cifrado de credenciales.',BASE_NO_CONFIGURADA:'No hay conexión a PostgreSQL.',PREVIA_NO_HABILITADA:'La prueba con Gemini está deshabilitada para evitar consumo.',TAREA_NO_HABILITADA:'Aún no existe un ejecutor de tareas externas habilitado.',CUENTA_EN_OTRO_NEGOCIO:'Esta cuenta corresponde a otro negocio.',PERMISOS_INSUFICIENTES:'La plataforma no concedió los permisos necesarios.',FLUJO_INVALIDO:'Autorización vencida o no vinculada a esta sesión. Inicia de nuevo.'};
     const explain=e=>errors[e.message]||e.message;
     async function action(fn){
-      try{return await fn()}catch(e){addLog('WARN',explain(e));if(e.message==='SESION_REQUERIDA')openLogin();return null;}
+      try{return await fn()}catch(e){if(e.message==='OPERACION_CANCELADA')return null;addLog('WARN',explain(e));if(e.message==='SESION_REQUERIDA')openLogin();return null;}
     }
     const escapeHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const openModal = (id) => document.getElementById(id).classList.add('open');
@@ -563,7 +654,7 @@
     }
 
     function goWizardStep(idx) {
-      wizardStep = Math.max(0, Math.min(5, idx));
+      wizardStep = Math.max(0, Math.min(6, idx));
       document.querySelectorAll('.wizard-slide').forEach((el) => el.classList.toggle('active', Number(el.dataset.slide) === wizardStep));
       document.querySelectorAll('.wizard-pill').forEach((btn) => {
         const s = Number(btn.dataset.step);
@@ -571,8 +662,8 @@
         btn.classList.toggle('done', s < wizardStep);
       });
       document.getElementById('wizardPrevBtn').disabled = wizardStep === 0;
-      document.getElementById('wizardNextBtn').style.display = wizardStep === 5 ? 'none' : 'inline-block';
-      document.getElementById('wizardStepLabel').textContent = `Paso ${wizardStep + 1} de 6`;
+      document.getElementById('wizardNextBtn').style.display = wizardStep === 6 ? 'none' : 'inline-block';
+      document.getElementById('wizardStepLabel').textContent = `Paso ${wizardStep + 1} de 7`;
       updateWizardSummary();
     }
     const moveWizard = (d) => goWizardStep(wizardStep + d);
@@ -608,35 +699,54 @@
         if (q && ![b.name, b.pageName, b.purpose].join(' ').toLowerCase().includes(q)) return false;
         return true;
       });
-      document.getElementById('botList').innerHTML = filtered.length ? filtered.map((b) => {
+      document.getElementById('botList').innerHTML = (state.botsFresh?'':'<div role="status" style="padding:12px;text-align:center;">Datos no disponibles'+(state.bots.length?' · última lista consultada':'')+'</div>')+(filtered.length ? filtered.map((b) => {
         const runs = b.runs || 0, errs = b.errors || 0;
         const okPct = runs > 0 ? Math.max(0, Math.round(((runs - errs) / runs) * 100))+'%' : '—';
-        const stClass = b.status === 'running' ? 'badge-ok' : b.status === 'handoff' ? 'badge-handoff' : b.status === 'error' ? 'badge-err' : 'badge-warn';
-        const stLabel = b.status === 'running' ? 'Habilitado · sin envío automático' : b.status === 'handoff' ? 'Requiere humano' : b.status === 'error' ? 'Error' : 'Pausado';
+        const awaiting = b.status === 'running' && b.connectionState !== 'identity_verified';
+        const stClass = awaiting ? 'badge-warn' : b.status === 'running' ? 'badge-ok' : b.status === 'handoff' ? 'badge-handoff' : b.status === 'error' ? 'badge-err' : 'badge-warn';
+        const stLabel = awaiting ? 'Habilitado · cuenta por verificar' : b.status === 'running' ? 'Habilitado · sin envío automático' : b.status === 'handoff' ? 'Requiere humano' : b.status === 'error' ? 'Error' : 'Pausado';
         return `
           <div class="bot-item ${b.status === 'handoff' ? 'is-handoff' : ''}">
             <div class="bot-head"><strong>${escapeHtml(b.name)} v${b.version || 1}</strong><span class="badge ${stClass}">● ${stLabel}</span></div>
             <div class="bot-meta"><span>🏢 ${escapeHtml(b.tenantId || tenant())}</span><span>🎯 ${escapeHtml(b.purpose)}</span></div>
             <div class="bot-kpi-row"><span class="kpi-chip">Éxito: <strong>${okPct}</strong></span><span class="kpi-chip">Límite: <strong>${b.rateLimitPerMin || 30}/min</strong></span></div>
             ${b.instructions ? `<div class="bot-instructions">${escapeHtml(b.instructions)}</div>` : ''}
+            <div class="bot-media-buttons">
+              <button type="button" onclick="botMedia('${escapeHtml(b.id)}','filePhoto')">📷 Foto</button>
+              <button type="button" onclick="botMedia('${escapeHtml(b.id)}','fileDoc')">📄 Documento</button>
+              <button type="button" onclick="botMedia('${escapeHtml(b.id)}','fileVoice')">🎤 Nota de voz</button>
+              <button type="button" onclick="botMedia('${escapeHtml(b.id)}','fileVideo')">🎬 Video</button>
+            </div>
             <div class="bot-actions">
+              <button type="button" class="primary" onclick="openPublication('${escapeHtml(b.id)}')">📣 Panel de publicación</button>
               <button type="button" onclick="toggleBot('${escapeHtml(b.id)}')">${b.status === 'running' ? '⏸ Pausar' : '▶ Iniciar'}</button>
               ${b.status === 'handoff' ? `<button type="button" class="handoff-btn" onclick="resolveHandoff('${escapeHtml(b.id)}')">✅ Resolver</button>` : ''}
               <button type="button" class="indigo" onclick="runBotTask('${escapeHtml(b.id)}')">🔎 Verificar enlace</button>
               <button type="button" onclick="openTestBot('${escapeHtml(b.id)}')">💬 Probar</button>
               <button type="button" onclick="editBot('${escapeHtml(b.id)}')">✏ Editar</button>
+              <button type="button" onclick="openCalendar('${escapeHtml(b.id)}')">📅 Agendar</button>
+              <button type="button" onclick="editBot('${escapeHtml(b.id)}');goWizardStep(6)">📎 Archivos</button>
               <button type="button" onclick="cloneBot('${escapeHtml(b.id)}')">📄 Clonar</button>
               <button type="button" onclick="openVersions('${escapeHtml(b.id)}')">🕒 v${b.version || 1}</button>
               <button type="button" onclick="askDeleteBot('${escapeHtml(b.id)}')">🗑 Quitar</button>
             </div>
           </div>`;
-      }).join('') : '<div style="text-align:center;opacity:.7;padding:18px;">Sin resultados.</div>';
+      }).join('') : state.botsFresh?'<div style="text-align:center;opacity:.7;padding:18px;">Sin resultados.</div>':'');
+      document.querySelectorAll('#botList button').forEach(btn=>btn.disabled=!state.botsFresh);
 
+      if(!state.botsFresh){
+        for(const id of ['mTotal','mActive','mHandoff','mErrors','mSuccess'])document.getElementById(id).textContent='—';
+        document.getElementById('botsCountLabel').textContent='Datos no disponibles';
+        document.getElementById('capacityBtn').textContent='📊 Capacidad: —';
+        document.getElementById('capSummaryText').textContent='Datos no disponibles';
+        document.getElementById('capBarFill').style.width='0%';
+        return;
+      }
       const used = state.bots.length;
       document.getElementById('botsCountLabel').textContent = `${filtered.length} de ${used} bots`;
-      document.getElementById('capacityBtn').textContent = `📊 Capacidad: ${used} / ${FARM_MAX_CAPACITY}`;
-      document.getElementById('capSummaryText').textContent = `${used} de ${FARM_MAX_CAPACITY} bots.`;
-      document.getElementById('capBarFill').style.width = `${Math.max(4, Math.min(100, (used / FARM_MAX_CAPACITY) * 100))}%`;
+      document.getElementById('capacityBtn').textContent = `📊 Capacidad: ${used} / ${state.planFresh?FARM_MAX_CAPACITY:'—'}`;
+      document.getElementById('capSummaryText').textContent = `${used} de ${state.planFresh?FARM_MAX_CAPACITY:'—'} bots.`;
+      document.getElementById('capBarFill').style.width = `${state.planFresh?Math.min(100,(used/FARM_MAX_CAPACITY)*100):0}%`;
       document.getElementById('mTotal').textContent = used;
       document.getElementById('mActive').textContent = state.bots.filter((b) => b.status === 'running').length;
       document.getElementById('mHandoff').textContent = state.bots.filter((b) => b.status === 'handoff').length;
@@ -654,15 +764,25 @@
     }
     async function saveBot(){
       if(!field('botName').trim())return addLog('WARN','Escribe un nombre en el Paso 1.');
-      await action(async()=>{
-        const path=editingBotId?'/bots/'+encodeURIComponent(editingBotId):'/bots';
-        const d=await api(path,editingBotId?'PUT':'POST',formData());
+      const save=document.getElementById('saveBotBtn');
+      if(save.disabled)return;
+      const epoch=authEpoch, savingId=editingBotId, selected=[...pendingFiles];
+      save.disabled=true;
+      try{await action(async()=>{
+        if(!state.tenantId){openLogin();return;}
+        const path=savingId?'/bots/'+encodeURIComponent(savingId):'/bots';
+        const payload=formData();
+        if(selected.length)payload.files=await Promise.all(selected.map(readBotFile));
+        if(epoch!==authEpoch||savingId!==editingBotId)throw new Error('OPERACION_CANCELADA');
+        const previous=state.bots.find(x=>x.id===editingBotId);
+        if(previous&&previous.status===payload.status&&previous.platform===payload.platform&&previous.accountId===payload.accountId)delete payload.status;
+        const d=await api(path,editingBotId?'PUT':'POST',payload);
         addLog('OK','Bot guardado en el servidor: '+d.bot.name+(d.bot.status==='paused'?' · Pausado':' · Habilitado para verificación'));
         cancelEdit();await syncBots();
-      });
+      });}finally{save.disabled=false;}
     }
     function editBot(id){
-      const b=state.bots.find(x=>x.id===id);if(!b)return;editingBotId=id;
+      const b=state.bots.find(x=>x.id===id);if(!b)return;clearBotFiles();editingBotId=id;loadBotFiles(id);
       const pairs={botName:'name',botPurpose:'purpose',botPlatform:'platform',botPageName:'pageName',botPageUrl:'pageUrl',botRateLimit:'rateLimitPerMin',botInstructions:'instructions',botFaqs:'faqs',botGoal:'goal',botTask:'task',botSchedule:'schedule'};
       Object.entries(pairs).forEach(([el,k])=>{if(b[k]!==undefined)document.getElementById(el).value=b[k]});
       renderAccountSelect(b.accountId);
@@ -671,7 +791,7 @@
       onPurposeSelectChange();goWizardStep(0);
     }
     function cancelEdit(){
-      editingBotId=null;document.getElementById('cancelEditBtn').style.display='none';document.getElementById('saveBotBtn').textContent='+ Guardar y conectar bot';
+      editingBotId=null;clearBotFiles();document.getElementById('cancelEditBtn').style.display='none';document.getElementById('saveBotBtn').textContent='+ Guardar y conectar bot';
     }
     const cloneBot=id=>action(async()=>{
       const b=state.bots.find(x=>x.id===id);if(!b)return;
@@ -692,13 +812,14 @@
     }
     const runBotTask=id=>action(async()=>{try{await verifyBot(id)}finally{await syncBots()}});
     async function forBots(items,executor){
+      if(!state.botsFresh){addLog('WARN','Sincroniza primero: datos no disponibles.');return;}
       for(const b of items)await action(()=>executor(b.id));await syncBots();
     }
     const startAllBots=()=>forBots(state.bots.filter(b=>b.status!=='running'),id=>updateStatus(id,'running'));
     const pauseAllBots=()=>forBots(state.bots.filter(b=>b.status==='running'),id=>updateStatus(id,'paused'));
     const runAllActive=()=>forBots(state.bots.filter(b=>b.status==='running'),verifyBot);
     function openVersions(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; document.getElementById('versionList').innerHTML = (b.versions || []).map((v) => `<div class="version-item"><strong>v${v.version}</strong><span>${escapeHtml(v.instructions || '')}</span></div>`).join(''); openModal('versionModal'); }
-    function askDeleteBot(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; pendingDeleteBotId = id; document.getElementById('deleteConfirmText').textContent = `¿Eliminar "${b.name}"?`; openModal('deleteConfirmModal'); }
+    function askDeleteBot(id) { const b = state.bots.find((x) => x.id === id); if (!b) return; pendingDeleteBotId = id; document.getElementById('deleteConfirmText').textContent = `¿Eliminar "${b.name}"? Se quitarán sus archivos y se cancelarán las acciones pendientes.`; openModal('deleteConfirmModal'); }
     const confirmRemoveBot=()=>action(async()=>{
       if(!pendingDeleteBotId)return;await api('/bots/'+encodeURIComponent(pendingDeleteBotId),'DELETE',{confirm:true});
       pendingDeleteBotId=null;closeModal('deleteConfirmModal');await syncBots();
@@ -741,7 +862,7 @@
     }
     async function loadConnections(){
       const d=await api('/connections');if(d.tenantId!==state.tenantId)return;
-      state.connections=d.connections;renderConnections(d);
+      state.connections=d.connections;renderConnections(d);renderCalendarBots();
     }
     async function openApiStatus(){
       if(!state.tenantId){openLogin();return;}
@@ -762,16 +883,277 @@
     }
     async function syncBots(){
       const sequence=++syncSequence;
+      state.botsFresh=false;state.planFresh=false;setStatus('Sincronizando');renderBots();
       try{
         const session=await api('/session');if(sequence!==syncSequence)return;
+        if(state.tenantId&&state.tenantId!==session.tenantId){clearTenantData();return syncBots();}
+        if(state.tenantId!==session.tenantId){
+          resetCalendar();clearBotFiles();
+          // No reutilizar registros del negocio anterior.
+          state.bots=[];state.connections=[];FARM_MAX_CAPACITY=null;renderAccountSelect();
+        }
         state.tenantId=session.tenantId;document.getElementById('tenantInput').value=session.tenantId;
-        const data=await api('/bots?tenantId='+encodeURIComponent(session.tenantId));
+        const [bots,plan]=await Promise.allSettled([
+          api('/bots?tenantId='+encodeURIComponent(session.tenantId)),
+          api('/tenants/'+encodeURIComponent(session.tenantId)+'/plan')
+        ]);
         if(sequence!==syncSequence)return;
-        if(!Array.isArray(data.bots)||data.tenantId!==state.tenantId)throw new Error('RESPUESTA_INVALIDA');
-        state.bots=data.bots;const plan=await api('/tenants/'+encodeURIComponent(session.tenantId)+'/plan');if(sequence!==syncSequence)return;FARM_MAX_CAPACITY=plan.limits.maxBots;setStatus('En vivo · Render',true);renderBots();
-      }catch(e){if(sequence!==syncSequence)return;state.bots=[];if(e.message==='SESION_REQUERIDA'){state.tenantId=null;state.connections=[];renderAccountSelect();}renderBots();setStatus(e.message==='SESION_REQUERIDA'?'Acceso requerido':'Sin sincronizar');if(e.message==='SESION_REQUERIDA')openLogin();}
+        if(bots.status==='fulfilled'&&Array.isArray(bots.value.bots)&&bots.value.tenantId===state.tenantId){
+          state.bots=bots.value.bots;state.botsFresh=true;
+        }
+        if(plan.status==='fulfilled'&&plan.value.tenant?.tenantId===state.tenantId&&Number.isInteger(plan.value.limits?.maxBots)&&plan.value.limits.maxBots>0){
+          FARM_MAX_CAPACITY=plan.value.limits.maxBots;state.planFresh=true;
+        }
+        renderCalendarBots();
+        setStatus(state.botsFresh&&state.planFresh?'En vivo · Render':state.botsFresh?'Bots sincronizados · capacidad no disponible':'Datos no disponibles',state.botsFresh&&state.planFresh);
+        renderBots();
+      }catch(e){
+        if(sequence!==syncSequence)return;
+        renderBots();setStatus('Datos no disponibles');
+      }
     }
+    function sizeLabel(n){return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';}
+    function botMedia(id,inputId){
+      if(editingBotId!==id){
+        if(pendingFiles.length&&!confirm('¿Cambiar de bot? Se quitarán los archivos que aún no guardaste.'))return;
+        editBot(id);
+      }
+      goWizardStep(6);document.getElementById(inputId).click();
+    }
+    function renderPendingFiles(){
+      document.getElementById('pendingFilesLabel').textContent='📎 Por subir: '+pendingFiles.length+' · '+sizeLabel(pendingFiles.reduce((n,f)=>n+f.size,0));
+      const list=document.getElementById('pendingFilesList');list.replaceChildren();
+      pendingFiles.forEach((f,i)=>{
+        const row=node('div');row.className='file-row';row.append(node('span',f.name+' · '+sizeLabel(f.size)),btn('Quitar',()=>{pendingFiles.splice(i,1);renderPendingFiles()}));list.append(row);
+      });
+    }
+    function chooseBotFiles(input){
+      const chosen=Array.from(input.files||[]);input.value='';
+      const next=[...pendingFiles,...chosen];
+      if(next.length>5||next.some(f=>!f.size||f.size>8*1048576)||next.reduce((n,f)=>n+f.size,0)>12*1048576){
+        document.getElementById('pendingFilesLabel').textContent='Límite: 5 archivos, 8 MB por archivo y 12 MB en total. Selección anterior conservada.';return;
+      }
+      pendingFiles=next;renderPendingFiles();
+    }
+    function readBotFile(file){
+      return new Promise((resolve,reject)=>{
+        const r=new FileReader();r.onload=()=>resolve({name:file.name,base64:String(r.result).split(',')[1]});
+        r.onerror=()=>reject(new Error('ARCHIVO_INVALIDO'));r.readAsDataURL(file);
+      });
+    }
+    function clearBotFiles(){
+      pendingFiles=[];savedFiles=[];renderPendingFiles();
+      document.getElementById('savedFilesList').replaceChildren();
+    }
+    async function loadBotFiles(id){
+      const epoch=authEpoch;
+      const list=document.getElementById('savedFilesList');list.textContent='Consultando archivos…';
+      try{
+        const d=await api('/bots/'+encodeURIComponent(id)+'/files');
+        if(epoch!==authEpoch||editingBotId!==id)return;
+        savedFiles=d.files;list.replaceChildren(node('strong','Archivos guardados: '+savedFiles.length));
+        for(const f of savedFiles){
+          const row=node('div');row.className='file-row';
+          const download=node('a','Descargar');download.href='/api/granja-mundial/bots/'+encodeURIComponent(id)+'/files/'+encodeURIComponent(f.id);download.download=f.name;
+          row.append(node('span',f.name+' · '+sizeLabel(f.size)),download,btn('Retirar',()=>action(async()=>{
+            if(!confirm('¿Retirar definitivamente este archivo del bot?'))return;
+            await api('/bots/'+encodeURIComponent(id)+'/files/'+encodeURIComponent(f.id),'DELETE',{confirm:true});await loadBotFiles(id);
+          })));list.append(row);
+        }
+      }catch(e){if(epoch===authEpoch&&editingBotId===id)list.textContent=explain(e);}
+    }
+    const calendarLabels={publicar:'Preparar publicación',responder:'Atender mensajes',seguimiento:'Dar seguimiento',verificar:'Verificar enlace',promocion:'Preparar promoción',revision:'Revisar página',otra:'Otra acción'};
+    const calendarStatusLabels={programada:'Programada',pendiente:'Pendiente por realizar',completada:'Realizada · registro manual',cancelada:'Cancelada'};
+    function meridaToday(){
+      const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Merida',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+      return p.year+'-'+p.month+'-'+p.day;
+    }
+    function resetCalendarEdit(){
+      calendarEditId=null;calendarEditBotId=null;sharedFilesEdit=false;extraCalendarBots=[];calendarRequest=null;
+      document.getElementById('calendarSave').textContent=publicationBotId?'Programar borrador':'Programar acción';
+      document.getElementById('calendarCancelEdit').hidden=true;
+      document.getElementById('calendarInstructions').value='';
+      document.querySelectorAll('#publicationFileList input').forEach(c=>c.checked=false);
+      renderCalendarBots();
+      if(!document.getElementById('calendarModule').hidden)loadPublicationFiles();
+    }
+    function resetCalendar(){
+      ++calendarSeq;++publicationFileSeq;publicationFilesReady=false;publicationBotId=null;calendarActions=[];calendarFresh=false;calendarMonth='';calendarDay='';resetCalendarEdit();
+      document.getElementById('calendarModule').hidden=true;
+      for(const id of ['calendarDays','calendarActionList','calendarStatus','calendarBot','publicationFileList'])document.getElementById(id).replaceChildren();
+    }
+    function calendarEligibleBots(){
+      return (state.botsFresh?state.bots:[]).filter(b=>b.connectionState==='identity_verified').map(b=>{
+        const account=state.connections.find(c=>c.platform===providersByLabel[b.platform])?.accounts?.find(a=>a.accountId===b.accountId);
+        return {id:b.id,key:JSON.stringify([b.platform,b.accountId]),label:b.name+' · '+b.platform+' · '+(account?.name||b.accountId)};
+      });
+    }
+    function renderCalendarBots(selected){
+      const select=document.getElementById('calendarBot'),fixed=publicationBotId??calendarEditBotId,prior=fixed??selected??select.value;
+      select.disabled=Boolean(fixed);
+      select.replaceChildren(new Option('Elige un bot con página verificada',''));
+      for(const b of calendarEligibleBots())if(!fixed||b.id===fixed)select.append(new Option(b.label,b.id));
+      if([...select.options].some(o=>o.value===prior))select.value=prior;
+      renderExtraCalendarBots();
+    }
+    function renderExtraCalendarBots(){
+      const all=calendarEligibleBots(),primary=all.find(b=>b.id===field('calendarBot')),used=new Set(primary?[primary.key]:[]);
+      extraCalendarBots=extraCalendarBots.map(id=>{
+        const b=all.find(x=>x.id===id);
+        if(!b||used.has(b.key))return '';
+        used.add(b.key);return id;
+      });
+      const box=document.getElementById('calendarExtraPages');box.replaceChildren();
+      extraCalendarBots.forEach((id,i)=>{
+        const line=node('div');line.className='calendar-nav';
+        const sel=node('select');sel.required=true;sel.setAttribute('aria-label','Página adicional '+(i+1));
+        sel.append(new Option('Elige otra página autorizada',''));
+        for(const b of all)if(b.id===id||!used.has(b.key))sel.append(new Option(b.label,b.id));
+        sel.value=id;sel.onchange=()=>{extraCalendarBots[i]=sel.value;renderExtraCalendarBots();};
+        line.append(sel,btn('Quitar',()=>{extraCalendarBots.splice(i,1);renderExtraCalendarBots();}));box.append(line);
+      });
+      const add=document.getElementById('calendarAddPage');
+      add.hidden=Boolean(calendarEditId);add.disabled=!primary||extraCalendarBots.length>=19||extraCalendarBots.length>=new Set(all.map(b=>b.key)).size-1;
+      document.getElementById('calendarTargetCount').textContent=used.size+' '+(used.size===1?'página':'páginas');
+    }
+    function addCalendarPage(){if(document.getElementById('calendarAddPage').disabled||calendarEditId)return;extraCalendarBots.push('');renderExtraCalendarBots();}
+    function calendarPrimaryChanged(){renderExtraCalendarBots();loadPublicationFiles();}
+    async function loadPublicationFiles(selected=[]){
+      const botId=field('calendarBot'),seq=++publicationFileSeq,epoch=authEpoch,list=document.getElementById('publicationFileList');
+      publicationFilesReady=false;list.replaceChildren();
+      if(!botId){list.textContent='Selecciona un bot con página verificada.';return;}
+      list.textContent='Consultando archivos privados…';
+      try{
+        const d=await api('/bots/'+encodeURIComponent(botId)+'/files');
+        if(seq!==publicationFileSeq||epoch!==authEpoch||field('calendarBot')!==botId)return;
+        list.replaceChildren();
+        for(const f of d.files){
+          const label=node('label'),check=node('input');check.type='checkbox';check.value=f.id;check.checked=selected.includes(f.id);
+          label.append(check,node('span',f.name));list.append(label);
+        }
+        if(!d.files.length)list.textContent='Este bot no tiene archivos guardados.';
+        publicationFilesReady=true;
+      }catch(e){if(seq===publicationFileSeq&&epoch===authEpoch)list.textContent=explain(e);}
+    }
+    async function openPublication(botId){return openCalendar(botId,true);}
+    async function openCalendar(botId,publication=false){
+      if(!state.tenantId){openLogin();return;}
+      publicationBotId=publication?botId:null;
+      resetCalendarEdit();
+      const bot=state.bots.find(b=>b.id===botId);
+      document.getElementById('calendarPanelTitle').textContent=publication&&bot?'📣 Panel de publicación · '+bot.name:'📅 Calendario de acciones';
+      if(publication)document.getElementById('calendarAction').value='publicar';
+      if(!calendarDay){calendarDay=meridaToday();calendarMonth=calendarDay.slice(0,7);}
+      document.getElementById('calendarModule').hidden=false;
+      document.getElementById('calendarDate').value=calendarDay;
+      renderCalendarBots(botId);loadPublicationFiles();
+      document.getElementById('calendarModule').scrollIntoView({behavior:'smooth',block:'start'});
+      await loadCalendar();
+    }
+    function selectCalendarDay(day){
+      calendarDay=day;document.getElementById('calendarDate').value=day;renderCalendar();
+    }
+    function calendarDateChanged(){
+      const date=document.getElementById('calendarDate').value;
+      if(!/^20\d{2}-\d{2}-\d{2}$/.test(date))return;
+      calendarDay=date;
+      if(calendarMonth!==date.slice(0,7)){calendarMonth=date.slice(0,7);loadCalendar();}
+      else renderCalendar();
+    }
+    async function changeCalendarMonth(delta){
+      if(!calendarMonth)return;
+      const [year,month]=calendarMonth.split('-').map(Number),next=new Date(Date.UTC(year,month-1+delta,1)).toISOString().slice(0,10);
+      if(!next.startsWith('20'))return;
+      calendarMonth=next.slice(0,7);calendarDay=next;document.getElementById('calendarDate').value=next;
+      await loadCalendar();
+    }
+    async function loadCalendar(){
+      if(!state.tenantId||!calendarMonth)return;
+      const seq=++calendarSeq,epoch=authEpoch,month=calendarMonth;
+      calendarActions=[];calendarFresh=false;document.getElementById('calendarStatus').textContent='Consultando calendario…';renderCalendar(false);
+      try{
+        const d=await api('/calendar?month='+encodeURIComponent(month));
+        if(seq!==calendarSeq||epoch!==authEpoch||d.tenantId!==state.tenantId)return;
+        calendarActions=d.actions;calendarFresh=true;document.getElementById('calendarStatus').textContent='Calendario actualizado · '+calendarActions.filter(a=>!publicationBotId||a.botId===publicationBotId).length+' acciones del mes';
+        renderCalendar(true);
+      }catch(e){
+        if(seq!==calendarSeq||epoch!==authEpoch)return;
+        document.getElementById('calendarStatus').textContent='Datos del calendario no disponibles: '+explain(e);renderCalendar(false);
+      }
+    }
+    function renderCalendar(fresh=calendarFresh){
+      if(!calendarMonth)return;
+      const [y,m]=calendarMonth.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)),days=new Date(Date.UTC(y,m,0)).getUTCDate();
+      document.getElementById('calendarMonthTitle').textContent=new Intl.DateTimeFormat('es-MX',{month:'long',year:'numeric',timeZone:'UTC'}).format(first);
+      const grid=document.getElementById('calendarDays');grid.replaceChildren();
+      for(const label of ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom'])grid.append(node('span',label));
+      for(let i=0;i<(first.getUTCDay()+6)%7;i++)grid.append(node('span',''));
+      for(let d=1;d<=days;d++){
+        const date=calendarMonth+'-'+String(d).padStart(2,'0'),count=calendarActions.filter(a=>a.date===date&&(!publicationBotId||a.botId===publicationBotId)).length;
+        const button=btn(String(d),()=>selectCalendarDay(date));button.setAttribute('aria-label',date+(fresh?', '+count+' acciones':''));button.setAttribute('aria-pressed',String(date===calendarDay));
+        if(fresh&&count)button.append(node('small',count+' act.'));
+        grid.append(button);
+      }
+      document.getElementById('calendarDayTitle').textContent='Acciones del '+calendarDay;
+      const list=document.getElementById('calendarActionList');list.replaceChildren();
+      if(!fresh){list.append(node('p','Datos no disponibles.'));return;}
+      const items=calendarActions.filter(a=>a.date===calendarDay&&(!publicationBotId||a.botId===publicationBotId));
+      if(!items.length){list.append(node('p','No hay acciones programadas para este día.'));return;}
+      for(const a of items){
+        const row=node('div');row.className='calendar-entry';
+        row.append(node('strong',a.time+' · '+calendarLabels[a.action]),node('p',a.platform+' · '+a.pageName+' · '+a.botName),node('p',a.instructions),node('p',calendarStatusLabels[a.status]||a.status));
+        if(a.batchSize>1)row.append(node('p','Acción compartida · '+a.batchSize+' páginas'));
+        if(a.attachments?.length)row.append(node('p','📎 '+a.attachments.map(f=>f.name).join(', ')));
+        if(['programada','pendiente'].includes(a.status)){
+          const controls=node('div');controls.className='calendar-nav';
+          controls.append(btn(a.batchSize>1?'Reprogramar esta página':'Reprogramar',()=>editCalendarAction(a)),btn('Marcar realizada',()=>finishCalendarAction(a,'completada')),btn('Cancelar acción',()=>finishCalendarAction(a,'cancelada')));row.append(controls);
+        }
+        list.append(row);
+      }
+    }
+    function editCalendarAction(a){
+      calendarEditId=a.id;calendarEditBotId=a.batchSize>1?a.botId:null;extraCalendarBots=[];calendarRequest=null;calendarDay=a.date;document.getElementById('calendarDate').value=a.date;document.getElementById('calendarTime').value=a.time;
+      renderCalendarBots(a.botId);sharedFilesEdit=(a.attachments||[]).some(f=>f.botId&&f.botId!==a.botId);
+      if(sharedFilesEdit){++publicationFileSeq;document.getElementById('publicationFileList').textContent='Archivos compartidos del grupo: '+a.attachments.map(f=>f.name).join(', ');publicationFilesReady=true;}
+      else loadPublicationFiles((a.attachments||[]).map(f=>f.id));document.getElementById('calendarAction').value=a.action;document.getElementById('calendarInstructions').value=a.instructions;
+      document.getElementById('calendarSave').textContent='Guardar reprogramación';document.getElementById('calendarCancelEdit').hidden=false;
+      document.getElementById('calendarForm').scrollIntoView({behavior:'smooth',block:'start'});
+    }
+    async function saveCalendarAction(event){
+      event.preventDefault();const button=document.getElementById('calendarSave');if(button.disabled)return;
+      const payload={botId:field('calendarBot'),date:field('calendarDate'),time:field('calendarTime'),action:field('calendarAction'),instructions:field('calendarInstructions'),fileIds:[...document.querySelectorAll('#publicationFileList input:checked')].map(c=>c.value)};
+      const editing=calendarEditId,epoch=authEpoch;button.disabled=true;
+      if(sharedFilesEdit)delete payload.fileIds;
+      if(!editing){
+        payload.botIds=[payload.botId,...extraCalendarBots];
+        const signature=JSON.stringify(payload);
+        if(calendarRequest?.signature!==signature)calendarRequest={signature,id:crypto.randomUUID()};
+        payload.requestId=calendarRequest.id;
+      }
+      try{
+        if(!payload.botId)throw new Error('CUENTA_NO_VERIFICADA');
+        if(payload.botIds?.some(id=>!id))throw new Error('Selecciona todas las páginas adicionales o quita las filas vacías.');
+        if(!publicationFilesReady)throw new Error('Espera a que se consulten los archivos del bot.');
+        const result=await api(editing?'/calendar/'+encodeURIComponent(editing):'/calendar',editing?'PUT':'POST',payload);
+        if(epoch!==authEpoch)return;
+        calendarDay=result.action.date;calendarMonth=calendarDay.slice(0,7);resetCalendarEdit();await loadCalendar();
+        const count=result.actions?.length||1;
+        const message=count>1?'Guardada en '+count+' páginas':'Acción guardada: '+result.action.pageName;
+        if(epoch!==authEpoch)return;
+        document.getElementById('calendarStatus').textContent=message;
+        addLog('OK',message+' · '+result.action.date+' '+result.action.time);
+      }catch(e){if(epoch===authEpoch)document.getElementById('calendarStatus').textContent=explain(e);}
+      finally{button.disabled=false;}
+    }
+    async function finishCalendarAction(a,status){
+      if(!confirm(status==='completada'?'¿Registrar que realizaste esta acción manualmente? No se enviará ni publicará nada.':'¿Cancelar esta acción programada?'))return;
+      const epoch=authEpoch;
+      try{await api('/calendar/'+encodeURIComponent(a.id)+'/status','POST',{status,confirm:true});if(epoch===authEpoch){resetCalendarEdit();await loadCalendar();}}
+      catch(e){if(epoch===authEpoch)document.getElementById('calendarStatus').textContent=explain(e);}
+    }
+
     function exportBackupJson() {
+      if(!state.botsFresh){addLog('WARN','Sincroniza antes de exportar.');return;}
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([JSON.stringify(state.bots, null, 2)], { type: 'application/json' }));
       a.download = 'granja-mundial.json'; a.click();
