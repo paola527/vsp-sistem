@@ -112,6 +112,7 @@
     .calendar-days > button { min-width:0;padding:7px 2px;min-height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:.82rem; }
     .calendar-days > button[aria-pressed="true"] { border-color:var(--teal);background:rgba(13,148,136,.26); }
     .calendar-days small { font-size:.68rem;color:#a7f3d0;white-space:nowrap; }
+    #calendarModule { min-width:0; margin-top:8px; padding:12px; }
     #calendarForm label { display:flex;flex-direction:column;gap:5px;min-width:0; }
     #calendarForm input,#calendarForm select,#calendarForm textarea { width:100%;min-width:0; }
     #calendarExtraPages select { flex:1 1 180px;width:auto;min-width:0; }
@@ -233,41 +234,6 @@
       <div class="metric"><span>Errores detectados</span><strong class="err-num" id="mErrors">—</strong></div>
     </div>
 
-    <section class="card" id="calendarModule" hidden>
-      <h2><span id="calendarPanelTitle">📅 Calendario de acciones</span><button type="button" onclick="document.getElementById('calendarModule').hidden=true">Cerrar ✕</button></h2>
-      <p class="wizard-slide-sub">Hora de Mérida, Yucatán. Agenda por bot y página vinculada; no realiza publicaciones ni envíos automáticos.</p>
-      <div class="calendar-nav">
-        <button type="button" aria-label="Mes anterior" onclick="changeCalendarMonth(-1)">‹</button>
-        <strong id="calendarMonthTitle"></strong>
-        <button type="button" aria-label="Mes siguiente" onclick="changeCalendarMonth(1)">›</button>
-        <button type="button" onclick="loadCalendar()">Actualizar</button>
-      </div>
-      <div class="calendar-days" id="calendarDays"></div>
-      <form id="calendarForm" onsubmit="saveCalendarAction(event)">
-        <div class="form-grid">
-          <label>Fecha<input type="date" id="calendarDate" required onchange="calendarDateChanged()"></label>
-          <label>Hora (Mérida)<input type="time" id="calendarTime" required value="09:00"></label>
-          <label>Bot y página<select id="calendarBot" required onchange="calendarPrimaryChanged()"></select></label>
-          <label>Acción<select id="calendarAction" required>
-            <option value="publicar">Preparar publicación</option><option value="responder">Atender mensajes</option>
-            <option value="seguimiento">Dar seguimiento</option><option value="verificar">Verificar enlace</option>
-            <option value="promocion">Preparar promoción</option><option value="revision">Revisar página</option><option value="otra">Otra acción</option>
-          </select></label>
-        </div>
-        <div class="calendar-entry" id="calendarTargets">
-          <strong>Páginas de la acción</strong>
-          <div id="calendarExtraPages"></div>
-          <div class="calendar-nav"><button type="button" id="calendarAddPage" onclick="addCalendarPage()">+ Add página</button><span id="calendarTargetCount" aria-live="polite">0 páginas</span></div>
-          <p class="wizard-slide-sub">Misma acción, fecha, hora y archivos para todas las páginas seleccionadas.</p>
-        </div>
-        <label>Texto o indicaciones<textarea id="calendarInstructions" maxlength="1000" required placeholder="Texto de la publicación o qué debe hacerse en la página"></textarea></label>
-        <div id="publicationFiles" class="calendar-entry"><strong>Archivos para esta acción (opcional)</strong><div id="publicationFileList"></div></div>
-        <div class="calendar-nav"><button type="submit" class="primary" id="calendarSave">Programar acción</button><button type="button" id="calendarCancelEdit" hidden onclick="resetCalendarEdit()">Cancelar edición</button></div>
-      </form>
-      <div role="status" id="calendarStatus" class="wizard-slide-sub"></div>
-      <h3 id="calendarDayTitle">Acciones del día</h3>
-      <div id="calendarActionList"></div>
-    </section>
     <div class="grid">
       <div class="card">
         <h2>
@@ -295,7 +261,7 @@
             <button type="button" class="wizard-pill" data-step="3" onclick="goWizardStep(3)">Paso 4 · Enlazar página</button>
             <button type="button" class="wizard-pill" data-step="4" onclick="goWizardStep(4)">Paso 5 · Tarea y límite</button>
             <button type="button" class="wizard-pill" data-step="5" onclick="goWizardStep(5)">Paso 6 · Resumen</button>
-            <button type="button" class="wizard-pill" data-step="6" onclick="goWizardStep(6)">Paso 7 · Archivos</button>
+            <button type="button" class="wizard-pill" data-step="6" onclick="goWizardStep(6)">Paso 7 · Archivos y calendario</button>
           </div>
 
           <div class="wizard-track">
@@ -359,7 +325,7 @@
                 </select>
                 <input id="botRateLimit" type="number" min="1" max="500" value="30" oninput="updateWizardSummary()" />
               </div>
-              <small>Para indicar una fecha y hora exactas, guarda el bot y usa Calendario.</small>
+              <small>Indica la fecha y hora exactas en el calendario del Paso 7.</small>
             </div>
 
             <div class="wizard-slide" data-slide="5">
@@ -368,7 +334,7 @@
               <label class="check-inline"><input type="checkbox" id="botAutoStart" checked /> Habilitar al crear (sólo con cuenta verificada)</label>
             </div>
             <div class="wizard-slide" data-slide="6">
-              <div class="wizard-slide-title">📎 Paso 7 · Archivos del bot (opcional)</div>
+              <div class="wizard-slide-title">📎 Paso 7 · Archivos y calendario</div>
               <div class="wizard-slide-sub">Agrega material privado y guarda junto con el bot. Hasta 5 archivos por guardado, 8 MB por archivo y 12 MB en total. Documentos PDF o TXT. Los archivos no se publican ni se usan automáticamente como instrucciones.</div>
               <div class="calendar-nav">
                 <button type="button" onclick="document.getElementById('filePhoto').click()">📷 Foto</button>
@@ -382,6 +348,43 @@
               <input type="file" id="fileVideo" aria-label="Seleccionar video" accept=".mp4,.mov,.webm" multiple hidden onchange="chooseBotFiles(this)">
               <div id="pendingFilesLabel" role="status">📎 Por subir: 0</div><div id="pendingFilesList"></div>
               <div id="savedFilesList"></div>
+              <section class="card" id="calendarModule">
+                <h2><span id="calendarPanelTitle">📅 Calendario y panel de publicación</span></h2>
+                <p class="wizard-slide-sub">Hora de Mérida, Yucatán. Agenda por bot y página vinculada; no realiza publicaciones ni envíos automáticos.</p>
+                <p id="calendarAccessNote" class="wizard-slide-sub" role="status"></p>
+                <button id="calendarAccessBtn" type="button" onclick="openLogin()" hidden>🔐 Iniciar sesión</button>
+                <div class="calendar-nav">
+                  <button type="button" aria-label="Mes anterior" onclick="changeCalendarMonth(-1)">‹</button>
+                  <strong id="calendarMonthTitle"></strong>
+                  <button type="button" aria-label="Mes siguiente" onclick="changeCalendarMonth(1)">›</button>
+                  <button type="button" onclick="loadCalendar()">Actualizar</button>
+                </div>
+                <div class="calendar-days" id="calendarDays"></div>
+                <form id="calendarForm" onsubmit="saveCalendarAction(event)">
+                  <div class="form-grid">
+                    <label>Fecha<input type="date" id="calendarDate" required onchange="calendarDateChanged()"></label>
+                    <label>Hora (Mérida)<input type="time" id="calendarTime" required value="09:00"></label>
+                    <label>Bot y página<select id="calendarBot" required onchange="calendarPrimaryChanged()"></select></label>
+                    <label>Acción<select id="calendarAction" required>
+                      <option value="publicar">Preparar publicación</option><option value="responder">Atender mensajes</option>
+                      <option value="seguimiento">Dar seguimiento</option><option value="verificar">Verificar enlace</option>
+                      <option value="promocion">Preparar promoción</option><option value="revision">Revisar página</option><option value="otra">Otra acción</option>
+                    </select></label>
+                  </div>
+                  <div class="calendar-entry" id="calendarTargets">
+                    <strong>Páginas de la acción</strong>
+                    <div id="calendarExtraPages"></div>
+                    <div class="calendar-nav"><button type="button" id="calendarAddPage" onclick="addCalendarPage()">+ Add página</button><span id="calendarTargetCount" aria-live="polite">0 páginas</span></div>
+                    <p class="wizard-slide-sub">Misma acción, fecha, hora y archivos para todas las páginas seleccionadas.</p>
+                  </div>
+                  <label>Texto o indicaciones<textarea id="calendarInstructions" maxlength="1000" required placeholder="Texto de la publicación o qué debe hacerse en la página"></textarea></label>
+                  <div id="publicationFiles" class="calendar-entry"><strong>Archivos para esta acción (opcional)</strong><div id="publicationFileList"></div></div>
+                  <div class="calendar-nav"><button type="submit" class="primary" id="calendarSave" disabled>Programar acción</button><button type="button" id="calendarCancelEdit" hidden onclick="resetCalendarEdit()">Cancelar edición</button></div>
+                </form>
+                <div role="status" id="calendarStatus" class="wizard-slide-sub"></div>
+                <h3 id="calendarDayTitle">Acciones del día</h3>
+                <div id="calendarActionList"></div>
+              </section>
             </div>
           </div>
 
@@ -515,7 +518,7 @@
     let FARM_MAX_CAPACITY = null;
     const HANDOFF_KEYWORDS = ['asesor', 'humano', 'queja', 'reclamo', 'reembolso', 'demanda', 'enojado', 'mal servicio'];
     let publicationBotId=null, publicationFileSeq=0, publicationFilesReady=false, pendingFiles=[], savedFiles=[], calendarActions=[], calendarMonth='', calendarDay='', calendarEditId=null, calendarSeq=0, calendarFresh=false;
-    let extraCalendarBots=[],calendarEditBotId=null,sharedFilesEdit=false,calendarRequest=null;
+    let extraCalendarBots=[],calendarEditBotId=null,sharedFilesEdit=false,calendarRequest=null,calendarSaving=false;
     let editingBotId = null, wizardStep = 0, activeModuleKey = 'atencion', statusFilter = 'all', testingBotId = null, pendingDeleteBotId = null, soundEnabled = true;
 
     const MODULES = [
@@ -581,6 +584,7 @@
         const d=await api('/session','POST',body);
         clearTenantData();state.tenantId=d.tenantId;document.getElementById('tenantInput').value=d.tenantId;
         closeModal('loginModal');await syncBots();await loadConnections();
+        if(wizardStep===6)await openCalendar(undefined,false,{navigate:false,scroll:false});
       }catch(e){document.getElementById('loginError').textContent=e.message}
       finally{button.disabled=false}
     }
@@ -653,7 +657,7 @@
       if (m) selectModule(m.key, false);
     }
 
-    function goWizardStep(idx) {
+    function goWizardStep(idx,calendarHandled=false) {
       wizardStep = Math.max(0, Math.min(6, idx));
       document.querySelectorAll('.wizard-slide').forEach((el) => el.classList.toggle('active', Number(el.dataset.slide) === wizardStep));
       document.querySelectorAll('.wizard-pill').forEach((btn) => {
@@ -665,6 +669,10 @@
       document.getElementById('wizardNextBtn').style.display = wizardStep === 6 ? 'none' : 'inline-block';
       document.getElementById('wizardStepLabel').textContent = `Paso ${wizardStep + 1} de 7`;
       updateWizardSummary();
+      if(wizardStep===6&&!calendarHandled){
+        const selected=editingBotId??null;
+        if(!calendarMonth||publicationBotId!==selected)openCalendar(selected,Boolean(selected),{navigate:false,scroll:false});
+      }
     }
     const moveWizard = (d) => goWizardStep(wizardStep + d);
 
@@ -779,6 +787,7 @@
         const d=await api(path,editingBotId?'PUT':'POST',payload);
         addLog('OK','Bot guardado en el servidor: '+d.bot.name+(d.bot.status==='paused'?' · Pausado':' · Habilitado para verificación'));
         cancelEdit();await syncBots();
+        if(epoch===authEpoch&&wizardStep===6)await openCalendar(d.bot.id,true,{navigate:false,scroll:false});
       });}finally{save.disabled=false;}
     }
     function editBot(id){
@@ -975,12 +984,12 @@
       document.getElementById('calendarInstructions').value='';
       document.querySelectorAll('#publicationFileList input').forEach(c=>c.checked=false);
       renderCalendarBots();
-      if(!document.getElementById('calendarModule').hidden)loadPublicationFiles();
+      if(wizardStep===6&&state.tenantId)loadPublicationFiles();
     }
     function resetCalendar(){
       ++calendarSeq;++publicationFileSeq;publicationFilesReady=false;publicationBotId=null;calendarActions=[];calendarFresh=false;calendarMonth='';calendarDay='';resetCalendarEdit();
-      document.getElementById('calendarModule').hidden=true;
       for(const id of ['calendarDays','calendarActionList','calendarStatus','calendarBot','publicationFileList'])document.getElementById(id).replaceChildren();
+      if(wizardStep===6)openCalendar(undefined,false,{navigate:false,scroll:false});
     }
     function calendarEligibleBots(){
       return (state.botsFresh?state.bots:[]).filter(b=>b.connectionState==='identity_verified').map(b=>{
@@ -990,7 +999,7 @@
     }
     function renderCalendarBots(selected){
       const select=document.getElementById('calendarBot'),fixed=publicationBotId??calendarEditBotId,prior=fixed??selected??select.value;
-      select.disabled=Boolean(fixed);
+      select.disabled=Boolean(fixed)||!state.tenantId;
       select.replaceChildren(new Option('Elige un bot con página verificada',''));
       for(const b of calendarEligibleBots())if(!fixed||b.id===fixed)select.append(new Option(b.label,b.id));
       if([...select.options].some(o=>o.value===prior))select.value=prior;
@@ -1015,6 +1024,11 @@
       const add=document.getElementById('calendarAddPage');
       add.hidden=Boolean(calendarEditId);add.disabled=!primary||extraCalendarBots.length>=19||extraCalendarBots.length>=new Set(all.map(b=>b.key)).size-1;
       document.getElementById('calendarTargetCount').textContent=used.size+' '+(used.size===1?'página':'páginas');
+      document.getElementById('calendarSave').disabled=calendarSaving||!state.tenantId||!primary;
+      document.getElementById('calendarAccessBtn').hidden=Boolean(state.tenantId);
+      const note=document.getElementById('calendarAccessNote');
+      note.hidden=Boolean(state.tenantId&&primary);
+      note.textContent=!state.tenantId?'Inicia sesión para consultar y programar acciones reales.':!state.botsFresh?'Sincroniza los bots para seleccionar una página.':!all.length?'Guarda y conecta un bot con una página verificada antes de programar.':publicationBotId?'Este bot necesita una página verificada para programar.':'Selecciona un bot y página verificada, o guarda el bot del Paso 7 primero.';
     }
     function addCalendarPage(){if(document.getElementById('calendarAddPage').disabled||calendarEditId)return;extraCalendarBots.push('');renderExtraCalendarBots();}
     function calendarPrimaryChanged(){renderExtraCalendarBots();loadPublicationFiles();}
@@ -1036,18 +1050,17 @@
       }catch(e){if(seq===publicationFileSeq&&epoch===authEpoch)list.textContent=explain(e);}
     }
     async function openPublication(botId){return openCalendar(botId,true);}
-    async function openCalendar(botId,publication=false){
-      if(!state.tenantId){openLogin();return;}
+    async function openCalendar(botId,publication=false,{navigate=true,scroll=true}={}){
+      if(navigate)goWizardStep(6,true);
       publicationBotId=publication?botId:null;
       resetCalendarEdit();
       const bot=state.bots.find(b=>b.id===botId);
-      document.getElementById('calendarPanelTitle').textContent=publication&&bot?'📣 Panel de publicación · '+bot.name:'📅 Calendario de acciones';
+      document.getElementById('calendarPanelTitle').textContent=publication&&bot?'📣 Panel de publicación · '+bot.name:'📅 Calendario y panel de publicación';
       if(publication)document.getElementById('calendarAction').value='publicar';
       if(!calendarDay){calendarDay=meridaToday();calendarMonth=calendarDay.slice(0,7);}
-      document.getElementById('calendarModule').hidden=false;
       document.getElementById('calendarDate').value=calendarDay;
       renderCalendarBots(botId);loadPublicationFiles();
-      document.getElementById('calendarModule').scrollIntoView({behavior:'smooth',block:'start'});
+      if(scroll)document.getElementById('calendarModule').scrollIntoView({behavior:'smooth',block:'start'});
       await loadCalendar();
     }
     function selectCalendarDay(day){
@@ -1068,7 +1081,12 @@
       await loadCalendar();
     }
     async function loadCalendar(){
-      if(!state.tenantId||!calendarMonth)return;
+      if(!calendarMonth)return;
+      if(!state.tenantId){
+        calendarActions=[];calendarFresh=false;renderCalendar(false);
+        document.getElementById('calendarStatus').textContent='Acceso requerido para consultar acciones.';
+        return;
+      }
       const seq=++calendarSeq,epoch=authEpoch,month=calendarMonth;
       calendarActions=[];calendarFresh=false;document.getElementById('calendarStatus').textContent='Consultando calendario…';renderCalendar(false);
       try{
@@ -1096,7 +1114,7 @@
       }
       document.getElementById('calendarDayTitle').textContent='Acciones del '+calendarDay;
       const list=document.getElementById('calendarActionList');list.replaceChildren();
-      if(!fresh){list.append(node('p','Datos no disponibles.'));return;}
+      if(!fresh){list.append(node('p',state.tenantId?'Datos no disponibles.':'Inicia sesión para consultar tus acciones.'));return;}
       const items=calendarActions.filter(a=>a.date===calendarDay&&(!publicationBotId||a.botId===publicationBotId));
       if(!items.length){list.append(node('p','No hay acciones programadas para este día.'));return;}
       for(const a of items){
@@ -1122,7 +1140,7 @@
     async function saveCalendarAction(event){
       event.preventDefault();const button=document.getElementById('calendarSave');if(button.disabled)return;
       const payload={botId:field('calendarBot'),date:field('calendarDate'),time:field('calendarTime'),action:field('calendarAction'),instructions:field('calendarInstructions'),fileIds:[...document.querySelectorAll('#publicationFileList input:checked')].map(c=>c.value)};
-      const editing=calendarEditId,epoch=authEpoch;button.disabled=true;
+      const editing=calendarEditId,epoch=authEpoch;calendarSaving=true;button.disabled=true;
       if(sharedFilesEdit)delete payload.fileIds;
       if(!editing){
         payload.botIds=[payload.botId,...extraCalendarBots];
@@ -1143,7 +1161,7 @@
         document.getElementById('calendarStatus').textContent=message;
         addLog('OK',message+' · '+result.action.date+' '+result.action.time);
       }catch(e){if(epoch===authEpoch)document.getElementById('calendarStatus').textContent=explain(e);}
-      finally{button.disabled=false;}
+      finally{calendarSaving=false;renderExtraCalendarBots();}
     }
     async function finishCalendarAction(a,status){
       if(!confirm(status==='completada'?'¿Registrar que realizaste esta acción manualmente? No se enviará ni publicará nada.':'¿Cancelar esta acción programada?'))return;
@@ -1171,7 +1189,7 @@
       const code=new URLSearchParams(location.search).get('connection');
       if(code)history.replaceState(null,'',location.pathname);
       await syncBots();
-      if(state.tenantId){try{await loadConnections()}catch(e){addLog('WARN',explain(e));}}
+      if(state.tenantId){try{await loadConnections()}catch(e){addLog('WARN',explain(e));}if(wizardStep===6)await openCalendar(undefined,false,{navigate:false,scroll:false});}
       if(code){addLog(code==='SELECCIONAR_CUENTA'?'OK':'WARN',code==='SELECCIONAR_CUENTA'?'Identidad comprobada. Confirma la cuenta para vincular.':code);if(state.tenantId)await openApiStatus();}
     })();
   </script>
