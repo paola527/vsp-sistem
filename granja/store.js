@@ -2,6 +2,14 @@
 const crypto = require('node:crypto');
 const {invalid} = require('./providers');
 const PLAN_LIMITS=Object.freeze({starter:{maxBots:2,maxRatePerMin:20,label:'Plan Arranque'},business:{maxBots:5,maxRatePerMin:60,label:'Plan Negocio'},pro:{maxBots:20,maxRatePerMin:200,label:'Plan Pro'}});
+// Adjuntos por bot: la extensión decide el tipo; nada de HTML ni SVG.
+const FILE_KINDS=Object.freeze({
+  foto:{jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',heic:'image/heic',heif:'image/heif'},
+  documento:{pdf:'application/pdf',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',xls:'application/vnd.ms-excel',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',txt:'text/plain',csv:'text/csv'},
+  voz:{m4a:'audio/mp4',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg',opus:'audio/ogg',wav:'audio/wav',webm:'audio/webm',mp4:'audio/mp4'},
+  video:{mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm'}
+});
+const FILE_LIMITS=Object.freeze({bytes:10*1024*1024,perBot:20,tenantBytes:200*1024*1024});
 const TECH_LIMIT={maxBots:1000,maxRatePerMin:500,label:'Capacidad técnica (sin plan local asignado)'};
 
 function createVault(rawKey) {
@@ -42,6 +50,10 @@ function createStore(pool,vault) {
       await pool.query(`CREATE TABLE IF NOT EXISTS vsp_granja_bots_v1 (
         tenant_id TEXT NOT NULL, bot_id UUID NOT NULL, data JSONB NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,bot_id))`);
+      await pool.query(`CREATE TABLE IF NOT EXISTS vsp_granja_files_v1 (
+        tenant_id TEXT NOT NULL, file_id UUID NOT NULL, bot_id UUID NOT NULL, kind TEXT NOT NULL,
+        name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BYTEA NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(tenant_id,file_id))`);
       await pool.query(`CREATE TABLE IF NOT EXISTS vsp_granja_plans_v1 (tenant_id TEXT PRIMARY KEY, plan TEXT, active BOOLEAN NOT NULL DEFAULT true)`);
     })().catch(e=>{init=null;throw e;});
     return init;
@@ -53,6 +65,7 @@ function createStore(pool,vault) {
     const q=await client.query('SELECT plan,active FROM vsp_granja_plans_v1 WHERE tenant_id=$1',[tenant]);
     const row=q.rows[0];return {tenant:{tenantId:tenant,plan:row?.plan||null,active:row?.active??true},limits:PLAN_LIMITS[row?.plan]||TECH_LIMIT};
   }
+  const publicFile=r=>({id:r.file_id,botId:r.bot_id,kind:r.kind,name:r.name,size:Number(r.size)});
   function keyRequired(){if(!vault)throw invalid('CIFRADO_NO_CONFIGURADO');}
   return {
     async health(){if(!pool)return false;try{await pool.query('SELECT 1');return true;}catch{return false;}},
@@ -114,7 +127,19 @@ function createStore(pool,vault) {
       const q=await c.query('UPDATE vsp_granja_bots_v1 SET data=data || $3::jsonb WHERE tenant_id=$1 AND bot_id=$2 RETURNING data',[tenant,id,JSON.stringify(patch)]);
       await c.query('COMMIT');return q.rows[0]?.data||null;
     }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}},
-    async removeBot(tenant,id){await ready();const q=await pool.query('DELETE FROM vsp_granja_bots_v1 WHERE tenant_id=$1 AND bot_id=$2 RETURNING bot_id',[tenant,id]);return q.rowCount===1;}
+    async removeBot(tenant,id){await ready();const q=await pool.query('DELETE FROM vsp_granja_bots_v1 WHERE tenant_id=$1 AND bot_id=$2 RETURNING bot_id',[tenant,id]);if(q.rowCount===1)await pool.query('DELETE FROM vsp_granja_files_v1 WHERE tenant_id=$1 AND bot_id=$2',[tenant,id]);return q.rowCount===1;},
+    async listFiles(tenant){await ready();const q=await pool.query('SELECT file_id,bot_id,kind,name,size FROM vsp_granja_files_v1 WHERE tenant_id=$1 ORDER BY created_at',[tenant]);return q.rows.map(publicFile);},
+    async addFile(tenant,botId,f){await ready();const c=await pool.connect();try{
+      await c.query('BEGIN');await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['granja-bots:'+tenant]);
+      const bot=await c.query('SELECT 1 FROM vsp_granja_bots_v1 WHERE tenant_id=$1 AND bot_id=$2',[tenant,botId]);
+      if(!bot.rows.length)throw invalid('BOT_NO_ENCONTRADO');
+      const use=(await c.query('SELECT count(*) FILTER (WHERE bot_id=$2)::int AS files, coalesce(sum(size),0)::bigint AS bytes FROM vsp_granja_files_v1 WHERE tenant_id=$1',[tenant,botId])).rows[0];
+      if(use.files>=FILE_LIMITS.perBot||Number(use.bytes)+f.data.length>FILE_LIMITS.tenantBytes)throw invalid('ARCHIVOS_LLENOS');
+      const q=await c.query('INSERT INTO vsp_granja_files_v1(tenant_id,file_id,bot_id,kind,name,mime,size,data) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING file_id,bot_id,kind,name,size',[tenant,f.id,botId,f.kind,f.name,f.mime,f.data.length,f.data]);
+      await c.query('COMMIT');return publicFile(q.rows[0]);
+    }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}},
+    async getFile(tenant,botId,id){await ready();const q=await pool.query('SELECT name,mime,data FROM vsp_granja_files_v1 WHERE tenant_id=$1 AND bot_id=$2 AND file_id=$3',[tenant,botId,id]);return q.rows[0]?{name:q.rows[0].name,mime:q.rows[0].mime,data:Buffer.from(q.rows[0].data)}:null;},
+    async removeFile(tenant,botId,id){await ready();const q=await pool.query('DELETE FROM vsp_granja_files_v1 WHERE tenant_id=$1 AND bot_id=$2 AND file_id=$3 RETURNING file_id',[tenant,botId,id]);return q.rowCount===1;}
   };
 }
-module.exports={createStore,createVault};
+module.exports={createStore,createVault,FILE_KINDS,FILE_LIMITS};

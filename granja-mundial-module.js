@@ -3,7 +3,7 @@ const express=require('express');
 const crypto=require('node:crypto');
 const {Pool}=require('pg');
 const P=require('./granja/providers');
-const {createVault,createStore}=require('./granja/store');
+const {createVault,createStore,FILE_KINDS,FILE_LIMITS}=require('./granja/store');
 const PUBLIC_ORIGIN='https://granja-mundial.onrender.com';
 const PREFIX='/api/granja-mundial';
 const TTL=30*60*1000, FLOW_TTL=10*60*1000;
@@ -11,7 +11,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
 const tenantPattern=/^[a-z0-9][a-z0-9_-]{0,63}$/;
 const platformLabels={'Facebook Page':'facebook','Instagram':'instagram','WhatsApp Business':'whatsapp','YouTube':'youtube','TikTok':'tiktok','Telegram':'telegram'};
 const supportedLabels=[...Object.keys(platformLabels),'Web / API','Google Maps / Reseñas'];
-const msgCodes=new Set(['PLATAFORMA_INVALIDA','PROVEEDOR_NO_CONFIGURADO','PROVEEDOR_NO_DISPONIBLE','PROVEEDOR_RECHAZO_SOLICITUD','TOKEN_INVALIDO','AUTORIZACION_CADUCADA','PERMISOS_INSUFICIENTES','IDENTIDAD_INVALIDA','PAGINACION_INVALIDA','PAGINACION_INCOMPLETA','WABA_INVALIDA','WABA_NO_AUTORIZADA','CODIGO_INVALIDO','CREDENCIAL_NO_VERIFICABLE','CUENTA_NO_ENLAZADA','CUENTA_EN_OTRO_NEGOCIO','BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','CAPACIDAD_AGOTADA','PLAN_INACTIVO','CUENTA_NO_AUTORIZADA','NOMBRE_REQUERIDO','DATOS_INVALIDOS','ESTADO_INVALIDO','BOT_NO_ENCONTRADO','SIN_CUENTAS_AUTORIZADAS','FLUJO_INVALIDO','SESION_REQUERIDA','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','PREVIA_NO_DISPONIBLE','OPERACION_EN_CURSO']);
+const msgCodes=new Set(['PLATAFORMA_INVALIDA','PROVEEDOR_NO_CONFIGURADO','PROVEEDOR_NO_DISPONIBLE','PROVEEDOR_RECHAZO_SOLICITUD','TOKEN_INVALIDO','AUTORIZACION_CADUCADA','PERMISOS_INSUFICIENTES','IDENTIDAD_INVALIDA','PAGINACION_INVALIDA','PAGINACION_INCOMPLETA','WABA_INVALIDA','WABA_NO_AUTORIZADA','CODIGO_INVALIDO','CREDENCIAL_NO_VERIFICABLE','CUENTA_NO_ENLAZADA','CUENTA_EN_OTRO_NEGOCIO','BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','CAPACIDAD_AGOTADA','PLAN_INACTIVO','CUENTA_NO_AUTORIZADA','NOMBRE_REQUERIDO','DATOS_INVALIDOS','ESTADO_INVALIDO','BOT_NO_ENCONTRADO','SIN_CUENTAS_AUTORIZADAS','FLUJO_INVALIDO','SESION_REQUERIDA','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','PREVIA_NO_DISPONIBLE','OPERACION_EN_CURSO','ARCHIVO_NO_PERMITIDO','ARCHIVO_MUY_GRANDE','ARCHIVOS_LLENOS','ARCHIVO_NO_ENCONTRADO']);
 const fail=P.invalid;
 const bounded=(s,max=2000)=>typeof s==='string'?s.trim().slice(0,max):'';
 const digest=s=>crypto.createHash('sha256').update(s).digest();
@@ -248,6 +248,26 @@ function createGranjaRouter({env=process.env,origin=PUBLIC_ORIGIN,store:provided
     if(!r.ok||!reply)throw fail('PREVIA_NO_DISPONIBLE');
     res.json({ok:true,kind:'draft',reply});
   }));
+  // Adjuntos de cada bot. Solo se guardan y se descargan; el bot todavía no los lee.
+  const fileId=req=>{if(!uuid.test(req.params.fileId||''))throw fail('ARCHIVO_NO_ENCONTRADO');return req.params.fileId;};
+  router.get('/files',requireSession,route(async(req,res)=>res.json({ok:true,files:await store.listFiles(req.granjaSession.tenant)})));
+  router.post('/bots/:id/files',requireSession,express.raw({type:'application/octet-stream',limit:FILE_LIMITS.bytes}),route(async(req,res)=>{
+    const b=await botOf(req),kind=req.query.kind,name=bounded(req.query.name,500).replace(/[\u0000-\u001f\u007f\/\\]/g,'').slice(-160);
+    const ext=name.includes('.')?name.split('.').pop().toLowerCase():'';
+    if(!Object.hasOwn(FILE_KINDS,kind)||!Object.hasOwn(FILE_KINDS[kind],ext))throw fail('ARCHIVO_NO_PERMITIDO');
+    if(!Buffer.isBuffer(req.body)||!req.body.length)throw fail('DATOS_INVALIDOS');
+    const file=await store.addFile(req.granjaSession.tenant,b.id,{id:crypto.randomUUID(),kind,name,mime:FILE_KINDS[kind][ext],data:req.body});
+    res.status(201).json({ok:true,file});
+  }));
+  router.get('/bots/:id/files/:fileId',requireSession,route(async(req,res)=>{
+    const f=await store.getFile(req.granjaSession.tenant,idOf(req),fileId(req));if(!f)throw fail('ARCHIVO_NO_ENCONTRADO');
+    res.set({'Content-Type':f.mime,'X-Content-Type-Options':'nosniff','Content-Disposition':"attachment; filename*=UTF-8''"+encodeURIComponent(f.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16))}).send(f.data);
+  }));
+  router.delete('/bots/:id/files/:fileId',requireSession,route(async(req,res)=>{
+    if(req.body?.confirm!==true)throw fail('DATOS_INVALIDOS');
+    if(!await store.removeFile(req.granjaSession.tenant,idOf(req),fileId(req)))throw fail('ARCHIVO_NO_ENCONTRADO');
+    res.json({ok:true});
+  }));
   router.delete('/bots/:id',requireSession,route(async(req,res)=>{
     const tenant=req.granjaSession.tenant,id=idOf(req);
     if(req.body?.confirm!==true)throw fail('DATOS_INVALIDOS');
@@ -255,8 +275,8 @@ function createGranjaRouter({env=process.env,origin=PUBLIC_ORIGIN,store:provided
     res.json({ok:true,removedId:id});
   }));
   router.use((err,_req,res,_next)=>{
-    const code=msgCodes.has(err.code)?err.code:err.type==='entity.parse.failed'?'DATOS_INVALIDOS':'SERVICIO_NO_DISPONIBLE';
-    const status=['BOT_NO_ENCONTRADO','CUENTA_NO_ENLAZADA'].includes(code)?404:['CUENTA_EN_OTRO_NEGOCIO','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','OPERACION_EN_CURSO','CAPACIDAD_AGOTADA','PLAN_INACTIVO'].includes(code)?409:['BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','PROVEEDOR_NO_CONFIGURADO','SERVICIO_NO_DISPONIBLE','PROVEEDOR_NO_DISPONIBLE','PREVIA_NO_DISPONIBLE'].includes(code)?503:400;
+    const code=msgCodes.has(err.code)?err.code:err.type==='entity.too.large'?'ARCHIVO_MUY_GRANDE':err.type==='entity.parse.failed'?'DATOS_INVALIDOS':'SERVICIO_NO_DISPONIBLE';
+    const status=['BOT_NO_ENCONTRADO','CUENTA_NO_ENLAZADA','ARCHIVO_NO_ENCONTRADO'].includes(code)?404:code==='ARCHIVO_MUY_GRANDE'?413:['CUENTA_EN_OTRO_NEGOCIO','CUENTA_NO_VERIFICADA','TAREA_NO_HABILITADA','PREVIA_NO_HABILITADA','OPERACION_EN_CURSO','CAPACIDAD_AGOTADA','PLAN_INACTIVO','ARCHIVOS_LLENOS'].includes(code)?409:['BASE_NO_CONFIGURADA','CIFRADO_NO_CONFIGURADO','PROVEEDOR_NO_CONFIGURADO','SERVICIO_NO_DISPONIBLE','PROVEEDOR_NO_DISPONIBLE','PREVIA_NO_DISPONIBLE'].includes(code)?503:400;
     res.status(status).json({ok:false,error:code});
   });
   return router;

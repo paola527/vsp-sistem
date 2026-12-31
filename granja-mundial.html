@@ -464,7 +464,7 @@
       paso5: { title: 'Paso 5', what: 'Tarea y límite.', how: ['Define msg/min.'] }
     };
 
-    const state = {bots:[],logs:[],connections:[],tenantId:null};
+    const state = {bots:[],logs:[],connections:[],tenantId:null,files:[],fileNotes:{}};
     const providersByLabel = {'WhatsApp Business':'whatsapp','Facebook Page':'facebook','Instagram':'instagram','TikTok':'tiktok','YouTube':'youtube','Telegram':'telegram'};
     let tokenProvider=null, syncSequence=0;
     const tenant = () => state.tenantId || document.getElementById('tenantInput').value.trim();
@@ -511,7 +511,7 @@
       }
       if([...el.options].some(x=>x.value===old))el.value=old;
     }
-    const errors={SESION_REQUERIDA:'Inicia sesión en la Granja.',CUENTA_NO_ENLAZADA:'Selecciona una cuenta autorizada.',CUENTA_NO_VERIFICADA:'Primero verifica la cuenta.',PROVEEDOR_NO_CONFIGURADO:'Faltan credenciales en Render.',CIFRADO_NO_CONFIGURADO:'Falta configurar el cifrado de credenciales.',BASE_NO_CONFIGURADA:'No hay conexión a PostgreSQL.',PREVIA_NO_HABILITADA:'La prueba con Gemini está deshabilitada para evitar consumo.',TAREA_NO_HABILITADA:'Aún no existe un ejecutor de tareas externas habilitado.',CUENTA_EN_OTRO_NEGOCIO:'Esta cuenta corresponde a otro negocio.',PERMISOS_INSUFICIENTES:'La plataforma no concedió los permisos necesarios.',FLUJO_INVALIDO:'Autorización vencida o no vinculada a esta sesión. Inicia de nuevo.'};
+    const errors={SESION_REQUERIDA:'Inicia sesión en la Granja.',CUENTA_NO_ENLAZADA:'Selecciona una cuenta autorizada.',CUENTA_NO_VERIFICADA:'Primero verifica la cuenta.',PROVEEDOR_NO_CONFIGURADO:'Faltan credenciales en Render.',CIFRADO_NO_CONFIGURADO:'Falta configurar el cifrado de credenciales.',BASE_NO_CONFIGURADA:'No hay conexión a PostgreSQL.',PREVIA_NO_HABILITADA:'La prueba con Gemini está deshabilitada para evitar consumo.',TAREA_NO_HABILITADA:'Aún no existe un ejecutor de tareas externas habilitado.',CUENTA_EN_OTRO_NEGOCIO:'Esta cuenta corresponde a otro negocio.',PERMISOS_INSUFICIENTES:'La plataforma no concedió los permisos necesarios.',ARCHIVO_NO_PERMITIDO:'Ese tipo de archivo no se acepta en este botón.',ARCHIVO_MUY_GRANDE:'El archivo pasa de 10 MB.',ARCHIVOS_LLENOS:'Ya no hay espacio para más archivos.',ARCHIVO_NO_ENCONTRADO:'Ese archivo ya no existe.',FLUJO_INVALIDO:'Autorización vencida o no vinculada a esta sesión. Inicia de nuevo.'};
     const explain=e=>errors[e.message]||e.message;
     async function action(fn){
       try{return await fn()}catch(e){addLog('WARN',explain(e));if(e.message==='SESION_REQUERIDA')openLogin();return null;}
@@ -619,6 +619,7 @@
             <div class="bot-meta"><span>🏢 ${escapeHtml(b.tenantId || tenant())}</span><span>🎯 ${escapeHtml(b.purpose)}</span></div>
             <div class="bot-kpi-row"><span class="kpi-chip">Éxito: <strong>${okPct}</strong></span><span class="kpi-chip">Límite: <strong>${b.rateLimitPerMin || 30}/min</strong></span></div>
             ${b.instructions ? `<div class="bot-instructions">${escapeHtml(b.instructions)}</div>` : ''}
+            ${attachmentsHtml(b)}
             <div class="bot-actions">
               <button type="button" onclick="toggleBot('${escapeHtml(b.id)}')">${b.status === 'running' ? '⏸ Pausar' : '▶ Iniciar'}</button>
               ${b.status === 'handoff' ? `<button type="button" class="handoff-btn" onclick="resolveHandoff('${escapeHtml(b.id)}')">✅ Resolver</button>` : ''}
@@ -645,6 +646,46 @@
       document.getElementById('mErrors').textContent = totErrs;
       document.getElementById('mSuccess').textContent = totRuns > 0 ? `${Math.round(((totRuns - totErrs) / totRuns) * 100)}%` : '—';
     }
+
+    const ATTACH = {
+      foto: ['📷 Foto', '.jpg,.jpeg,.png,.webp,.gif,.heic,.heif'],
+      documento: ['📄 Documento', '.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv'],
+      voz: ['🎤 Nota de voz', '.m4a,.mp3,.aac,.ogg,.opus,.wav,.webm,.mp4'],
+      video: ['🎬 Video', '.mp4,.mov,.webm']
+    };
+    function attachmentsHtml(b){
+      const id=escapeHtml(b.id), mine=state.files.filter(f=>f.botId===b.id), note=state.fileNotes[b.id];
+      return `<div class="bot-meta"><span>📎 Adjuntos: ${mine.length}</span></div>
+        <div class="bot-actions">${Object.entries(ATTACH).map(([k,[label]])=>`<button type="button" onclick="pickFile('${id}','${k}')">${label}</button>`).join('')}</div>
+        ${note?`<div class="bot-meta"><span>${escapeHtml(note)}</span></div>`:''}
+        ${mine.map(f=>`<div class="bot-meta" style="align-items:center;"><a style="color:var(--teal);word-break:break-all;" href="/api/granja-mundial/bots/${id}/files/${escapeHtml(f.id)}" download>${ATTACH[f.kind]?.[0].split(' ')[0]||'📎'} ${escapeHtml(f.name)}</a> <span>${(f.size/1048576).toFixed(1)} MB</span> <button type="button" onclick="removeFile('${id}','${escapeHtml(f.id)}')">✕ Quitar</button></div>`).join('')}`;
+    }
+    async function loadFiles(){
+      try{state.files=(await api('/files')).files}catch(e){state.files=[];addLog('WARN','Adjuntos: '+explain(e))}
+    }
+    function note(id,text){state.fileNotes[id]=text;renderBots()}
+    function pickFile(id,kind){
+      const input=document.createElement('input');input.type='file';input.accept=ATTACH[kind][1];input.hidden=true;
+      input.dataset.kind=kind;
+      document.querySelectorAll('input[data-kind]').forEach(x=>x.remove());document.body.append(input);
+      input.onchange=()=>{const file=input.files[0];input.remove();if(file)uploadFile(id,kind,file)};
+      input.click();
+    }
+    async function uploadFile(id,kind,file){
+      if(file.size>10*1024*1024)return note(id,'No se subió: '+file.name+' pasa de 10 MB.');
+      note(id,'⏳ Subiendo '+file.name+'…');
+      try{
+        const response=await fetch('/api/granja-mundial/bots/'+encodeURIComponent(id)+'/files?kind='+kind+'&name='+encodeURIComponent(file.name),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},body:file});
+        const data=await response.json().catch(()=>({error:'SERVIDOR_NO_DISPONIBLE'}));
+        if(!response.ok||data.ok!==true)throw new Error(data.error||'HTTP_'+response.status);
+        await loadFiles();note(id,'✓ Guardado: '+data.file.name);
+      }catch(e){note(id,'No se subió: '+explain(e))}
+    }
+    const removeFile=(botId,fileId)=>action(async()=>{
+      if(!confirm('¿Quitar este archivo?'))return;
+      await api('/bots/'+encodeURIComponent(botId)+'/files/'+encodeURIComponent(fileId),'DELETE',{confirm:true});
+      await loadFiles();note(botId,'Archivo quitado.');
+    });
 
     const field=id=>document.getElementById(id).value;
     function formData(){
@@ -768,7 +809,7 @@
         const data=await api('/bots?tenantId='+encodeURIComponent(session.tenantId));
         if(sequence!==syncSequence)return;
         if(!Array.isArray(data.bots)||data.tenantId!==state.tenantId)throw new Error('RESPUESTA_INVALIDA');
-        state.bots=data.bots;const plan=await api('/tenants/'+encodeURIComponent(session.tenantId)+'/plan');if(sequence!==syncSequence)return;FARM_MAX_CAPACITY=plan.limits.maxBots;setStatus('En vivo · Render',true);renderBots();
+        state.bots=data.bots;await loadFiles();if(sequence!==syncSequence)return;const plan=await api('/tenants/'+encodeURIComponent(session.tenantId)+'/plan');if(sequence!==syncSequence)return;FARM_MAX_CAPACITY=plan.limits.maxBots;setStatus('En vivo · Render',true);renderBots();
       }catch(e){if(sequence!==syncSequence)return;state.bots=[];if(e.message==='SESION_REQUERIDA'){state.tenantId=null;state.connections=[];renderAccountSelect();}renderBots();setStatus(e.message==='SESION_REQUERIDA'?'Acceso requerido':'Sin sincronizar');if(e.message==='SESION_REQUERIDA')openLogin();}
     }
     function exportBackupJson() {
