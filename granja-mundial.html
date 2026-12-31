@@ -60,6 +60,9 @@
 
     .grid { display: grid; grid-template-columns: 1.38fr 1fr; gap: 14px; }
     @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
+    /* El carrusel de pasos se desliza dentro de su caja y no ensancha la página en el teléfono. */
+    .wrap, .grid { grid-template-columns: minmax(0, 1fr); }
+    @media (min-width: 881px) { .grid { grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr); } }
 
     .card {
       background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
@@ -188,7 +191,7 @@
           <span class="badge badge-world">Edición Clase Mundial</span>
           <span class="badge badge-warn" id="farmStatus">● Conectando...</span>
         </h1>
-        <small>9 módulos, carrusel guiado de 6 pasos, ayudas `?`, Handoff, Clonación y Versiones</small>
+        <small>9 módulos, carrusel guiado de 7 pasos, ayudas `?`, Handoff, Clonación y Versiones</small>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <input id="apiBase" readonly value="https://granja-mundial.onrender.com" style="width:220px;" aria-label="URL base del servidor" />
@@ -240,6 +243,7 @@
             <button type="button" class="wizard-pill" data-step="3" onclick="goWizardStep(3)">Paso 4 · Enlazar página</button>
             <button type="button" class="wizard-pill" data-step="4" onclick="goWizardStep(4)">Paso 5 · Tarea y límite</button>
             <button type="button" class="wizard-pill" data-step="5" onclick="goWizardStep(5)">Paso 6 · Resumen y listo</button>
+            <button type="button" class="wizard-pill" data-step="6" onclick="goWizardStep(6)">Paso 7 · Archivos</button>
           </div>
 
           <div class="wizard-track">
@@ -310,11 +314,17 @@
               <div class="summary-grid" id="wizardSummary"></div>
               <label class="check-inline"><input type="checkbox" id="botAutoStart" checked /> Habilitar al crear (sólo con cuenta verificada)</label>
             </div>
+
+            <div class="wizard-slide" data-slide="6">
+              <div class="wizard-slide-title">📎 Paso 7 · Archivos del bot (opcional)</div>
+              <div class="wizard-slide-sub">Complemento del paso 6. Elige los archivos y toca Guardar: se suben junto con el bot.</div>
+              <div id="wizardFiles"></div>
+            </div>
           </div>
 
           <div class="wizard-nav">
             <button type="button" id="wizardPrevBtn" onclick="moveWizard(-1)">⬅ Anterior</button>
-            <small id="wizardStepLabel">Paso 1 de 6</small>
+            <small id="wizardStepLabel">Paso 1 de 7</small>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" id="wizardNextBtn" class="indigo" onclick="moveWizard(1)">Siguiente ➡</button>
               <button type="button" class="primary" id="saveBotBtn" onclick="saveBot()">+ Guardar y conectar bot</button>
@@ -471,7 +481,7 @@
     async function api(path,method='GET',body) {
       const response=await fetch('/api/granja-mundial'+path,{method,credentials:'same-origin',headers:body===undefined?{}:{'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
       let data;try{data=await response.json()}catch{throw new Error('SERVIDOR_NO_DISPONIBLE')}
-      if(!response.ok||data.ok!==true){if(response.status===401&&path!=='/session'){state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');}throw new Error(data.error||'HTTP_'+response.status);}
+      if(!response.ok||data.ok!==true){if(response.status===401&&path!=='/session'){state.tenantId=null;state.bots=[];state.connections=[];clearWizardFiles();renderBots();renderAccountSelect();setStatus('Acceso requerido');}throw new Error(data.error||'HTTP_'+response.status);}
       return data;
     }
     function setStatus(label,ok=false){
@@ -495,12 +505,12 @@
     }
     async function logoutFarm(){
       try{await api('/session/logout','POST',{})}catch(e){addLog('WARN',e.message)}
-      state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');closeModal('apiModal');openLogin();
+      state.tenantId=null;state.bots=[];state.connections=[];clearWizardFiles();renderBots();renderAccountSelect();setStatus('Acceso requerido');closeModal('apiModal');openLogin();
     }
     async function tenantChanged(){
       // Una sesión pertenece a un negocio. Vacía datos visibles al cambiar y exige nuevo acceso.
       if(state.tenantId){try{await api('/session/logout','POST',{})}catch{}}
-      ++syncSequence;state.tenantId=null;state.bots=[];state.connections=[];renderBots();renderAccountSelect();setStatus('Acceso requerido');openLogin();
+      ++syncSequence;state.tenantId=null;state.bots=[];state.connections=[];clearWizardFiles();renderBots();renderAccountSelect();setStatus('Acceso requerido');openLogin();
     }
     function renderAccountSelect(selected){
       const el=document.getElementById('botAccount'),old=selected??el.value, platform=providersByLabel[document.getElementById('botPlatform').value];
@@ -563,7 +573,7 @@
     }
 
     function goWizardStep(idx) {
-      wizardStep = Math.max(0, Math.min(5, idx));
+      wizardStep = Math.max(0, Math.min(6, idx));
       document.querySelectorAll('.wizard-slide').forEach((el) => el.classList.toggle('active', Number(el.dataset.slide) === wizardStep));
       document.querySelectorAll('.wizard-pill').forEach((btn) => {
         const s = Number(btn.dataset.step);
@@ -571,9 +581,10 @@
         btn.classList.toggle('done', s < wizardStep);
       });
       document.getElementById('wizardPrevBtn').disabled = wizardStep === 0;
-      document.getElementById('wizardNextBtn').style.display = wizardStep === 5 ? 'none' : 'inline-block';
-      document.getElementById('wizardStepLabel').textContent = `Paso ${wizardStep + 1} de 6`;
+      document.getElementById('wizardNextBtn').style.display = wizardStep === 6 ? 'none' : 'inline-block';
+      document.getElementById('wizardStepLabel').textContent = `Paso ${wizardStep + 1} de 7`;
       updateWizardSummary();
+      renderWizardFiles();
     }
     const moveWizard = (d) => goWizardStep(wizardStep + d);
 
@@ -660,15 +671,35 @@
         ${note?`<div class="bot-meta"><span>${escapeHtml(note)}</span></div>`:''}
         ${mine.map(f=>`<div class="bot-meta" style="align-items:center;"><a style="color:var(--teal);word-break:break-all;" href="/api/granja-mundial/bots/${id}/files/${escapeHtml(f.id)}" download>${ATTACH[f.kind]?.[0].split(' ')[0]||'📎'} ${escapeHtml(f.name)}</a> <span>${(f.size/1048576).toFixed(1)} MB</span> <button type="button" onclick="removeFile('${id}','${escapeHtml(f.id)}')">✕ Quitar</button></div>`).join('')}`;
     }
+    // Paso 7: los archivos esperan aquí hasta que el bot se guarda y tiene identificador.
+    let pendingFiles=[], wizardFileNote='';
+    function renderWizardFiles(){
+      const box=document.getElementById('wizardFiles');if(!box)return;
+      const saved=editingBotId?state.files.filter(f=>f.botId===editingBotId).length:0;
+      box.innerHTML=`<div class="bot-actions">${Object.entries(ATTACH).map(([k,[label]])=>`<button type="button" onclick="pickWizardFile('${k}')">${label}</button>`).join('')}</div>
+        <div class="bot-meta"><span>📎 Por subir: ${pendingFiles.length}${saved?' · Ya guardados: '+saved:''}</span></div>
+        ${wizardFileNote?`<div class="bot-meta"><span>${escapeHtml(wizardFileNote)}</span></div>`:''}
+        ${pendingFiles.map((p,i)=>`<div class="bot-meta" style="align-items:center;"><span style="word-break:break-all;">${ATTACH[p.kind][0].split(' ')[0]} ${escapeHtml(p.file.name)}</span> <span>${(p.file.size/1048576).toFixed(1)} MB</span> <button type="button" onclick="dropWizardFile(${i})">✕ Quitar</button></div>`).join('')}`;
+    }
+    function pickWizardFile(kind){
+      chooseFile(kind,file=>{
+        if(file.size>10*1024*1024)wizardFileNote='No se agregó: '+file.name+' pasa de 10 MB.';
+        else{pendingFiles.push({kind,file});wizardFileNote=''}
+        renderWizardFiles();
+      });
+    }
+    function dropWizardFile(i){pendingFiles.splice(i,1);renderWizardFiles()}
+    function clearWizardFiles(){pendingFiles=[];wizardFileNote='';renderWizardFiles()}
     async function loadFiles(){
       try{state.files=(await api('/files')).files}catch(e){state.files=[];addLog('WARN','Adjuntos: '+explain(e))}
     }
     function note(id,text){state.fileNotes[id]=text;renderBots()}
-    function pickFile(id,kind){
+    function pickFile(id,kind){chooseFile(kind,file=>uploadFile(id,kind,file))}
+    function chooseFile(kind,done){
       const input=document.createElement('input');input.type='file';input.accept=ATTACH[kind][1];input.hidden=true;
       input.dataset.kind=kind;
       document.querySelectorAll('input[data-kind]').forEach(x=>x.remove());document.body.append(input);
-      input.onchange=()=>{const file=input.files[0];input.remove();if(file)uploadFile(id,kind,file)};
+      input.onchange=()=>{const file=input.files[0];input.remove();if(file)done(file)};
       input.click();
     }
     async function uploadFile(id,kind,file){
@@ -678,8 +709,8 @@
         const response=await fetch('/api/granja-mundial/bots/'+encodeURIComponent(id)+'/files?kind='+kind+'&name='+encodeURIComponent(file.name),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/octet-stream'},body:file});
         const data=await response.json().catch(()=>({error:'SERVIDOR_NO_DISPONIBLE'}));
         if(!response.ok||data.ok!==true)throw new Error(data.error||'HTTP_'+response.status);
-        await loadFiles();note(id,'✓ Guardado: '+data.file.name);
-      }catch(e){note(id,'No se subió: '+explain(e))}
+        await loadFiles();note(id,'✓ Guardado: '+data.file.name);return true;
+      }catch(e){note(id,'No se subió: '+explain(e));return false}
     }
     const removeFile=(botId,fileId)=>action(async()=>{
       if(!confirm('¿Quitar este archivo?'))return;
@@ -699,11 +730,15 @@
         const path=editingBotId?'/bots/'+encodeURIComponent(editingBotId):'/bots';
         const d=await api(path,editingBotId?'PUT':'POST',formData());
         addLog('OK','Bot guardado en el servidor: '+d.bot.name+(d.bot.status==='paused'?' · Pausado':' · Habilitado para verificación'));
+        const queued=pendingFiles.slice();
         cancelEdit();await syncBots();
+        const failed=[];
+        for(const p of queued)if(!await uploadFile(d.bot.id,p.kind,p.file))failed.push(p.file.name);
+        if(failed.length){note(d.bot.id,'No se subieron: '+failed.join(', ')+'. Agrégalos desde esta tarjeta.');addLog('WARN','Archivos sin subir: '+failed.join(', '))}
       });
     }
     function editBot(id){
-      const b=state.bots.find(x=>x.id===id);if(!b)return;editingBotId=id;
+      const b=state.bots.find(x=>x.id===id);if(!b)return;editingBotId=id;clearWizardFiles();
       const pairs={botName:'name',botPurpose:'purpose',botPlatform:'platform',botPageName:'pageName',botPageUrl:'pageUrl',botRateLimit:'rateLimitPerMin',botInstructions:'instructions',botFaqs:'faqs',botGoal:'goal',botTask:'task',botSchedule:'schedule'};
       Object.entries(pairs).forEach(([el,k])=>{if(b[k]!==undefined)document.getElementById(el).value=b[k]});
       renderAccountSelect(b.accountId);
@@ -712,7 +747,7 @@
       onPurposeSelectChange();goWizardStep(0);
     }
     function cancelEdit(){
-      editingBotId=null;document.getElementById('cancelEditBtn').style.display='none';document.getElementById('saveBotBtn').textContent='+ Guardar y conectar bot';
+      editingBotId=null;clearWizardFiles();document.getElementById('cancelEditBtn').style.display='none';document.getElementById('saveBotBtn').textContent='+ Guardar y conectar bot';
     }
     const cloneBot=id=>action(async()=>{
       const b=state.bots.find(x=>x.id===id);if(!b)return;
